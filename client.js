@@ -359,6 +359,8 @@ function updateEconomy(){
  })
  const market=hasMarket(s)
  $('planMarket').hidden=market
+ $('planMarket').disabled=!affordable('Market')
+ $('planStore').disabled=!affordable('Warehouse')
  $('deals').hidden=!market
  $('marketStatus').textContent=!market?'Build a Market to unlock trading.':s.tradeAt>s.tick?'Next trade in '+Math.ceil((s.tradeAt-s.tick)/20)+'s':'Open · One team trade every 20s'
  exchanges.forEach((deal,i)=>{
@@ -743,6 +745,7 @@ $('party').onclick=()=>{
 let selected=new Set(),wallStart,drag,hover,tx,ty,T,targets=[],marker,focus
 const myUnits=()=>s.units.filter(o=>o.owner===id)
 const price=a=>(Array.isArray(a)?a:costs[a]).map((v,i)=>v?v+' '+goods[i]:'').filter(Boolean).join(' · ')
+const affordable=a=>costs[a].every((v,i)=>v<=s.bag[i])
 function options(title,desc,items){
  show(title,desc+'<div id=actions></div>')
  for(let [a,label,desc,run] of items){
@@ -773,22 +776,39 @@ function constructionMenu(){
    for(const kind of items){
     const [base,required,,desc]=plans.get(kind)||[kind,1,null,descriptions[kind]]
     const btn=document.createElement('button')
-    btn.disabled=level<required
+    btn.dataset.kind=kind;btn.dataset.required=required
     if(kind==='Outpost')btn.className='outpost'
     else if(defenseKinds.includes(kind))btn.className='fortification'
     const label=document.createElement('div')
-    label.innerHTML='<b>'+kind+'</b><small>'+desc+'<br>'+price(kind)+'</small>'+(required>1?'<em>'+(btn.disabled?'Requires ':'✓ ')+'Keep Lv '+required+'</em>':'')
+    label.innerHTML='<b>'+kind+'</b><small>'+desc+'<br><span class="cost"></span></small>'+(required>1?'<em></em>':'')
     btn.append(icon(base,required),label)
     btn.onclick=()=>{panel.close();cancel();place=kind}
     grid.append(btn)
    }
   }
+  updateConstruction()
  }
  for(const name of ['All',...Object.keys(groups)]){
   const tab=document.createElement('button')
   tab.textContent=name;tab.onclick=()=>render(name);$('buildGroups').append(tab)
  }
  render('All')
+}
+// The bag is shared, so affordability is refreshed every frame while the catalog is open.
+function updateConstruction(){
+ if(!panel.open||!$('buildGroups'))return
+ const level=s.build[0].lv
+ for(const btn of $('actions').querySelectorAll('button[data-kind]')){
+  const kind=btn.dataset.kind,required=+btn.dataset.required,cost=costs[kind]
+  const locked=level<required,short=!affordable(kind)
+  btn.disabled=locked||short
+  const text=cost.map((v,i)=>v?'<span class="'+(v>s.bag[i]?'short':'')+'">'+v+' '+goods[i]+'</span>':'').filter(Boolean).join(' · ')
+  const line=btn.querySelector('.cost')
+  if(line.innerHTML!==text)line.innerHTML=text
+  const note=btn.querySelector('em')
+  if(note)note.textContent=(locked?'Requires ':'✓ ')+'Keep Lv '+required
+  btn.title=locked?'Upgrade the Keep to level '+required:short?'Not enough resources':''
+ }
 }
 function menu(k){
  if(k=='Build')constructionMenu()
@@ -1073,6 +1093,7 @@ function updateSupply(){
  $('supply').classList.toggle('low',short||s.strength<100||s.rationTarget<100)
  $('bag').children[4].classList.toggle('low',short)
  $('danger').textContent=[regions[regionAt(p)]?.name,p.danger?dangerNames[p.danger]+' · Patrols of '+p.danger:''].filter(Boolean).join(' · ')
+ if($('planFarm'))$('planFarm').disabled=!affordable('Farm')
  if($('provisions')){
   const income=s.build.filter(b=>b.kind==='Farm').reduce((v,b)=>v+output(b,s)*3*workSpeed(b),0)
   $('provisions').innerHTML='<b>'+count+' troops · '+s.strength+'% strength'+trend+'</b><br>'+s.bag[4]+' food stored · '+count+' needed in '+seconds+'s<br>Per minute · Farms +'+income+' · Troops −'+count*2
@@ -1575,7 +1596,7 @@ let last=-100
 function hud(buildHint){
  soundtrack.update(s,p)
  let home=s.build[0]
- if(!s.over){campaignHud();updateTrade();updateGuild();updateEconomy()}
+ if(!s.over){campaignHud();updateTrade();updateGuild();updateEconomy();updateConstruction()}
  const pickups=(p.pickups||[]).filter(o=>o.end>s.tick)
  const salvage=s.salvage?.until>s.tick?s.salvage:null
  const key=pickups.map(o=>o.end).join('-')+'|'+(salvage?.items.join(',')||'')

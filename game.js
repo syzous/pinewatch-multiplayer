@@ -280,6 +280,8 @@ function match(random=Math.random,checkpoint=null){
   for(let x=-7;x<=7;x++)for(let y=-4;y<=4;y++){
    if(Math.abs(x)==7||Math.abs(y)==4)build(x*y?'Wall':'Gate',x,y,x*y?240:720)
   }
+  // Four starting towers around the keep, each within range of the enemies at one gate.
+  for(const [x,y] of [[-4,0],[4,0],[-1,-3],[1,3]])build('Tower',x,y,400).starter=true
   // A nearby spring and berry bush give each map a route to the first farm.
   const side=random()<.5?-1:1
   s.nodes.push({x:side*10,y:2,k:3,ready:0},{x:-side*10,y:-2,k:4,ready:0})
@@ -319,8 +321,8 @@ function match(random=Math.random,checkpoint=null){
   if(r.pattern||r.leader)return
   const major=s.day%5===0
   const wealth=s.bag.reduce((sum,v,i)=>sum+v*[1,2,5,2,2][i],0)
-  // Initial walls, keep and supplies contribute no extra threat.
-  const expansion=s.build.reduce((n,b)=>n+(['Wall','Gate'].includes(b.kind)?1:5)+2*(b.lv-1),0)-49
+  // Initial walls, keep, towers and supplies contribute no extra threat.
+  const expansion=s.build.reduce((n,b)=>n+(b.starter?0:['Wall','Gate'].includes(b.kind)?1:5)+2*(b.lv-1),0)-49
   const pressure=Math.min(4,Math.floor(Math.max(0,wealth-192+expansion*7)/250))
   const lanes=[]
   for(let side=0;side<4;side++){

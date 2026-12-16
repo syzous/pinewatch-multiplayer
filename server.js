@@ -1,5 +1,8 @@
 const http=require('node:http'), fs=require('node:fs'),crypto=require('node:crypto')
-const match=require('./dist/game'),{diff}=require('./dist/sync')
+const files=['index.html','game.js','sync.js','art.js','client.js','atlas.png','frontier.png','allies.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','meadow.mp3','nightfall.mp3']
+// dist/ is gitignored, so hosts that deploy straight from git serve the repo root.
+const root=files.every(f=>fs.existsSync(__dirname+'/dist/'+f))?__dirname+'/dist':__dirname
+const match=require(root+'/game'),{diff}=require(root+'/sync')
 const zlib=require('node:zlib')
 const wire=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1000)/1000:v
 const rooms=new Map(),users=new Map()
@@ -64,9 +67,9 @@ function host(req,res){
   return
  }
  let file=url.pathname.slice(1)||'index.html'
- if(!['index.html','game.js','sync.js','art.js','client.js','atlas.png','frontier.png','allies.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','meadow.mp3','nightfall.mp3'].includes(file))return end(404)
+ if(!files.includes(file))return end(404)
  res.setHeader('Content-Type',file.endsWith('mp3')?'audio/mpeg':file.endsWith('png')?'image/png':file.endsWith('js')?'text/javascript':'text/html')
- res.end(fs.readFileSync(__dirname+'/dist/'+file))
+ res.end(fs.readFileSync(root+'/'+file))
 }
 setInterval(()=>{
  for(const room of rooms.values()){

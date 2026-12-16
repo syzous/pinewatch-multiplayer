@@ -1,0 +1,1 @@
+module.exports=['index.html','game.js','sync.js','art.js','client.js','atlas.png','frontier.png','allies.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','nature.js','meadow.mp3','nightfall.mp3']

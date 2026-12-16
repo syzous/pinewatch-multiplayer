@@ -1,8 +1,9 @@
 // The room clock drives all light transitions. The last twelve seconds of
 // daylight are dusk. Dawn begins eight seconds before the end of a wave.
-function nightLevel(tick){
- const phase=tick%3000
- const value=Math.max(0,Math.min(1,(phase-1560)/240,(3000-phase)/160))
+function nightLevel(tick,daylight=1800,night=1200){
+ const phase=tick%(daylight+night)
+ const dusk=Math.min(240,daylight/2),dawn=Math.min(160,night/2)
+ const value=Math.max(0,Math.min(1,(phase-daylight+dusk)/dusk,(daylight+night-phase)/dawn))
  return value*value*(3-2*value)
 }
 if(typeof module!='undefined')module.exports=nightLevel
@@ -15,6 +16,8 @@ if(typeof document!='undefined'){
   img.src=name+'.png'
   moonSheets.push(img)
  }
+}
+function moonMeadow(terrain){
  // Reuse the same terrain geometry and paint paths and grass in separate
  // palettes once. Never read back the live game canvas.
  const surface=document.createElement('canvas')
@@ -24,6 +27,7 @@ if(typeof document!='undefined'){
  const pixels=ctx.getImageData(0,0,surface.width,surface.height),rgba=pixels.data
  for(let i=0;i<rgba.length;i+=4){
   const r=rgba[i],g=rgba[i+1],b=rgba[i+2]
+  if(b>r+45&&g>r+50){rgba[i]=r*.29;rgba[i+1]=g*.42;rgba[i+2]=b*.69;continue}
   const road=Math.min(1,Math.max(0,(r-g+6)/29))
   const l=(.35*r+.53*g+.12*b)-155
   rgba[i]=19+.25*l+36*road
@@ -31,7 +35,7 @@ if(typeof document!='undefined'){
   rgba[i+2]=85+.58*l+17*road
  }
  ctx.putImageData(pixels,0,0)
- moonTerrain=surface
+ return surface
 }
 function moonSprite(c,k,level,x,y,w,h){
  if(defenseKinds.includes(k))return defenseArt(c,k,level||1,x,y,w,h,true)
@@ -117,7 +121,7 @@ function darkGround(c,targets,T,ms,w,h,amount){
  c.fillStyle=sweep;c.fillRect(0,0,w,h)
  for(let {o,x,y,w:width,h:height} of targets){
   const k=o.kind||goods[o.k]
-  if(k=='Water'||k==='Wagon'||k==='Snare')continue
+  if(o.animal||k=='Water'||k==='Wagon'||k==='Snare')continue
   const unit=k in runRows
   c.save();c.translate(x,y+.16*T)
   c.globalAlpha*=unit?.6:k=='Wall'?.27:.38

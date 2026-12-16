@@ -1,7 +1,7 @@
 const http=require('node:http'), fs=require('node:fs'),crypto=require('node:crypto')
-const files=['index.html','game.js','sync.js','art.js','client.js','atlas.png','frontier.png','allies.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','meadow.mp3','nightfall.mp3']
-// dist/ is gitignored, so hosts that deploy straight from git serve the repo root.
-const root=files.every(f=>fs.existsSync(__dirname+'/dist/'+f))?__dirname+'/dist':__dirname
+const files=require('./assets')
+const root=__dirname
+const createGame=size=>match(Math.random,null,process.env.PINEWATCH_DEV==='1',size)
 const match=require(root+'/game'),{diff}=require(root+'/sync')
 const zlib=require('node:zlib')
 // Positions need less precision than timers and rates, and coarser values change less often.
@@ -14,7 +14,7 @@ const resumes=(name,key)=>!!key&&users.get(key)?.name===name
 const full=(name,key)=>!resumes(name,key)&&(rooms.get(name)?.clients.size||0)>=match.partySize
 // A connection supplies send(text), busy(), ping(), close() and a silence timeout in ms;
 // SSE and WebSocket share everything else.
-function join(name,link,key){
+function join(name,link,key,size){
  const old=resumes(name,key)&&users.get(key)
  if(old){
   // A second tab with the same key takes over; the first is told not to reconnect and closes itself.
@@ -23,7 +23,7 @@ function join(name,link,key){
   link.send(JSON.stringify({key,id:old.id,seq:Math.max(old.seq,old.nameSeq||0)}))
   return old
  }
- const room=rooms.get(name)||{game:match(),clients:new Map()}
+ const room=rooms.get(name)||{game:createGame(size),clients:new Map()}
  if(room.clients.size>=match.partySize)return null
  rooms.set(name,room)
  const id=Array.from({length:match.partySize},(_,i)=>i+1).find(i=>!room.clients.has(i))
@@ -58,7 +58,7 @@ function receive(u,body){
    if(data.a&&!data.reset){if(u.actions<1)delete data.a;else u.actions--}
    if(data.reset&&u.room.game.s.over){
     const old=u.room.game.s.players
-    const g=u.room.game=match()
+    const g=u.room.game=createGame(u.room.game.s.width)
     for(const c of u.room.clients.values()){
      c.queue=[]
      g.join(c.id)
@@ -111,7 +111,7 @@ function host(req,res){
    close:()=>{stream.end();setTimeout(()=>res.destroy(),1000).unref()},
    timeout:120000
   }
-  const user=join(name,link,key)
+  const user=join(name,link,key,url.searchParams.get("size"))
   if(!user)return res.end('data: {"full":true}\n\n')
   res.on('close',()=>{
    if(stream!==res)stream.destroy()
@@ -192,7 +192,7 @@ function upgrade(req,socket){
  }
  // Browsers answer pings on their own, even in hidden tabs, so silence means a dead link.
  const link={send,busy:()=>socket.writableNeedDrain||pending>2,ping:()=>socket.writable&&socket.write(frame(9,Buffer.alloc(0))),close,timeout:15000}
- const user=join(name,link,player)
+ const user=join(name,link,player,url.searchParams.get("size"))
  if(!user){socket.end(frame(1,Buffer.from('{"full":true}')));return}
  let buf=Buffer.alloc(0),parts=[],size=0,op=1,packed=false
  socket.on('data',chunk=>{

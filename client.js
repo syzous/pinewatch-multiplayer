@@ -525,11 +525,16 @@ const online=location.pathname=='/index.html'&&location.search.includes('server=
 if(!room&&savedName)p.displayName=savedName
 if(room&&online){
  const events=new EventSource('/events?room='+encodeURIComponent(room))
+ let mirror
  events.onmessage=e=>{
   let data=JSON.parse(e.data)
   if(data.full){events.close();show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
   else if(data.key){token=data.key;id=data.id;if(savedName)send('Rename',{name:savedName})}
-  else{s=data;if(!s.over&&panel.dataset.end){panel.close();delete panel.dataset.end}}
+  else if(data.s||mirror){
+   mirror=data.s||patch(mirror,data.p)
+   s=structuredClone(mirror)
+   if(!s.over&&panel.dataset.end){panel.close();delete panel.dataset.end}
+  }
  }
  events.onerror=()=>show('Disconnected','<button onclick="location.reload()">Reconnect</button>')
 }else setInterval(soloTick,50)

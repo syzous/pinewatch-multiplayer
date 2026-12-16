@@ -1,6 +1,7 @@
 const http=require('node:http'), fs=require('node:fs'),crypto=require('node:crypto')
-const match=require('./dist/game')
+const match=require('./dist/game'),{diff}=require('./dist/sync')
 const zlib=require('node:zlib')
+const wire=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1000)/1000:v
 const rooms=new Map(),users=new Map()
 function host(req,res){
  const url=new URL(req.url,'http://localhost')
@@ -63,16 +64,27 @@ function host(req,res){
   return
  }
  let file=url.pathname.slice(1)||'index.html'
- if(!['index.html','game.js','art.js','client.js','atlas.png','frontier.png','allies.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','meadow.mp3','nightfall.mp3'].includes(file))return end(404)
+ if(!['index.html','game.js','sync.js','art.js','client.js','atlas.png','frontier.png','allies.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','meadow.mp3','nightfall.mp3'].includes(file))return end(404)
  res.setHeader('Content-Type',file.endsWith('mp3')?'audio/mpeg':file.endsWith('png')?'image/png':file.endsWith('js')?'text/javascript':'text/html')
  res.end(fs.readFileSync(__dirname+'/dist/'+file))
 }
 setInterval(()=>{
- for(let {game,clients} of rooms.values()){
+ for(const room of rooms.values()){
+  const {game,clients}=room
   for(let u of clients.values())if(Date.now()-u.last>1000)game.input(u.id,{})
   game.step()
-  let out='data: '+JSON.stringify(game.publicView(),(k,v)=>['input','path'].includes(k)?undefined:v)+'\n\n'
-  for(const {res,stream} of clients.values())if(!res.writableNeedDrain&&!stream.writableNeedDrain)stream.write(out)
+  const json=JSON.stringify(game.publicView(),wire),state=JSON.parse(json)
+  const change=room.last&&diff(room.last,state)
+  room.last=state
+  const delta=change===undefined?null:'data: {"p":'+JSON.stringify(change)+'}\n\n'
+  room.idle=delta?0:(room.idle||0)+1
+  for(const u of clients.values()){
+   // A skipped delta breaks the chain, so a backed-up client resyncs from a full snapshot.
+   if(u.res.writableNeedDrain||u.stream.writableNeedDrain){u.synced=false;continue}
+   if(!u.synced){u.stream.write('data: {"s":'+json+'}\n\n');u.synced=true}
+   else if(delta)u.stream.write(delta)
+   else if(room.idle%300===0)u.stream.write(':\n\n')
+  }
  }
 },50).unref()
 if(require.main===module){const port=Number(process.env.PORT)||8080;http.createServer(host).listen(port,()=>console.log('Pinewatch running at http://localhost:'+port))}

@@ -523,26 +523,123 @@ const siegeStart=params.get('siege')==='1'&&!room
 let game=openMatch(),s=game.s,id=1,token,seq=0,place='',mouse={},fire=false,p=s.players[0],camX,camY,zoom=1
 const online=location.pathname=='/index.html'&&location.search.includes('server=1')
 if(!room&&savedName)p.displayName=savedName
+let socket,dirty=false
 if(room&&online){
- const events=new EventSource('/events?room='+encodeURIComponent(room))
- let mirror
- events.onmessage=e=>{
-  let data=JSON.parse(e.data)
-  if(data.full){events.close();show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
+ let mirror,full=false,opened=false
+ const message=text=>{
+  let data=JSON.parse(text)
+  if(data.full){full=true;show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
   else if(data.key){token=data.key;id=data.id;if(savedName)send('Rename',{name:savedName})}
   else if(data.s||mirror){
    mirror=data.s||patch(mirror,data.p)
-   s=structuredClone(mirror)
-   if(!s.over&&panel.dataset.end){panel.close();delete panel.dataset.end}
+   receive(structuredClone(mirror))
   }
  }
- events.onerror=()=>show('Disconnected','<button onclick="location.reload()">Reconnect</button>')
+ const lost=()=>show('Disconnected','<button onclick="location.reload()">Reconnect</button>')
+ // Server-sent events plus POST remain the fallback where WebSockets are blocked.
+ const viaEvents=()=>{
+  const events=new EventSource('/events?room='+encodeURIComponent(room))
+  events.onmessage=e=>{message(e.data);if(full)events.close()}
+  events.onerror=lost
+ }
+ if(window.WebSocket){
+  socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+encodeURIComponent(room))
+  socket.onopen=()=>opened=true
+  socket.onmessage=e=>message(e.data)
+  socket.onclose=()=>{socket=null;if(full)return;if(opened)lost();else viaEvents()}
+ }else viaEvents()
+ setInterval(predict,50)
 }else setInterval(soloTick,50)
-function send(a,extra={}){
+// Your own hero moves locally at once. Each server state reports the last input it applied,
+// so the client restarts from the server position and replays the inputs still in flight.
+let guess=null,trail=[],shift={x:0,y:0}
+const wallSets=new WeakMap()
+function walls(state){
+ let set=wallSets.get(state)
+ if(!set){set=new Set(state.build.filter(b=>b.kind==='Wall').map(b=>cell(b.x,b.y)));wallSets.set(state,set)}
+ return set
+}
+function heroSpeed(me,state){
+ return .116*(me.chilled>state.tick?.55:1)*(1+.08*(me.talents?.[0]||0)+(me.relic===0?.12:0))*(state.studies.includes(4)&&Math.hypot(me.x,me.y)>8?1.15:1)
+}
+function step(o,x,y,v,blocked){
+ const len=Math.hypot(x,y)
+ if(!len)return
+ const ok=(a,b)=>Math.max(Math.abs(a),Math.abs(b))<edge+.49&&!blocked.has(cell(a,b))
+ if(ok(o.x+x*v/len,o.y))o.x+=x*v/len
+ if(ok(o.x,o.y+y*v/len))o.y+=y*v/len
+}
+function predict(){
+ if(socket?.readyState!==1||paused)return
+ const state=playback.at(-1),me=state?.players.find(o=>o.id===id)
+ const x=+!!keys.d-!!keys.a,y=+!!keys.s-!!keys.w
+ const sent=x||y||dirty?send(undefined,{},true):null
+ if(!me||!me.hp||me.recalling||me.dash?.end>=state.tick||state.over){guess=null;trail=[];return}
+ if(!guess)guess={x:me.x,y:me.y,px:me.x,py:me.y}
+ guess.px=guess.x;guess.py=guess.y;guess.at=performance.now()
+ if(!sent)return
+ step(guess,x,y,heroSpeed(me,state),walls(state))
+ trail.push({seq:sent.seq,x,y})
+ if(trail.length>60)trail.shift()
+}
+function reconcile(state){
+ const me=guess&&state.players.find(o=>o.id===id)
+ if(!me||me.ack==null)return
+ trail=trail.filter(e=>e.seq>me.ack)
+ const fixed={x:me.x,y:me.y},v=heroSpeed(me,state),blocked=walls(state)
+ for(const e of trail)step(fixed,e.x,e.y,v,blocked)
+ const dx=fixed.x-guess.x,dy=fixed.y-guess.y
+ if(Math.hypot(dx,dy)>2){guess=null;trail=[];shift={x:0,y:0};return}
+ guess.x+=dx;guess.y+=dy;guess.px+=dx;guess.py+=dy
+ shift.x-=dx;shift.y-=dy
+}
+// Online states play back on the server's tick timeline, slightly delayed,
+// so uneven or bunched network delivery still renders at a steady pace.
+const playback=[]
+let arrived,jitter=0,at,frame,ahead=null,aheadOf=null,blend=0
+function receive(state){
+ const last=playback.at(-1),now=performance.now()
+ if(last&&state.tick<last.tick)playback.length=0
+ if(last&&state.tick>last.tick&&now-arrived<1000){
+  const late=(now-arrived)/50-(state.tick-last.tick)
+  jitter+=(Math.min(5,Math.abs(late))-jitter)*.05
+ }
+ arrived=now
+ if(last?.tick===state.tick&&playback.length)playback[playback.length-1]=state
+ else playback.push(state)
+ if(playback.length>60)playback.splice(0,playback.length-60)
+ reconcile(state)
+}
+function present(){
+ if(!playback.length)return s!==game.s
+ const now=performance.now(),newest=playback.at(-1).tick,target=Math.min(8,1+2.5*jitter)
+ // Drift playback speed a few percent to hold the buffer near its target.
+ if(at==null||newest-at>20||at>newest+2)at=newest-target
+ else at+=Math.min(100,now-frame)/50*(1+Math.max(-.3,Math.min(.3,(newest-at-target)*.1)))
+ frame=now
+ while(playback.length>1&&playback[1].tick<=at)playback.shift()
+ const [current,next]=playback
+ if(s!==current){
+  s=current
+  if(!s.over&&panel.dataset.end){panel.close();delete panel.dataset.end}
+ }
+ if(aheadOf!==next){
+  aheadOf=next
+  ahead=new Map(next?[...next.players,...next.units,...next.cart?[next.cart]:[]].map(o=>[o.kind+'-'+o.id,o]):[])
+ }
+ blend=next?Math.max(0,Math.min(1,(at-current.tick)/(next.tick-current.tick))):0
+ return true
+}
+function send(a,extra={},now=false){
  if(paused)return
+ // Over a WebSocket, plain key state rides on the next prediction tick so each tick maps to one input.
+ if(!a&&!now&&socket?.readyState===1){dirty=true;return}
+ dirty=false
  let d={x:+!!keys.d-!!keys.a,y:+!!keys.s-!!keys.w,e:keys.e,r:keys.r,fire:fire||keys[' '],x1:mouse.x,y1:mouse.y,a,ids:[...selected],...extra,seq:++seq,reset:a=='Restart'}
- if(token)fetch('/input',{method:'POST',headers:{'X-Player':token},body:JSON.stringify(d)}).catch(()=>{})
+ if(socket?.readyState===1)socket.send(JSON.stringify(d))
+ else if(token)fetch('/input',{method:'POST',headers:{'X-Player':token},body:JSON.stringify(d)}).catch(()=>{})
  else if(!room||!online)game.input(id,d)
+ return d
 }
 setInterval(()=>{if(token)send()},250)
 function clear(){for(let k in keys)delete keys[k];fire=false;send()}
@@ -1072,17 +1169,29 @@ const poses=new Map()
 function pose(o,ms){
  let key=o.kind+'-'+o.id
  let v=poses.get(key)
- if(!v||dist(v,o)>2){
+ const mine=room&&online&&guess&&o.kind==='Hero'&&o.id===id
+ if(!v||!mine&&dist(v,o)>2){
   v={stride:0,x:o.x,y:o.y,fromX:o.x,fromY:o.y,toX:o.x,toY:o.y,at:ms}
   poses.set(key,v)
  }
- if(v.toX!==o.x||v.toY!==o.y){
-  v.fromX=v.toX;v.fromY=v.toY;v.toX=o.x;v.toY=o.y;v.at=ms
- }
- let alpha=Math.min(1,(ms-v.at)/50)
  const ox=v.x,oy=v.y
- v.x=v.fromX+(v.toX-v.fromX)*alpha
- v.y=v.fromY+(v.toY-v.fromY)*alpha
+ if(mine){
+  const decay=Math.exp(-Math.max(0,ms-(v.shown??ms))/120),k=Math.min(1,(performance.now()-guess.at)/50)
+  shift.x*=decay;shift.y*=decay;v.shown=ms
+  v.x=guess.px+(guess.x-guess.px)*k+shift.x
+  v.y=guess.py+(guess.y-guess.py)*k+shift.y
+ }else if(room&&online){
+  const n=ahead?.get(key),k=n&&dist(n,o)<=2?blend:0
+  v.x=o.x+((n?.x??o.x)-o.x)*k
+  v.y=o.y+((n?.y??o.y)-o.y)*k
+ }else{
+  if(v.toX!==o.x||v.toY!==o.y){
+   v.fromX=v.toX;v.fromY=v.toY;v.toX=o.x;v.toY=o.y;v.at=ms
+  }
+  let alpha=Math.min(1,(ms-v.at)/50)
+  v.x=v.fromX+(v.toX-v.fromX)*alpha
+  v.y=v.fromY+(v.toY-v.fromY)*alpha
+ }
  let delta=Math.hypot(v.x-ox,v.y-oy)
  if(delta>.0001){v.stride+=delta*5;v.moved=ms}
  if(Math.abs(v.x-ox)>.0001)v.face=Math.sign(v.x-ox)
@@ -1132,7 +1241,7 @@ function rangeRing(c,o,r,color){
 function draw(ms){
  // A failed frame must not stop all future rendering.
  requestAnimationFrame(draw)
- if(room&&online&&s===game.s)return
+ if(room&&online&&!present())return
  p=s.players.find(p=>p.id==id)
  if(!p)return
  let w=innerWidth,h=innerHeight,dpr=Math.min(devicePixelRatio,2)

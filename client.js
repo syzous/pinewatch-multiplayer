@@ -525,29 +525,54 @@ const online=location.pathname=='/index.html'&&location.search.includes('server=
 if(!room&&savedName)p.displayName=savedName
 let socket,dirty=false
 if(room&&online){
- let mirror,full=false,opened=false
+ // The server keeps a dropped hero for 30 seconds; the key in this tab's session reclaims it.
+ const keyName='pinewatch.key.'+room
+ let mirror,stopped=false,retries=0,viaEvents=!window.WebSocket
+ const savedKey=()=>{try{return sessionStorage.getItem(keyName)||''}catch{return ''}}
+ const banner=document.createElement('div')
+ banner.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9;padding:4px 12px;border-radius:8px;background:#000c;color:#fff;font:13px/1.5 system-ui,sans-serif;pointer-events:none'
+ banner.hidden=true
+ document.body.append(banner)
  const message=text=>{
   let data=JSON.parse(text)
-  if(data.full){full=true;show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
-  else if(data.key){token=data.key;id=data.id;if(savedName)send('Rename',{name:savedName})}
+  if(data.full){stopped=true;banner.hidden=true;show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
+  else if(data.replaced){stopped=true;socket?.close();banner.hidden=true;show('Playing elsewhere','This hero is now controlled from another tab or window. <a href="/">Return home</a>')}
+  else if(data.key){
+   token=data.key;id=data.id;seq=Math.max(seq,data.seq||0);retries=0
+   mirror=null;guess=null;trail=[];banner.hidden=true
+   try{sessionStorage.setItem(keyName,token)}catch{}
+   if(savedName)send('Rename',{name:savedName})
+  }
   else if(data.s||mirror){
    mirror=data.s||patch(mirror,data.p)
    receive(structuredClone(mirror))
   }
  }
- const lost=()=>show('Disconnected','<button onclick="location.reload()">Reconnect</button>')
- // Server-sent events plus POST remain the fallback where WebSockets are blocked.
- const viaEvents=()=>{
-  const events=new EventSource('/events?room='+encodeURIComponent(room))
-  events.onmessage=e=>{message(e.data);if(full)events.close()}
-  events.onerror=lost
+ const lost=()=>{banner.hidden=true;show('Disconnected','<button onclick="location.reload()">Reconnect</button>')}
+ // Retries take about 15 seconds in all, well inside the server's grace period.
+ const retry=()=>{
+  token=null
+  if(stopped)return
+  if(retries>=5)return lost()
+  banner.textContent='Connection lost · reconnecting…';banner.hidden=false
+  setTimeout(connect,500*2**retries++)
  }
- if(window.WebSocket){
-  socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+encodeURIComponent(room))
+ const connect=()=>{
+  const query='?room='+encodeURIComponent(room)+(savedKey()?'&key='+encodeURIComponent(savedKey()):'')
+  // Server-sent events plus POST remain the fallback where WebSockets are blocked.
+  if(viaEvents){
+   const events=new EventSource('/events'+query)
+   events.onmessage=e=>{message(e.data);if(stopped)events.close()}
+   events.onerror=()=>{events.close();retry()}
+   return
+  }
+  let opened=false
+  socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'+query)
   socket.onopen=()=>opened=true
   socket.onmessage=e=>message(e.data)
-  socket.onclose=()=>{socket=null;if(full)return;if(opened)lost();else viaEvents()}
- }else viaEvents()
+  socket.onclose=()=>{socket=null;if(stopped)return;if(opened||retries)retry();else{viaEvents=true;connect()}}
+ }
+ connect()
  setInterval(predict,50)
 }else setInterval(soloTick,50)
 // Your own hero moves locally at once. Each server state reports the last input it applied,
@@ -658,7 +683,7 @@ function send(a,extra={},now=false){
  // Online, plain key state rides on the next prediction tick so each tick maps to one input.
  if(!a&&!now&&token){dirty=true;return}
  dirty=false
- let d={x:+!!keys.d-!!keys.a,y:+!!keys.s-!!keys.w,e:keys.e,r:keys.r,fire:fire||keys[' '],x1:mouse.x,y1:mouse.y,a,ids:[...selected],...extra,seq:++seq,reset:a=='Restart'}
+ let d={x:+!!keys.d-!!keys.a,y:+!!keys.s-!!keys.w,e:keys.e,r:keys.r,fire:fire||keys[' '],x1:mouse.x,y1:mouse.y,a,ids:a?[...selected]:undefined,...extra,seq:++seq,reset:a=='Restart'}
  if(token){sentAt.set(d.seq,performance.now());if(sentAt.size>200)sentAt.delete(sentAt.keys().next().value)}
  if(socket?.readyState===1)socket.send(JSON.stringify(d))
  else if(token)fetch('/input',{method:'POST',headers:{'X-Player':token},body:JSON.stringify(d)}).catch(()=>{})

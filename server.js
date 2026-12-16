@@ -8,16 +8,34 @@ const zlib=require('node:zlib')
 const wire=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?(/^[xyXY]$/.test(k)?Math.round(v*100)/100:Math.round(v*1000)/1000):v
 const rooms=new Map(),users=new Map()
 const validRoom=name=>/^[A-Z0-9]{5}$/.test(name||'')
-// A connection supplies send(text), busy() and ping(); SSE and WebSocket share everything else.
-function join(name,link){
+// A dropped player keeps their hero this long, so a reconnect or reload resumes the run.
+const grace=30000
+const resumes=(name,key)=>!!key&&users.get(key)?.name===name
+const full=(name,key)=>!resumes(name,key)&&(rooms.get(name)?.clients.size||0)>=match.partySize
+// A connection supplies send(text), busy(), ping(), close() and a silence timeout in ms;
+// SSE and WebSocket share everything else.
+function join(name,link,key){
+ const old=resumes(name,key)&&users.get(key)
+ if(old){
+  // A second tab with the same key takes over; the first is told not to reconnect and closes itself.
+  if(old.link){const prev=old.link;prev.send('{"replaced":true}');setTimeout(prev.close,1000).unref()}
+  Object.assign(old,{link,seen:Date.now(),synced:false,behind:null,queue:[]})
+  link.send(JSON.stringify({key,id:old.id,seq:Math.max(old.seq,old.nameSeq||0)}))
+  return old
+ }
  const room=rooms.get(name)||{game:match(),clients:new Map()}
  if(room.clients.size>=match.partySize)return null
  rooms.set(name,room)
- const id=Array.from({length:match.partySize},(_,i)=>i+1).find(i=>!room.clients.has(i)),key=crypto.randomUUID()
- const user={...link,name,room,id,key,last:Date.now(),seq:0}
+ const id=Array.from({length:match.partySize},(_,i)=>i+1).find(i=>!room.clients.has(i))
+ key=crypto.randomUUID()
+ const user={link,name,room,id,key,last:Date.now(),seen:Date.now(),seq:0,actions:20}
  room.clients.set(id,user);users.set(key,user);room.game.join(id)
- user.send(JSON.stringify({key,id}))
+ link.send(JSON.stringify({key,id}))
  return user
+}
+function detach(user,link){
+ if(!user||user.link!==link)return
+ user.link=null;user.gone=Date.now()
 }
 function leave(user){
  if(!user||!users.delete(user.key))return
@@ -36,6 +54,8 @@ function receive(u,body){
    }
   }else if(Number.isSafeInteger(data.seq)&&data.seq>u.seq){
    u.seq=data.seq;u.last=Date.now()
+   // Each player earns one action per tick, banked up to 20, so spam cannot flood the game.
+   if(data.a&&!data.reset){if(u.actions<1)delete data.a;else u.actions--}
    if(data.reset&&u.room.game.s.over){
     const old=u.room.game.s.players
     const g=u.room.game=match()
@@ -63,17 +83,18 @@ function host(req,res){
  if(req.method==='POST'){
   const u=users.get(req.headers['x-player'])
   if(!u)return end(403)
+  u.seen=Date.now()
   let body=''
-  req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy()})
+  req.on('data',chunk=>{body+=chunk;if(body.length>4096)req.destroy()})
   req.on('end',()=>end(receive(u,body)?204:400));return
  }
  if(url.pathname==='/events'){
-  const name=url.searchParams.get('room')
+  const name=url.searchParams.get('room'),key=url.searchParams.get('key')
   if(!validRoom(name))return end(400)
   res.setHeader('Content-Type','text/event-stream')
   res.setHeader('Cache-Control','no-store, no-transform')
   res.setHeader('X-Accel-Buffering','no')
-  if((rooms.get(name)?.clients.size||0)>=match.partySize)return res.end('data: {"full":true}\n\n')
+  if(full(name,key))return res.end('data: {"full":true}\n\n')
   let stream=res
   if(/\bgzip\b/.test(req.headers['accept-encoding']||'')){
    res.setHeader('Content-Encoding','gzip')
@@ -81,22 +102,49 @@ function host(req,res){
    stream.pipe(res)
    stream.on('error',()=>res.destroy())
   }
-  const user=join(name,{
+  // SSE clients only prove they are alive by posting input, which hidden tabs throttle hard.
+  const link={
    send:text=>stream.write('data: '+text+'\n\n'),
    busy:()=>res.writableNeedDrain||stream.writableNeedDrain,
-   ping:()=>stream.write(':\n\n')
-  })
+   ping:()=>stream.write(':\n\n'),
+   // End after queued writes flush; a dead peer that never acknowledges is cut off a second later.
+   close:()=>{stream.end();setTimeout(()=>res.destroy(),1000).unref()},
+   timeout:120000
+  }
+  const user=join(name,link,key)
+  if(!user)return res.end('data: {"full":true}\n\n')
   res.on('close',()=>{
    if(stream!==res)stream.destroy()
-   leave(user)
+   detach(user,link)
   })
   return
  }
  let file=url.pathname.slice(1)||'index.html'
  if(!files.includes(file))return end(404)
+ const a=asset(file)
  res.setHeader('Content-Type',file.endsWith('mp3')?'audio/mpeg':file.endsWith('png')?'image/png':file.endsWith('js')?'text/javascript':'text/html')
- res.end(fs.readFileSync(root+'/'+file))
+ // Names are not versioned, so browsers revalidate every time and get a 304 when nothing changed.
+ res.setHeader('Cache-Control','no-cache')
+ res.setHeader('ETag',a.etag)
+ if(a.gz)res.setHeader('Vary','Accept-Encoding')
+ if(req.headers['if-none-match']===a.etag)return end(304)
+ if(a.gz&&/\bgzip\b/.test(req.headers['accept-encoding']||'')){res.setHeader('Content-Encoding','gzip');return res.end(a.gz)}
+ res.end(a.body)
 }
+// Files stay in memory so serving them never blocks the game tick; an edit on disk is picked up by mtime.
+const assets=new Map()
+function asset(file){
+ const path=root+'/'+file,{mtimeMs}=fs.statSync(path)
+ let a=assets.get(file)
+ if(a?.mtimeMs!==mtimeMs){
+  const body=fs.readFileSync(path)
+  a={mtimeMs,body,gz:/\.(js|html)$/.test(file)?zlib.gzipSync(body):null,
+   etag:'W/"'+crypto.createHash('sha1').update(body).digest('base64url').slice(0,16)+'"'}
+  assets.set(file,a)
+ }
+ return a
+}
+files.forEach(asset)
 function frame(opcode,payload,compressed=false){
  const n=payload.length,head=Buffer.alloc(n<126?2:n<65536?4:10)
  head[0]=0x80|(compressed?0x40:0)|opcode
@@ -107,7 +155,7 @@ function frame(opcode,payload,compressed=false){
 }
 const tail=Buffer.from([0,0,255,255])
 function upgrade(req,socket){
- const url=new URL(req.url,'http://localhost'),key=req.headers['sec-websocket-key'],name=url.searchParams.get('room')
+ const url=new URL(req.url,'http://localhost'),key=req.headers['sec-websocket-key'],name=url.searchParams.get('room'),player=url.searchParams.get('key')
  if(url.pathname!=='/ws'||!key||req.headers.upgrade?.toLowerCase()!=='websocket'||!validRoom(name)){
   socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');return
  }
@@ -118,7 +166,7 @@ function upgrade(req,socket){
   ...deflate?['Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover']:[],'',''].join('\r\n'))
  socket.setNoDelay(true)
  socket.on('error',()=>socket.destroy())
- if((rooms.get(name)?.clients.size||0)>=match.partySize){socket.end(frame(1,Buffer.from('{"full":true}')));return}
+ if(full(name,player)){socket.end(frame(1,Buffer.from('{"full":true}')));return}
  let zip,out=[],pending=0
  if(deflate){
   zip=zlib.createDeflateRaw({level:1})
@@ -137,9 +185,18 @@ function upgrade(req,socket){
    if(socket.writable)socket.write(frame(1,body,true))
   })
  }
- const user=join(name,{send,busy:()=>socket.writableNeedDrain||pending>2,ping:()=>socket.writable&&socket.write(frame(9,Buffer.alloc(0)))})
+ // Compressed frames are written from flush callbacks, so a close waits behind them in the same queue.
+ function close(){
+  const bye=()=>{if(socket.writable)socket.end(frame(8,Buffer.alloc(0)));setTimeout(()=>socket.destroy(),1000).unref()}
+  if(zip)zip.flush(zlib.constants.Z_SYNC_FLUSH,bye);else bye()
+ }
+ // Browsers answer pings on their own, even in hidden tabs, so silence means a dead link.
+ const link={send,busy:()=>socket.writableNeedDrain||pending>2,ping:()=>socket.writable&&socket.write(frame(9,Buffer.alloc(0))),close,timeout:15000}
+ const user=join(name,link,player)
+ if(!user){socket.end(frame(1,Buffer.from('{"full":true}')));return}
  let buf=Buffer.alloc(0),parts=[],size=0,op=1,packed=false
  socket.on('data',chunk=>{
+  if(user.link===link)user.seen=Date.now()
   buf=buf.length?Buffer.concat([buf,chunk]):chunk
   while(buf.length>=2){
    const fin=buf[0]&0x80,code=buf[0]&15
@@ -163,15 +220,23 @@ function upgrade(req,socket){
    if(op!==1)continue
    try{if(packed)message=zlib.inflateRawSync(Buffer.concat([message,tail]),{maxOutputLength:8192,finishFlush:zlib.constants.Z_SYNC_FLUSH})}
    catch{return void socket.destroy()}
-   receive(user,message.toString())
+   if(user.link===link)receive(user,message.toString())
   }
  })
- socket.on('close',()=>{zip?.destroy();leave(user)})
+ socket.on('close',()=>{zip?.destroy();detach(user,link)})
 }
+let beat=0
 setInterval(()=>{
+ const now=Date.now(),ping=++beat%40===0
  for(const room of rooms.values()){
   const {game,clients}=room
+  for(const u of [...clients.values()]){
+   if(!u.link&&now-u.gone>grace)leave(u)
+   else if(u.link&&now-u.seen>u.link.timeout)u.link.close()
+  }
+  if(!clients.size)continue
   for(let u of clients.values()){
+   u.actions=Math.min(20,u.actions+1)
    if(u.queue?.length)game.input(u.id,u.queue.shift())
    else if(Date.now()-u.last>1000)game.input(u.id,{})
   }
@@ -182,18 +247,19 @@ setInterval(()=>{
   const prev=room.last,change=prev&&diff(prev,state)
   room.last=state
   const delta=change===undefined?null:'{"p":'+JSON.stringify(change)+'}'
-  room.idle=delta?0:(room.idle||0)+1
   for(const u of clients.values()){
+   if(!u.link)continue
+   const {link}=u
+   if(ping)link.ping()
    // A backed-up client skips deltas, then gets one delta from the last state it received.
-   if(u.busy()){if(u.synced&&!u.behind)u.behind=prev;continue}
-   if(!u.synced){u.send('{"s":'+json+'}');u.synced=true}
+   if(link.busy()){if(u.synced&&!u.behind)u.behind=prev;continue}
+   if(!u.synced){link.send('{"s":'+json+'}');u.synced=true}
    else if(u.behind){
     const d=diff(u.behind,state)
     u.behind=null
-    if(d!==undefined)u.send('{"p":'+JSON.stringify(d)+'}')
+    if(d!==undefined)link.send('{"p":'+JSON.stringify(d)+'}')
    }
-   else if(delta)u.send(delta)
-   else if(room.idle%300===0)u.ping()
+   else if(delta)link.send(delta)
   }
  }
 },50).unref()

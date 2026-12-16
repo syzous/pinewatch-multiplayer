@@ -570,7 +570,7 @@ function step(o,x,y,v,blocked){
  if(ok(o.x,o.y+y*v/len))o.y+=y*v/len
 }
 function predict(){
- if(socket?.readyState!==1||paused)return
+ if(!token||paused)return
  const state=playback.at(-1),me=state?.players.find(o=>o.id===id)
  const x=+!!keys.d-!!keys.a,y=+!!keys.s-!!keys.w
  const sent=x||y||dirty?send(undefined,{},true):null
@@ -582,14 +582,36 @@ function predict(){
  trail.push({seq:sent.seq,x,y})
  if(trail.length>60)trail.shift()
 }
+// Network panel: backtick or ?net=1. Round trip runs from sending an input to the first state that applied it.
+const sentAt=new Map()
+let roundTrip=null,frames=0,fps=0
+function measure(state){
+ const ack=state.players.find(o=>o.id===id)?.ack
+ if(ack==null||!sentAt.has(ack))return
+ const sample=performance.now()-sentAt.get(ack)
+ roundTrip=roundTrip==null?sample:roundTrip+(sample-roundTrip)*.2
+ for(const k of sentAt.keys())if(k<=ack)sentAt.delete(k)
+}
+const net=document.createElement('div')
+net.style.cssText='position:fixed;bottom:150px;left:50%;transform:translateX(-50%);z-index:9;max-width:calc(100vw - 24px);padding:4px 10px;border-radius:8px;background:#000c;color:#fff;font:11px/1.5 ui-monospace,monospace;text-align:center;pointer-events:none'
+net.hidden=params.get('net')!=='1'
+document.body.append(net)
+setInterval(()=>{
+ fps=frames*2;frames=0
+ if(net.hidden)return
+ const link=!room||!online?'Solo':socket?.readyState===1?'WebSocket':token?'Fallback (SSE + POST)':'Connecting'
+ const buffer=playback.length&&at!=null?Math.max(0,(playback.at(-1).tick-at)*50):0
+ net.textContent=[link,'round trip '+(roundTrip==null?'–':Math.round(roundTrip)+' ms'),'buffer '+Math.round(buffer)+' ms','jitter '+Math.round(jitter*50)+' ms',fps+' fps','prediction '+(guess?'on':'off')].join(' · ')
+},500)
 function reconcile(state){
+ measure(state)
  const me=guess&&state.players.find(o=>o.id===id)
  if(!me||me.ack==null)return
  trail=trail.filter(e=>e.seq>me.ack)
  const fixed={x:me.x,y:me.y},v=heroSpeed(me,state),blocked=walls(state)
  for(const e of trail)step(fixed,e.x,e.y,v,blocked)
  const dx=fixed.x-guess.x,dy=fixed.y-guess.y
- if(Math.hypot(dx,dy)>2){guess=null;trail=[];shift={x:0,y:0};return}
+ if(Math.hypot(dx,dy)>4){guess=null;trail=[];shift={x:0,y:0};return}
  guess.x+=dx;guess.y+=dy;guess.px+=dx;guess.py+=dy
  shift.x-=dx;shift.y-=dy
 }
@@ -600,9 +622,10 @@ let arrived,jitter=0,at,frame,ahead=null,aheadOf=null,blend=0
 function receive(state){
  const last=playback.at(-1),now=performance.now()
  if(last&&state.tick<last.tick)playback.length=0
- if(last&&state.tick>last.tick&&now-arrived<1000){
-  const late=(now-arrived)/50-(state.tick-last.tick)
-  jitter+=(Math.min(5,Math.abs(late))-jitter)*.05
+ if(last&&state.tick>last.tick&&now-arrived<3000){
+  const late=(now-arrived)/50-(state.tick-last.tick),sample=Math.min(5,Math.abs(late))
+  // Rise fast and settle slowly, so one network stall widens the buffer before the next.
+  jitter+=(sample-jitter)*(sample>jitter?.3:.02)
  }
  arrived=now
  if(last?.tick===state.tick&&playback.length)playback[playback.length-1]=state
@@ -612,10 +635,10 @@ function receive(state){
 }
 function present(){
  if(!playback.length)return s!==game.s
- const now=performance.now(),newest=playback.at(-1).tick,target=Math.min(8,1+2.5*jitter)
- // Drift playback speed a few percent to hold the buffer near its target.
- if(at==null||newest-at>20||at>newest+2)at=newest-target
- else at+=Math.min(100,now-frame)/50*(1+Math.max(-.3,Math.min(.3,(newest-at-target)*.1)))
+ const now=performance.now(),newest=playback.at(-1).tick,target=Math.min(10,3+2*jitter),behind=newest-at
+ // Drift playback speed a few percent to hold the buffer near its target; far behind, play at double speed.
+ if(at==null||behind>40||at>newest+2)at=newest-target
+ else at=Math.min(newest,at+Math.min(250,now-frame)/50*(behind>10?2:1+Math.max(-.3,Math.min(.3,(behind-target)*.1))))
  frame=now
  while(playback.length>1&&playback[1].tick<=at)playback.shift()
  const [current,next]=playback
@@ -632,10 +655,11 @@ function present(){
 }
 function send(a,extra={},now=false){
  if(paused)return
- // Over a WebSocket, plain key state rides on the next prediction tick so each tick maps to one input.
- if(!a&&!now&&socket?.readyState===1){dirty=true;return}
+ // Online, plain key state rides on the next prediction tick so each tick maps to one input.
+ if(!a&&!now&&token){dirty=true;return}
  dirty=false
  let d={x:+!!keys.d-!!keys.a,y:+!!keys.s-!!keys.w,e:keys.e,r:keys.r,fire:fire||keys[' '],x1:mouse.x,y1:mouse.y,a,ids:[...selected],...extra,seq:++seq,reset:a=='Restart'}
+ if(token){sentAt.set(d.seq,performance.now());if(sentAt.size>200)sentAt.delete(sentAt.keys().next().value)}
  if(socket?.readyState===1)socket.send(JSON.stringify(d))
  else if(token)fetch('/input',{method:'POST',headers:{'X-Player':token},body:JSON.stringify(d)}).catch(()=>{})
  else if(!room||!online)game.input(id,d)
@@ -1057,6 +1081,7 @@ $('life').onclick=()=>menu('Hero');$('life').style.cursor='pointer';$('life').ti
 for(let g of goods){let span=document.createElement('span');let label=document.createElement('small');label.textContent=g;span.append(icon(g),label,document.createTextNode('0'));$('bag').append(span)}
 onkeydown=e=>{
  if(e.target.tagName==='INPUT')return
+ if(e.key==='`'&&!e.repeat){net.hidden=!net.hidden;return}
  if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&e.target.tagName!=='INPUT'){
   if(e.key.toLowerCase()==='i'&&!s.over&&(!panel.open||$('forge'))){
    if(panel.open)panel.close();else inventoryView()
@@ -1170,7 +1195,7 @@ function pose(o,ms){
  let key=o.kind+'-'+o.id
  let v=poses.get(key)
  const mine=room&&online&&guess&&o.kind==='Hero'&&o.id===id
- if(!v||!mine&&dist(v,o)>2){
+ if(!v||!mine&&dist(v,o)>(room&&online?6:2)){
   v={stride:0,x:o.x,y:o.y,fromX:o.x,fromY:o.y,toX:o.x,toY:o.y,at:ms}
   poses.set(key,v)
  }
@@ -1182,8 +1207,12 @@ function pose(o,ms){
   v.y=guess.py+(guess.y-guess.py)*k+shift.y
  }else if(room&&online){
   const n=ahead?.get(key),k=n&&dist(n,o)<=2?blend:0
-  v.x=o.x+((n?.x??o.x)-o.x)*k
-  v.y=o.y+((n?.y??o.y)-o.y)*k
+  const x=o.x+((n?.x??o.x)-o.x)*k,y=o.y+((n?.y??o.y)-o.y)*k
+  // Interpolated motion is followed exactly; a larger gap from a stall closes over about 100 ms.
+  const f=Math.hypot(x-ox,y-oy)>.5?1-Math.exp(-Math.max(0,ms-(v.shown??ms))/100):1
+  v.shown=ms
+  v.x=ox+(x-ox)*f
+  v.y=oy+(y-oy)*f
  }else{
   if(v.toX!==o.x||v.toY!==o.y){
    v.fromX=v.toX;v.fromY=v.toY;v.toX=o.x;v.toY=o.y;v.at=ms
@@ -1241,6 +1270,7 @@ function rangeRing(c,o,r,color){
 function draw(ms){
  // A failed frame must not stop all future rendering.
  requestAnimationFrame(draw)
+ frames++
  if(room&&online&&!present())return
  p=s.players.find(p=>p.id==id)
  if(!p)return

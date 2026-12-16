@@ -4,7 +4,8 @@ const files=['index.html','game.js','sync.js','art.js','client.js','atlas.png','
 const root=files.every(f=>fs.existsSync(__dirname+'/dist/'+f))?__dirname+'/dist':__dirname
 const match=require(root+'/game'),{diff}=require(root+'/sync')
 const zlib=require('node:zlib')
-const wire=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1000)/1000:v
+// Positions need less precision than timers and rates, and coarser values change less often.
+const wire=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?(/^[xyXY]$/.test(k)?Math.round(v*100)/100:Math.round(v*1000)/1000):v
 const rooms=new Map(),users=new Map()
 const validRoom=name=>/^[A-Z0-9]{5}$/.test(name||'')
 // A connection supplies send(text), busy() and ping(); SSE and WebSocket share everything else.
@@ -39,10 +40,17 @@ function receive(u,body){
     const old=u.room.game.s.players
     const g=u.room.game=match()
     for(const c of u.room.clients.values()){
+     c.queue=[]
      g.join(c.id)
      g.input(c.id,{a:'Rename',name:old.find(p=>p.id===c.id)?.displayName})
     }
-   }else u.room.game.input(u.id,data)
+   }else{
+    // One input per tick keeps the acknowledged input in step with the client's prediction.
+    // A long backlog is applied at once so it never delays the hero by more than a few ticks.
+    const queue=u.queue||=[]
+    queue.push(data)
+    while(queue.length>3)u.room.game.input(u.id,queue.shift())
+   }
   }
   return true
  }catch{return false}
@@ -163,19 +171,27 @@ function upgrade(req,socket){
 setInterval(()=>{
  for(const room of rooms.values()){
   const {game,clients}=room
-  for(let u of clients.values())if(Date.now()-u.last>1000)game.input(u.id,{})
+  for(let u of clients.values()){
+   if(u.queue?.length)game.input(u.id,u.queue.shift())
+   else if(Date.now()-u.last>1000)game.input(u.id,{})
+  }
   game.step()
   // Clients reconcile predicted movement against the last input the server applied.
   for(const p of game.s.players)p.ack=p.input?.seq
   const json=JSON.stringify(game.publicView(),wire),state=JSON.parse(json)
-  const change=room.last&&diff(room.last,state)
+  const prev=room.last,change=prev&&diff(prev,state)
   room.last=state
   const delta=change===undefined?null:'{"p":'+JSON.stringify(change)+'}'
   room.idle=delta?0:(room.idle||0)+1
   for(const u of clients.values()){
-   // A skipped delta breaks the chain, so a backed-up client resyncs from a full snapshot.
-   if(u.busy()){u.synced=false;continue}
+   // A backed-up client skips deltas, then gets one delta from the last state it received.
+   if(u.busy()){if(u.synced&&!u.behind)u.behind=prev;continue}
    if(!u.synced){u.send('{"s":'+json+'}');u.synced=true}
+   else if(u.behind){
+    const d=diff(u.behind,state)
+    u.behind=null
+    if(d!==undefined)u.send('{"p":'+JSON.stringify(d)+'}')
+   }
    else if(delta)u.send(delta)
    else if(room.idle%300===0)u.ping()
   }

@@ -1,0 +1,7 @@
+{
+  "name": "pinewatch",
+  "private": true,
+  "version": "26.0.0",
+  "engines": {"node": "22.x"},
+  "scripts": {"start": "node server.js"}
+}

@@ -1,0 +1,1773 @@
+// A room always belongs to the server. Preview modes never read or change the solo slot.
+const soloKey='pinewatch.solo.v9'
+let lastSave=null,saveIssue='',restored=false,paused=false,saveEnabled=false
+function openMatch(){
+ const params=new URLSearchParams(location.search)
+ const practice=params.get('beacon')==='1'&&!room
+ const caravan=params.get('caravan')==='1'&&!room&&!practice
+ const invasion=params.get('invasion')==='1'&&!room
+ const village=params.get('village')==='1'&&!room
+ const explore=params.get('explore')==='1'&&!room
+ const heroPractice=params.get('hero')==='1'&&!room
+ const smithTrial=params.get('smith')==='1'&&!room
+ const keepTrial=params.get('keep')==='1'&&!room
+ const fortress=params.get('fortress')==='1'&&!room
+ const seasons=params.get('weather')==='1'&&!room
+ const surgeTrial=params.get('surge')==='1'&&!room
+ const trial=surgeTrial||params.get('trophy')==='1'&&!room
+ const hunt=trial||params.get('hunt')==='1'&&!room
+ const bossPractice=params.get('boss')==='1'&&!room
+ saveEnabled=!smithTrial&&!keepTrial&&!hunt&&!bossPractice&&!seasons&&!fortress&&!explore&&!heroPractice&&!village&&!invasion&&params.get('guild')!=='1'&&!room&&!nightStart&&!siegeStart&&!practice&&!caravan
+ if(saveEnabled){
+  try{
+   lastSave=localStorage.getItem(soloKey)
+   if(lastSave){
+    const saved=match(Math.random,lastSave)
+    restored=paused=true
+    return saved
+   }
+  }catch{
+   saveIssue='Save unavailable. This run will not overwrite it.'
+   saveEnabled=false
+  }
+ }
+ const fresh=match()
+ fresh.join(1)
+ if(smithTrial){
+  const state=fresh.s
+  state.bag=[300,180,30,15,35]
+  fresh.input(1,{a:'Upgrade',target:state.build[0].id})
+  fresh.input(1,{a:'Blacksmith',x1:3,y1:1})
+  const smith=state.build.find(b=>b.kind==='Blacksmith')
+  for(let i=0;i<3;i++)fresh.input(1,{a:'Upgrade',target:smith.id})
+  state.smithTrial=true;state.started=false
+  state.materials=[300,300,90]
+ }else if(keepTrial){
+  const state=fresh.s
+  state.bag=[650,365,65,40,80]
+  fresh.input(1,{a:'Warehouse',x1:-3,y1:1})
+  const warehouse=state.build.find(b=>b.kind==='Warehouse')
+  if(warehouse)for(let i=0;i<3;i++)fresh.input(1,{a:'Upgrade',target:warehouse.id})
+  state.keepTrial=true
+  for(const b of state.build)if(b.y===4&&Math.abs(b.x)<=1)b.hp-=100
+  for(const camp of state.camps)camp.next=1800
+  state.started=true
+ }else if(hunt){
+  const state=fresh.s
+  Object.assign(state,{tick:16799,day:6,raid:{start:16800,side:0},started:true,nextCaravan:19000})
+  for(const camp of state.camps)camp.next=19000
+  fresh.step()
+  state.units=state.units.filter(u=>!u.enemy||u.beast)
+  state.units.filter(u=>u.beast).forEach((u,i)=>Object.assign(u,{x:(i-1)*3,y:6,lane:null,cast:null}))
+  if(trial){
+   state.trial=true
+   state.trophies=[0,1,2]
+   state.players[0].gun=true
+   if(surgeTrial){
+    state.players[0].energy=[3,3,3]
+    for(const b of state.build)if(b.y===4&&Math.abs(b.x)<=2)b.hp-=120
+   }
+   state.units.filter(u=>u.beast).forEach((u,i)=>Object.assign(u,{x:(i-1)*1.4,hp:340,max:340}))
+  }
+  state.hunt=true;state.started=false
+  fresh.survey()
+ }else if(bossPractice){
+  const state=fresh.s
+  for(const camp of state.camps)camp.next=3300
+  Object.assign(state,{tick:2159,started:true})
+  fresh.step()
+  const king=state.units.find(u=>u.kind==='King')
+  Object.assign(king,{y:6,hp:Math.floor(king.max/2)})
+  state.started=false
+  state.bossPractice=true
+ }else if(seasons){
+  fresh.s.bag=[120,60,6,24,12]
+  fresh.input(1,{a:'Farm',x1:3,y1:1})
+  fresh.s.weatherPractice=7
+  fresh.s.started=false
+  fresh.survey()
+ }else if(fortress){
+  const state=fresh.s
+  state.bag=[280,160,20,8,16]
+  state.nodes=state.nodes.filter(n=>n.y!==6||Math.abs(n.x)>2)
+  for(const [a,x1,y1] of [['Workshop',-3,2],['Watchtower',3,2],['Tower',5,2],['Snare',0,6],['Snare',-2,6]]){
+   fresh.input(1,{a,x1,y1})
+  }
+  for(const x of [-1,0,1]){
+   const wall=state.build.find(b=>b.x===x&&b.y===4)
+   fresh.input(1,{a:'Reinforce',target:wall.id})
+   wall.hp-=180
+  }
+  state.started=false
+  state.players[0].msg='South gate drill · Move to start';state.players[0].until=80
+  fresh.survey()
+ }else if(explore){
+  const target=fresh.s.treasures[0]
+  Object.assign(fresh.s.players[0],{x:target.x,y:target.y+3})
+  fresh.s.nodes=fresh.s.nodes.filter(n=>dist(n,fresh.s.players[0])>1)
+  fresh.survey()
+ }else if(heroPractice){
+  fresh.s.heroLevel=6
+  const hero=fresh.s.players[0]
+  hero.max=160;hero.hp=110
+  fresh.s.bag=[150,80,12,10,15]
+ }else if(village){
+  fresh.s.bag=[245,135,7,16,20]
+  for(const [a,x1,y1] of [['Warehouse',0,-3],['Farm',-3,0],['Sawmill',3,0],['Market',0,3]])fresh.input(1,{a,x1,y1})
+  fresh.s.started=false
+ }else if(invasion){
+  const state=fresh.s
+  state.bag=[260,130,16,12,28]
+  for(const x1 of [-3,3])for(const y1 of [-2,2])fresh.input(1,{a:'Tower',x1,y1})
+  Object.assign(state,{tick:13199,day:5,raid:{start:13800,side:0},nextCaravan:15600})
+  for(const camp of state.camps)camp.next=15000
+  fresh.step()
+  state.started=false
+ }else if(params.get('guild')==='1'&&!room){
+  Object.assign(fresh.s,{bag:[220,140,18,12,12],banners:1,caches:1,deliveries:1})
+ }else if(caravan){
+  fresh.arriveCaravan()
+ }else if(practice){
+  fresh.s.practice=true
+  fresh.s.bag=[220,110,8,6,12]
+  for(const x1 of [-3,3])fresh.input(1,{a:'Tower',x1,y1:1})
+  fresh.s.started=false
+ }else if(nightStart||siegeStart){
+  Object.assign(fresh.s,nightStart?{tick:1799,night:true,left:60}:{tick:1200,left:30})
+  for(const camp of fresh.s.camps)camp.next=fresh.s.tick+1200
+ }
+ return fresh
+}
+function saveSolo(remove=false){
+ if(!saveEnabled||(!s.started&&!remove))return
+ try{
+  if(localStorage.getItem(soloKey)!==lastSave){
+   saveEnabled=false
+   saveIssue='Another tab changed the save. Reload to use that save.'
+   return
+  }
+  if(remove||s.over){
+   localStorage.removeItem(soloKey)
+   lastSave=null;saveEnabled=false
+  }else{
+   const next=game.save()
+   localStorage.setItem(soloKey,next)
+   lastSave=next
+  }
+ }catch{
+  saveIssue='Could not save. Check browser storage before leaving.'
+  saveEnabled=false
+ }
+}
+function soloTick(){
+ if(paused||s.over||!s.started)return
+ game.step()
+ if(s.over||s.tick%100===0||s.beacon?.wonAt===s.tick)saveSolo()
+}
+function resumeSolo(){
+ if(panel.open)panel.close()
+ paused=false
+}
+function pauseSolo(){
+ if(room||s.over)return
+ if(paused)return resumeSolo()
+ cancel();clear();paused=true
+ saveSolo()
+ pauseMenu()
+}
+function pauseMenu(){
+ const status=saveIssue||(!saveEnabled?'Practice session · No autosave':lastSave?'Saved on this browser':'Autosave starts when you play')
+ show(restored?'Continue your defense':'Game paused',`<div class=runCard><div><b>Day ${s.day} · ${s.night?'Night':'Daylight'}</b>
+ <div>${s.build[0].hp} / ${s.build[0].max} keep HP · ${s.kills} kills</div><small>${s.beacon?.wonAt?'Endless mode':beaconActive(s)?'Beacon · '+beaconSeconds()+'s left':objectiveCount()+' of 3 objectives complete'}</small></div></div>
+ <p id=saveStatus></p><div class=choices><button class=primary id=resume>Resume · P</button><button id=newRun>New run</button></div>`)
+ panel.querySelector('.runCard').prepend(icon('Keep',s.build[0].lv))
+ $('saveStatus').textContent=status
+ $('resume').onclick=resumeSolo
+ $('newRun').onclick=()=>{
+  show('Start over?',`<p>Starting a new run ends this defense${saveEnabled?' and replaces your solo save':''}.</p><div class=choices><button id=back>Go back</button><button id=confirmRun>Start new run</button></div>`)
+  $('back').onclick=pauseMenu
+  $('confirmRun').onclick=()=>{saveSolo(true);location.reload()}
+ }
+}
+function objectiveCount(){
+ return beaconGoals.filter(([key,n])=>s[key]>=n).length
+}
+function beaconSeconds(){
+ return Math.max(0,Math.ceil((s.beacon.start+beaconDuration-s.tick)/20))
+}
+function campaignView(){
+ if(room&&s.caches==null)return
+ const victory=s.beacon?.wonAt
+ show(victory?'Pinewatch stands':'The Last Beacon',`<div id=journal>
+ <div class=runCard><div><b id=mission></b><div id=brief></div></div></div>
+ <div id=objectives></div><div id=beaconHint></div>
+ <button class=primary id=light></button></div>`)
+ panel.querySelector('.runCard').prepend(icon('Keep',victory?2:1))
+ for(const [key,n,kind,name,desc] of beaconGoals){
+  const row=document.createElement('div')
+  row.innerHTML='<div><b>'+name+'</b><small>'+desc+'</small></div><strong id=goal-'+key+'></strong>'
+  row.prepend(icon(kind))
+  $('objectives').append(row)
+ }
+ $('light').onclick=()=>{
+  if(!s.beacon&&beaconReady(s)){
+   panel.close();send('Beacon')
+  }else resumeSolo()
+ }
+ updateCampaign()
+}
+function updateCampaign(){
+ const win=s.beacon?.wonAt,active=beaconActive(s),ready=beaconReady(s)
+ const title=win?'Beacon lit':active?'Defend the keep':'The Last Beacon'
+ const summary=win?'Endless mode':active?'Wave '+s.beacon.wave+'/4 · '+beaconSeconds()+'s':ready?'Ready to light':objectiveCount()+'/3 objectives'
+ $('campaignTitle').textContent=title
+ $('campaignState').textContent=summary+' · J'
+ $('campaign').classList.toggle('ready',!!(active||ready))
+ $('campaign').classList.toggle('siege',active)
+ if(!$('journal'))return
+ $('mission').textContent=win?'Campaign complete':active?summary:s.practice?'Finale practice':'Light the beacon'
+ $('brief').textContent=win?'Day '+(Math.floor(win/3000)+1)+' · '+s.beacon.kills+' kills · '+s.beacon.health+' keep HP':active?'Hold the keep until the light drives the attackers back.':'Survive four waves from all sides for 60 seconds. Regular raids continue.'
+ $('objectives').hidden=!!s.practice
+ for(const [key,n] of beaconGoals){
+  const el=$('goal-'+key)
+  el.textContent=s[key]>=n?'✓':s[key]+' / '+n
+  el.parentNode.classList.toggle('complete',s[key]>=n)
+ }
+ const close=p?.hp&&dist(p,s.build[0])<=3
+ $('beaconHint').textContent=win?'Your fortress, soldiers and talents carry on into endless play.':active?'Keep health · '+s.build[0].hp+' / '+s.build[0].max:!ready?'Complete all three objectives as a team to unlock the finale.':!close?'Move within 3 tiles of the keep to light the beacon.':room?'Lighting the beacon starts the finale for everyone.':s.practice?'Practice does not affect your solo save.':'Prepare your defenses before lighting the beacon.'
+ $('light').textContent=win?'Continue endless play':active?'Return to defense':ready?'Light the beacon':'Return to the frontier'
+ $('light').disabled=!!(ready&&!s.beacon&&!close)
+}
+let seenVictory=false
+function tradeMenu(){
+ if(s.deliveries==null)return
+ show('Caravan roads','<div id=jobs></div><div id=contractStatus></div><div class=choices><button id=showRoute>Open map · M</button><button id=escort>Bring my squad</button></div>')
+ $('showRoute').onclick=()=>{panel.close();mapView()}
+ $('escort').onclick=()=>{panel.close();send('Follow',{ids:myUnits().map(u=>u.id),x1:0,y1:0})}
+ updateTrade()
+}
+function updateTrade(){
+ $('trade').hidden=!s.cart
+ if(s.deliveries==null)return
+ const cart=s.cart,job=cart&&contracts[cart.job],remaining=cart&&Math.ceil((cart.deadline-s.tick)/20)
+ $('tradeName').textContent=cart?cart.status+' · '+remaining+'s':'Caravans · '+s.deliveries+' delivered'
+ $('tradeDetail').textContent=(cart?bearing(cart):'No sightings')+' · V'
+ $('trade').classList.toggle('active',!!cart)
+ if($('trade').dataset.job!==String(cart?.job??0)){
+  $('trade').dataset.job=String(cart?.job??0)
+  $('trade').firstChild.replaceWith(wagonIcon(job||contracts[0]))
+ }
+ $('wagonHP').hidden=!cart
+ if(cart)$('wagonHP').value=cart.hp
+ const jobs=$('jobs')
+ if(!jobs)return
+ const key=cart?'active'+cart.id:'list'
+ if(jobs.dataset.key!==key){
+  jobs.dataset.key=key;jobs.replaceChildren()
+  if(cart){
+   const row=document.createElement('div')
+   row.className='runCard'
+   row.innerHTML='<div><b>'+job.name+'</b><small>'+cargoLabel(job)+'</small><i>'+(cart.side||'Outer')+' frontier</i></div>'
+   row.prepend(wagonIcon(job))
+   jobs.append(row)
+  }else jobs.textContent='No caravans in sight · '+s.deliveries+' delivered'
+ }
+ $('escort').disabled=!myUnits().length||!p.hp
+ $('contractStatus').textContent=cart?cart.status+' · '+remaining+'s left · '+cart.hp+' / '+cart.max+' HP. Stay within 3 tiles. Hold R nearby to repair with wood.':'Caravans occasionally arrive at the far edge of the wilderness. Watch for a gold route on the map. You have 120 seconds from the sighting to escort the wagon home.'
+}
+function jobStatus(b){
+ const k=b.kind==='Farm'?4:0
+ const seconds=Math.max(0,Math.ceil(((b.harvest||b.gatherAt)-s.tick)/20/workSpeed(b)))
+ if(b.kind==='Outpost')return 'Next scan in '+seconds+'s'
+ return s.bag[k]>=storageLimit(s,k)?'Storage full':'+'+output(b,s)+' '+goods[k]+' in '+seconds+'s'
+}
+function selectVillagers(){
+ selected=new Set(villagers(s).map(u=>u.id))
+}
+function economyView(){
+ if(!s.mobileVillage)return
+ show('Village economy',`<div id=economy>
+  <div id=stores></div>
+  <div id=ledger>
+   <article><h3>Workforce</h3><div id=census></div>
+    <button id=hire>Hire villager · 12 Gold + 4 Food</button>
+    <button id=selectWorkers>Select villagers</button><div id=workplaces></div>
+    <small>Select villagers and right-click to move. Each villager within 2 tiles adds 25% speed, up to 50%. Right-click a damaged building to repair it for 1 wood every 2s per villager.</small>
+   </article>
+   <article><h3>Market</h3><div id=marketStatus></div><button id=planMarket>Build market · ${price('Market')}</button><div id=deals></div>
+    <button id=planStore>Build warehouse · ${price('Warehouse')}</button>
+    <small>Each warehouse level adds two beds and storage for 100 wood, 60 gold and 30 of each other resource. Loot can exceed capacity.</small>
+   </article>
+  </div></div>`)
+ goods.forEach((name,k)=>{
+  const tile=document.createElement('div')
+  tile.innerHTML='<b>'+name+'</b><span></span><progress></progress>'
+  tile.prepend(icon(name));$('stores').append(tile)
+ })
+ exchanges.forEach((deal,index)=>{
+  const btn=document.createElement('button')
+  btn.innerHTML='<span>'+deal.cost+' '+goods[deal.from]+' → '+deal.amount+' '+goods[deal.to]+'</span><strong></strong>'
+  btn.onclick=()=>send('Exchange',{index})
+  $('deals').append(btn)
+ })
+ $('selectWorkers').onclick=()=>{panel.close();selectVillagers()}
+ $('planMarket').onclick=()=>{panel.close();cancel();place='Market'}
+ $('hire').onclick=()=>send('Hire')
+ $('planStore').onclick=()=>{panel.close();cancel();place='Warehouse'}
+ updateEconomy()
+}
+function updateEconomy(){
+ const button=$('economyBtn')
+ button.hidden=!s.mobileVillage
+ if(button.hidden)return
+ const workers=villagers(s),jobs=s.build.filter(b=>b.harvest||b.gatherAt)
+ button.lastChild.textContent='Village · L · '+workers.length+' villagers'
+ const open=panel.open&&$('economy')
+ goods.forEach((name,k)=>{
+  const limit=storageLimit(s,k),n=s.bag[k],label=n+' / '+limit,full=n>=limit
+  const counter=$('bag').children[k]
+  counter.title=name+' · '+label+' · L for economy'
+  counter.classList.toggle('full',full)
+  if(!open)return
+  const tile=$('stores').children[k]
+  tile.classList.toggle('full',full)
+  tile.querySelector('span').textContent=label
+  const bar=tile.querySelector('progress')
+  bar.max=limit;bar.value=n
+ })
+ if(!open)return
+ const beds=villagerLimit(s)
+ $('census').textContent=workers.length+' villagers · '+beds+' beds · '+workers.filter(u=>u.fix).length+' repairing'
+ $('selectWorkers').disabled=!workers.length
+ $('hire').disabled=!p.hp||workers.length>=beds||hireCost.some((v,k)=>v>s.bag[k])
+ $('hire').textContent=workers.length>=beds?'Expand storage for more beds':'Hire villager · 12 Gold + 4 Food'
+ const list=$('workplaces'),key=jobs.map(b=>b.id).join(',')
+ if(list.dataset.key!==key){
+  list.dataset.key=key;list.replaceChildren()
+  if(!jobs.length)list.textContent='Build a farm, sawmill or outpost with B.'
+  for(const b of jobs){
+   const row=document.createElement('div')
+   row.innerHTML='<div><b></b><small></small></div><strong></strong>'
+   row.prepend(icon(b.kind));list.append(row)
+  }
+ }
+ jobs.forEach((b,i)=>{
+  const row=list.children[i]
+  row.querySelector('b').textContent=(b.plan||b.kind)+' Lv '+b.lv+' · ('+b.x+', '+b.y+')'
+  row.querySelector('small').textContent=jobStatus(b)
+  row.querySelector('strong').textContent=b.helpers?'+'+b.helpers*25+'% speed':'Normal'
+ })
+ const market=hasMarket(s)
+ $('planMarket').hidden=market
+ $('deals').hidden=!market
+ $('marketStatus').textContent=!market?'Build a Market to unlock trading.':s.tradeAt>s.tick?'Next trade in '+Math.ceil((s.tradeAt-s.tick)/20)+'s':'Open · One team trade every 20s'
+ exchanges.forEach((deal,i)=>{
+  const btn=$('deals').children[i],reason=tradeLock(s,deal)
+  btn.disabled=!!reason||!p.hp
+  btn.lastChild.textContent=reason||'Trade'
+ })
+}
+function guildView(){
+ if(!s.studies)return
+ show('Guild Hall','<div id=hallInfo></div><div id=hall></div><div id=recallInfo></div>')
+ for(const [branch,name] of ['Masons','Growers','Pathfinders'].entries()){
+  const col=document.createElement('article')
+  col.innerHTML='<h3>'+name+'</h3>'
+  for(let i=branch*2;i<branch*2+2;i++){
+   const study=studies[i],button=document.createElement('button')
+   button.id='study'+i
+   const cost=study.cost.map((v,k)=>v?v+' '+goods[k]:'').filter(Boolean).join(' · ')
+   button.innerHTML='<b>'+study.name+'</b><small>'+study.effect+'</small><em>'+cost+'</em><strong></strong>'
+   button.prepend(icon(study.icon,i%2+1))
+   button.onclick=()=>{send('Research',{index:i});updateGuild()}
+   col.append(button)
+  }
+  $('hall').append(col)
+ }
+ updateGuild()
+}
+function updateGuild(){
+ const guild=$('guild'),recall=$('recall')
+ guild.hidden=!s.studies
+ if(!s.studies){recall.hidden=true;return}
+ const count=s.studies.length,r=s.research,remaining=end=>Math.ceil((end-s.tick)/20)+'s'
+ $('guildTitle').textContent=r?studies[r.index].name+' · '+remaining(r.end):'Guild Hall · U'
+ $('guildState').textContent=r?'Researching · U':count+' / 6 complete'
+ $('guildBar').hidden=!r
+ if(r)$('guildBar').value=1-(r.end-s.tick)/studyTime(r.index)
+ recall.hidden=count<3
+ recall.disabled=!p.hp||!!p.recalling||p.recallAt>s.tick||dist(p,s.build[0])<=3
+ recall.textContent=p.recalling?'Returning · '+remaining(p.recalling):p.recallAt>s.tick?'Recall · '+remaining(p.recallAt):'Recall · X'
+ if(!$('hall')||!panel.open)return
+ $('hallInfo').textContent=(r?studies[r.index].name+' finishes in '+remaining(r.end):dist(p,s.build[0])>3?'Move within 3 tiles of the keep to start research.':'Choose a project using shared supplies.')+' · One project at a time · Benefits last all match.'
+ $('recallInfo').textContent=(count<3?'Recall · '+count+'/3 projects completed to unlock':'Recall unlocked · X')+' — Stand still for 3s to return home with followers within 3 tiles. Damage interrupts recall. Recharges in 90s.'
+ studies.forEach((study,i)=>{
+  const button=$('study'+i),reason=studyLock(s,p,i),active=r?.index===i
+  button.disabled=!!reason
+  button.className=!reason?'available':active?'working':s.studies.includes(i)?'done':''
+  button.querySelector('strong').textContent=active?'Researching · '+remaining(r.end):reason||'Research · '+studyTime(i)/20+'s'
+ })
+}
+function weatherView(){
+ show('Season forecast','<div id=forecast></div><div id=weatherGuide></div><button id=protect></button><div id=tryWeather></div>')
+ $('protect').onclick=()=>send('ProtectCrops')
+ if(s.weatherPractice!=null)for(const [i,w] of calendar.entries()){
+  const btn=document.createElement('button')
+  btn.textContent=w.icon+' '+w.name
+  btn.onclick=()=>{s.weatherPractice=i;delete s.protectedDay;game.survey();updateWeather()}
+  $('tryWeather').append(btn)
+ }
+ updateWeather()
+}
+function updateWeather(){
+ const current=weatherFor(s)
+ $('weather').textContent=current.icon+' '+current.season+' · '+current.name+' · N'
+ if(!panel.open||!$('forecast'))return
+ const days=Array.from({length:4},(_,i)=>{
+  const w=weatherFor(s,i)
+  const yieldNow=i?w.food+(s.studies.includes(3)?1:0):output({kind:'Farm',lv:1},s)
+  return '<div><small>'+(i?'Day '+(s.day+i):'Today')+' · '+w.season+'</small><i>'+w.icon+'</i><b>'+w.name+'</b><span>'+yieldNow+' food</span><span>'+(9-w.loss)+' sight</span></div>'
+ }).join('')
+ if($('forecast').innerHTML!==days)$('forecast').innerHTML=days
+ $('weatherGuide').textContent='Seasons change every two days. Food is per level 1 farm harvest. Sight is the hero radius in tiles. Watchtowers keep full sight. Rain adds 3 water at dawn if space allows.'
+ const protectedNow=s.protectedDay===s.day
+ $('protect').disabled=!p.hp||protectedNow||current.food>=2||s.bag[3]<4
+ $('protect').textContent=protectedNow?'All farms protected until dawn':current.food>=2?'No crop protection needed':s.bag[3]<4?'Need 4 water to protect farms':'Restore normal farm yields until dawn · 4 Water'
+}
+function drawWeather(c,w,h,ms){
+ const climate=weatherFor(s),storm=climate.name==='Blizzard',rain=climate.name==='Rain'
+ if(!climate.tint)return
+ c.save();c.fillStyle=climate.tint;c.fillRect(0,0,w,h)
+ const t=matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms/1000
+ if(climate.name==='Mist'||storm){
+  for(let i=0;i<6;i++){
+   const x=(i*417+t*17)%(w+600)-300,y=h*(i+.5)/6
+   const g=c.createRadialGradient(x,y,0,x,y,320)
+   g.addColorStop(0,'#e6f5ff44');g.addColorStop(1,'#e6f5ff00')
+   c.fillStyle=g;c.fillRect(x-320,y-320,640,640)
+  }
+ }
+ if(rain||climate.season==='Winter'||climate.name==='Harvest'){
+  const leaf=climate.name==='Harvest'
+  const count=Math.min(550,Math.round(w*h/(leaf?34000:storm?2200:rain?3400:6500)))
+  c.beginPath()
+  for(let i=0;i<count;i++){
+   const drift=rain?180:storm?235:30
+   const speed=(rain?610:storm?155:leaf?38:66)*(.7+i%11*.06)
+   const x=(i*137.51+t*drift+Math.sin(t+i)*12+w)%(w+30)-15
+   const y=(i*79.83+t*speed)%(h+30)-15
+   c.moveTo(x,y)
+   if(rain)c.lineTo(x+4,y+14)
+   else if(leaf)c.ellipse(x,y,4,1.8,t*2+i,0,Math.PI*2)
+   else c.arc(x,y,1+i%3*.55,0,Math.PI*2)
+  }
+  if(rain){c.strokeStyle='#d8f4ff99';c.lineWidth=1.4;c.stroke()}
+  else{c.fillStyle=leaf?'#ffab40cc':'#f5feffcc';c.fill()}
+ }
+ c.restore()
+}
+function setupCampaign(){
+ $('time').onclick=weatherView
+ $('economyBtn').prepend(icon('Warehouse'))
+ $('economyBtn').onclick=economyView
+ $('guild').innerHTML='<span><span id=guildTitle></span><small id=guildState></small><progress id=guildBar max="1" hidden></progress></span>'
+ $('guild').prepend(icon('Keep',2))
+ $('guild').onclick=guildView
+ $('recall').onclick=()=>send('Recall')
+ $('recall').title='Stand still for 3s to return to the keep with nearby followers'
+ $('trade').prepend(wagonIcon(contracts[0]))
+ $('trade').onclick=tradeMenu
+ $('campaign').prepend(icon('Keep',2))
+ $('campaign').onclick=campaignView
+ $('pause').hidden=!!room
+ $('pause').onclick=pauseSolo
+ panel.addEventListener('close',()=>{
+  if(!panel.open){paused=false;restored=false}
+ })
+ if(!room){
+  addEventListener('pagehide',()=>saveSolo())
+  document.addEventListener('visibilitychange',()=>{
+   if(document.hidden)saveSolo()
+  })
+ }
+ if(s.smithTrial)inventoryView()
+ else if(s.weatherPractice!=null)weatherView()
+ else if(s.trial||params.get('hero')==='1'&&!room)heroView()
+ else if(params.get('village')==='1'&&!room)economyView()
+ else if(restored){seenVictory=!!s.beacon?.wonAt;pauseMenu()}
+ else if(params.get('guild')==='1'&&!room)guildView()
+ else if(s.practice)campaignView()
+}
+function campaignHud(){
+ $('campaign').hidden=!!room&&s.caches==null
+ if($('campaign').hidden)return
+ if(!s.beacon?.wonAt)seenVictory=false
+ if(s.beacon?.wonAt&&!seenVictory&&!s.over){
+  seenVictory=true
+  if(!room){
+   clear();paused=true
+   campaignView()
+  }
+ }
+ updateCampaign()
+}
+
+const $=id=>document.getElementById(id),world=$('world'),panel=$('panel'),keys={}
+const params=new URLSearchParams(location.search)
+const room=/^[A-Z0-9]{5}$/.test(params.get('room')||'')?params.get('room'):null
+const nameKey='pinewatch.displayName'
+let savedName=''
+try{savedName=playerName(localStorage.getItem(nameKey))}catch{}
+const nightStart=params.get('night')==='1'&&!room
+const siegeStart=params.get('siege')==='1'&&!room
+let game=openMatch(),s=game.s,id=1,token,seq=0,place='',mouse={},fire=false,p=s.players[0],camX,camY,zoom=1
+const online=location.pathname=='/index.html'&&location.search.includes('server=1')
+if(!room&&savedName)p.displayName=savedName
+if(room&&online){
+ const events=new EventSource('/events?room='+encodeURIComponent(room))
+ events.onmessage=e=>{
+  let data=JSON.parse(e.data)
+  if(data.full){events.close();show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
+  else if(data.key){token=data.key;id=data.id;if(savedName)send('Rename',{name:savedName})}
+  else{s=data;if(!s.over&&panel.dataset.end){panel.close();delete panel.dataset.end}}
+ }
+ events.onerror=()=>show('Disconnected','<button onclick="location.reload()">Reconnect</button>')
+}else setInterval(soloTick,50)
+function send(a,extra={}){
+ if(paused)return
+ let d={x:+!!keys.d-!!keys.a,y:+!!keys.s-!!keys.w,e:keys.e,r:keys.r,fire:fire||keys[' '],x1:mouse.x,y1:mouse.y,a,ids:[...selected],...extra,seq:++seq,reset:a=='Restart'}
+ if(token)fetch('/input',{method:'POST',headers:{'X-Player':token},body:JSON.stringify(d)}).catch(()=>{})
+ else if(!room||!online)game.input(id,d)
+}
+setInterval(()=>{if(token)send()},250)
+function clear(){for(let k in keys)delete keys[k];fire=false;send()}
+onblur=clear
+function show(title,body){
+ clear();panel.querySelector('section').innerHTML='<h2>'+title+'</h2>'+body;panel.showModal()
+}
+$('close').onclick=()=>panel.close()
+$('help').onclick=()=>show('Pinewatch 26','Press I for equipment. Build a Blacksmith at Keep level 2 and upgrade it to unlock better gear.<p>Press B to browse building groups. Upgrade the Keep to unlock six special buildings. Idle villagers repair walls and gates down to a reserve of 20 wood. Hold stops automatic repairs.<p>Three bursts charge a trophy power. Press Y to use it within five tiles. Each trophy stores its own charge.<p>Defeat Wild Hunt beasts to earn team trophies. Press H at the Keep and equip one to power up every fifth hit.<p>Night 2 introduces acid Spitters, night 4 adds wall-breaking Rams and night 6 brings Frost Moths. Leave the colored circles before impact.<p>At half health the Bear King calls down rocks. Leave the red circles, then attack for double damage during recovery.<p>Press <b>N</b> to check the forecast and protect crops in drought or winter.<p>Press <b>B</b> for watchtowers, workshops and snares. Click a wall or gate to reinforce it. Workshops automatically repair nearby buildings while keeping 20 wood in reserve.<p>Explore four outer regions with your team. Press <b>M</b> for the chart. Find a hidden chest in each region and hold <b>E</b> beside it. Heroes and outposts reveal nine tiles around them.<p>Press <b>H</b> near the keep to choose a class or equip a relic. Use <b>Z</b> for your class ability. Team XP comes from kills, caches and caravans.<p>Press <b>L</b> to manage villagers, storage and trade. Select villagers like guards. Right-click near production to boost speed or on a damaged building to repair it. Build a Market for trade. Build warehouses for more beds.<p>Press <b>U</b> near the keep to research team upgrades. Complete three projects to unlock <b>X</b> for Recall.<p>Press <b>V</b> for caravan sightings, <b>J</b> for the campaign and <b>P</b> to pause solo play. Normal solo games autosave in this browser. Protect the keep through endless nights. Move to begin. The first night starts after 90 seconds.<p><b>Banner raids</b> · Scouts mark the attack route 30 seconds before night. Press M for the enemy lineup. Every fifth night brings two fronts. Press <b>G</b> to send your soldiers to the threatened section. Defeat the captain before dawn and spend your talent point with <b>H</b>.</p><p><b>WASD</b> Move through buildings and gates. Scroll to zoom. Heal beside the keep.</p><p><b>Click or Space</b> Attack with sword (1.35 tiles) or gun (6 tiles). F switches. <b>T</b> Toggle automatic attacks.</p><p>Stand still and hold <b>E</b> for 1.6s beside a resource or <b>R</b> beside a damaged building. Repairs cost wood.</p><p><b>B</b> Build within five tiles of your hero or an outpost. Drag to lay walls. Outposts require your hero nearby. They gather and heal within four tiles. Right-click to cancel. <b>Q</b> Command squads. Hold stops movement and attacks. Auto defend resumes local patrol. Drag to select and right-click to move. Click buildings to upgrade. Barracks train guards every 30s and lodges train archers every 35s. Troops eat every 30s. Click the troop meter for supplies. Enemy patrols intensify 4, 8 and 12 tiles from walls and gates.</p>Press <b>M</b> for expeditions and team pings. <b>C</b> dashes in your movement direction. Avoid the Bear King’s red circle. Defeated heroes return in 8 seconds. Losing the keep ends the run.')
+function updateParty(){
+ const roster=$('roster')
+ if(!roster||!panel.open)return
+ const names=s.players.map(o=>'P'+o.id+' · '+(o.displayName||'Player '+o.id)+(o.id===id?' (you)':''))
+ const key=JSON.stringify(names)
+ if(roster.dataset.key===key)return
+ roster.dataset.key=key
+ roster.replaceChildren(...names.map(name=>{
+  const row=document.createElement('span');row.textContent=name;return row
+ }))
+}
+$('party').onclick=()=>{
+ show('Party · '+(room||'Solo'),`<div id="partyMenu">
+ <form id="rename"><label for="nickname">Your display name</label>
+ <div><input id="nickname" placeholder="Player name" autocomplete="off" maxlength="32"><button>Save name</button></div>
+ <small id="nameStatus" role="status">Up to 16 characters · visible to your party</small></form>
+ <div id="roster"></div>
+ ${online?(room?'<button id="copyInvite">Copy invite link</button><small id="inviteStatus"></small>':'<p>Start a fresh match for up to eight players.</p>')+
+ '<button id="create">Create room</button><form id="joinRoom"><input id="code" aria-label="Room code" maxlength="5" placeholder="Room code" required pattern="[A-Za-z0-9]{5}"><button id="join">Join room</button></form>':'<p>Open the game on the Node.js server to play online.</p>'}</div>`)
+ $('nickname').value=p?.displayName||savedName
+ $('rename').onsubmit=e=>{
+  e.preventDefault()
+  const value=playerName($('nickname').value)
+  if(!value){$('nameStatus').textContent='Enter a name first.';return}
+  savedName=value
+  try{localStorage.setItem(nameKey,value)}catch{}
+  $('nickname').value=value
+  send('Rename',{name:value})
+  $('nameStatus').textContent='Name saved · '+value
+  updateParty()
+ }
+ updateParty()
+ if(!online)return
+ function enter(code){if(/^[A-Z0-9]{5}$/.test(code))location.href='/index.html?server=1&room='+code}
+ $('create').onclick=()=>enter(crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(5,'0').slice(-5).toUpperCase())
+ $('joinRoom').onsubmit=e=>{e.preventDefault();enter($('code').value.toUpperCase())}
+ if(room)$('copyInvite').onclick=async()=>{
+  const link=location.origin+'/index.html?server=1&room='+room
+  try{await navigator.clipboard.writeText(link);$('inviteStatus').textContent='Link copied'}
+  catch{$('inviteStatus').textContent=link}
+ }
+}
+let selected=new Set(),wallStart,drag,hover,tx,ty,T,targets=[],marker,focus
+const myUnits=()=>s.units.filter(o=>o.owner===id)
+const price=a=>(Array.isArray(a)?a:costs[a]).map((v,i)=>v?v+' '+goods[i]:'').filter(Boolean).join(' · ')
+function options(title,desc,items){
+ show(title,desc+'<div id=actions></div>')
+ for(let [a,label,desc,run] of items){
+  if(title=='Construction')$('actions').className='catalog'
+  let b=document.createElement('button')
+  if(a==='Outpost')b.className='outpost'
+  if(defenseKinds.includes(a))b.className='fortification'
+  if(a in sprites)b.append(icon(a))
+  let v=document.createElement('div');v.innerHTML=label+'<small>'+desc+'</small>';b.append(v)
+  b.onclick=()=>{panel.close();run()};$('actions').append(b)
+ }
+}
+function constructionMenu(){
+ const descriptions={Outpost:'Gathers resources, heals allies and extends building range',Tower:'Automatic defense',Wall:'Drag to build a line',Gate:'Friendly passage',Watchtower:'Scout and extend tower range',Snare:'Slow and damage ground units',Workshop:'Auto-repair nearby structures',Barracks:'Guard · 30s · Cap 2',Lodge:'Archer · 35s · Cap 2',Chapel:'Healer · 40s · Cap 2',Warehouse:'Storage and 2 beds',Market:'Unlocks team trading',Sawmill:'+4 wood every 20s',Farm:'+'+output({kind:'Farm',lv:1},s)+' food every 20s',Frost:'Slows nearby enemies'}
+ const groups={
+  Economy:['Blacksmith','Outpost','Farm','Sawmill','Warehouse','Market','Orchard','Timber Yard'],
+  Defense:['Wall','Gate','Tower','Frost','Watchtower','Snare','Workshop','Twin Tower','High Tower'],
+  Training:['Barracks','Lodge','Chapel','Veteran Hall','Legion Hall']
+ }
+ const level=s.build[0].lv
+ show('Construction · Keep Lv '+level,'<nav id="buildGroups"></nav><div id="actions" class="catalog"></div>')
+ function render(filter){
+  for(const tab of $('buildGroups').children)tab.setAttribute('aria-pressed',tab.textContent===filter)
+  const grid=$('actions');grid.replaceChildren()
+  for(const [name,items] of Object.entries(groups)){
+   if(filter!=='All'&&filter!==name)continue
+   const title=document.createElement('h3');title.textContent=name;grid.append(title)
+   for(const kind of items){
+    const [base,required,,desc]=plans.get(kind)||[kind,1,null,descriptions[kind]]
+    const btn=document.createElement('button')
+    btn.disabled=level<required
+    if(kind==='Outpost')btn.className='outpost'
+    else if(defenseKinds.includes(kind))btn.className='fortification'
+    const label=document.createElement('div')
+    label.innerHTML='<b>'+kind+'</b><small>'+desc+'<br>'+price(kind)+'</small>'+(required>1?'<em>'+(btn.disabled?'Requires ':'✓ ')+'Keep Lv '+required+'</em>':'')
+    btn.append(icon(base,required),label)
+    btn.onclick=()=>{panel.close();cancel();place=kind}
+    grid.append(btn)
+   }
+  }
+ }
+ for(const name of ['All',...Object.keys(groups)]){
+  const tab=document.createElement('button')
+  tab.textContent=name;tab.onclick=()=>render(name);$('buildGroups').append(tab)
+ }
+ render('All')
+}
+function menu(k){
+ if(k=='Build')constructionMenu()
+ if(k=='Squad'){
+  if(!selected.size)selected=new Set(myUnits().map(o=>o.id))
+  options('Squad · '+selected.size+' selected','Drag a box around your soldiers and right-click to move them.<p></p>',[
+   ['Villager','Select villagers','Move, boost or repair',selectVillagers],
+   ['Guard','Select soldiers',myUnits().length+' soldiers',()=>selected=new Set(myUnits().map(o=>o.id))],
+   ['Hero','Follow me','Escort the hero',()=>send('Follow',{x1:0,y1:0})],
+   ['','Hold','Stay still · No attacks',()=>send('Hold',{x1:0,y1:0})],
+   ['','Auto defend','Resume near this post',()=>send('Defend',{x1:0,y1:0})],
+   ['','Clear selection','Esc',()=>selected.clear()]])
+ }
+ if(k=='Hero')heroView()
+}
+function inventoryView(){
+ show('Blacksmith · Inventory',`<div id="forge">
+  <div id="stock"></div><div id="forgeStatus"></div>
+  <nav><button id="heroGear">Hero equipment</button><button id="armyGear">Troop groups</button></nav>
+  <div id="recipes"></div><small id="forgeTip"></small>
+ </div>`)
+ for(const k of ['heroGear','armyGear'])$(k).onclick=()=>{$('forge').dataset.tab=k;updateForge()}
+ $('forge').dataset.tab='heroGear'
+ updateForge()
+}
+function updateForge(){
+ const root=$('forge')
+ if(!root||!panel.open)return
+ const level=forgeLevel(s),stock=s.materials||[0,0,0],army=root.dataset.tab==='armyGear'
+ const signature=JSON.stringify([army,stock,level,p.inventory,p.equipped,s.armory,!!p.hp,s.build[0].lv])
+ if(root.dataset.signature===signature)return
+ root.dataset.signature=signature
+ $('stock').innerHTML=forgeMaterials.map((name,i)=>'<span>'+name+' <b>'+stock[i]+'</b></span>').join('')
+ $('forgeStatus').textContent=level?'Blacksmith Lv '+level+' · Can forge through '+grades[level]+' · Shared materials':s.build[0].lv<2?'Upgrade the Keep to level 2, then build a Blacksmith under Economy.':'Press B and build a Blacksmith under Economy to craft gear.'
+ $('heroGear').classList.toggle('on',!army);$('armyGear').classList.toggle('on',army)
+ $('forgeTip').textContent=(army?'Upgrades apply to all current and future troops in the group.':'New gear equips automatically. Press F to switch between melee and ranged attacks.')+' Defeat captains, beasts and the Bear King for essence.'
+ const grid=$('recipes')
+ grid.replaceChildren()
+ for(const i of army?[4,5,6]:[0,1,2,3]){
+  const rank=gearRank(s,p,i),tier=rank+1,name=gearNames[i],active=army?rank:worn(p,i)
+  const row=document.createElement('article')
+  row.style.setProperty('--tier',gradeColors[active])
+  row.innerHTML='<div class="gearIcon">'+(army?'':svg(name))+'</div><div><b>'+name+'</b><strong>'+grades[active]+'</strong><small>'+(active?gearBonus(i,active):rank?'In inventory':'No bonus')+'</small></div>'
+  if(army)row.firstChild.append(icon(troopKinds[i-4]))
+  const next=document.createElement('button')
+  next.dataset.item=name
+  if(rank===4){next.disabled=true;next.textContent='Maximum tier'}
+  else{
+   const cost=forgeCost(i,tier)
+   next.disabled=!p.hp||tier>level||cost.some((n,k)=>n>stock[k])
+   const price=cost.map((n,k)=>n?'<span class="'+(n>stock[k]?'short':'')+'">'+n+' '+forgeMaterials[k]+'</span>':'').filter(Boolean).join(' · ')
+   next.innerHTML='<b style="color:'+gradeColors[tier]+'">'+(tier>level?'Needs forge Lv '+tier+' · ':'Forge ')+grades[tier]+'</b><small>'+gearBonus(i,tier)+'</small><small>'+price+'</small>'
+   next.onclick=()=>{send('Forge',{index:i,tier});updateForge()}
+  }
+  row.append(next)
+  if(!army&&rank){
+   const equip=document.createElement('button')
+   equip.className='wear'
+   equip.textContent=active?'Unequip':'Equip '+grades[rank]
+   equip.onclick=()=>{send('Equip',{index:i,tier:active?0:rank});updateForge()}
+   row.children[1].append(equip)
+  }
+  grid.append(row)
+ }
+}
+function heroView(){
+ if(!s.heroLevel)return
+ options('Hero · H',`<div id=heroSheet>
+  <div id=heroSummary></div><progress id=heroXP></progress>
+  <div id=heroRule></div><button id=openForge>Inventory · I</button>
+  <div class=heroLabel>Class <span>Press Z for a 6s ability</span></div><div id=classes></div>
+  <div class=heroLabel>Hunt trophies <span>Every fifth hit · 3 bursts charge Y · 5 tile radius</span></div><div id=trophies></div>
+  <div class=heroLabel>Relics <span>Equip one at a time</span></div><div id=relics></div>
+  <div class=heroLabel>Upgrades <span>Resource costs use team supplies</span></div>
+ </div>`,[['Ogre','Banner talents',p.points+' unspent · '+s.banners+' captured',talentView],['','Improve attacks',price('Blade'),()=>send('Blade')],['','+40 health',price('Vitality'),()=>send('Vitality')]])
+ $('openForge').onclick=inventoryView
+ trophies.forEach((item,index)=>{
+  const button=document.createElement('button'),art=document.createElement('canvas')
+  art.width=100;art.height=78
+  const ctx=art.getContext('2d')
+  ctx.translate(50,55);ctx.scale(48,48)
+  beastArt(ctx,{beast:item.beast},0,false)
+  button.innerHTML='<b style="color:'+item.color+'">'+item.name+'</b><small>'+item.desc+'</small><em>Y · '+item.power+'</em><small>'+item.effect+'</small><strong></strong>'
+  button.prepend(art)
+  button.onclick=()=>{send('Trophy',{index});updateHero()}
+  $('trophies').append(button)
+ })
+ for(const [container,items,action] of [['classes',heroClasses,'Profession'],['relics',relics,'Relic']]){
+  items.forEach((item,index)=>{
+   const button=document.createElement('button')
+   button.innerHTML='<b>'+item.name+'</b>'+(item.skill?'<em>'+item.skill+'</em>':'')+'<small>'+item.desc+'</small><strong></strong>'
+   button.prepend(action==='Relic'?relicIcon(index):icon(item.icon))
+   button.onclick=()=>{send(action,{index});updateHero()}
+   $(container).append(button)
+  })
+ }
+ updateHero()
+}
+$('surge').onclick=()=>send('Surge')
+function updateHero(){
+ const power=trophies[p.trophy],energy=p.energy?.[p.trophy]||0
+ const btn=$('surge')
+ btn.hidden=!power
+ if(power){
+  btn.disabled=!p.hp||energy<surgeCost
+  btn.style.color=power.color
+  btn.textContent=power.power+' · '+(energy===surgeCost?'Y · Ready':energy+'/3 bursts')
+  btn.title=power.effect+' Range 5 tiles. Press Y.'
+ }
+ const skill=$('Skill')
+ skill.hidden=!s.heroLevel
+ if(skill.hidden)return
+ const active=skillActive(p,s.tick),job=heroClasses[p.profession]
+ const wait=Math.max(0,Math.ceil(((p.skillAt||0)-s.tick)/20))
+ const cd=p.relic===2?15:20
+ skill.disabled=!p.hp||!!wait
+ skill.classList.toggle('casting',active)
+ skill.style.color=job.color
+ skill.querySelector('span').textContent=job.skill
+ skill.querySelector('kbd').textContent=active?Math.ceil((p.skillEnd-s.tick)/20)+'s active':wait?wait+'s':'Z'
+ skill.title=job.desc+' · '+cd+'s cooldown'
+ const max=s.heroLevel>=maxHeroLevel,goal=xpGoal(s.heroLevel)
+ const xp=max?'MAX':s.xp+'/'+goal
+ const meter=document.createElement('div')
+ meter.id='heroMeter';meter.innerHTML='<b>'+job.name+' '+s.heroLevel+'</b><span>'+xp+' XP</span>'
+ $('life').firstChild?.prepend(meter)
+ if(trophies[p.trophy]){
+  const badge=document.createElement('div')
+  badge.style.cssText='color:'+trophies[p.trophy].color+';font-size:12px'
+  badge.textContent=trophies[p.trophy].name+' · '+(p.burstAt!=null&&s.tick-p.burstAt<8?'Burst!':(p.charge||0)+'/5')
+  meter.after(badge)
+ }
+ if(!panel.open||!$('heroSheet'))return
+ const close=p.hp&&dist(p,s.build[0])<=3
+ trophies.forEach((item,i)=>{
+  const btn=$('trophies').children[i],owned=s.trophies?.includes(i),active=p.trophy===i
+  btn.disabled=!owned||!close||active
+  btn.classList.toggle('equipped',active)
+  btn.querySelector('strong').textContent=active?'✓ Equipped':!owned?'Defeat '+item.beast+' · Night '+(2*i+2):close?'Equip':'Return to Keep'
+ })
+ $('heroSummary').textContent='Team level '+s.heroLevel+' · '+xp+' XP   /   '+p.max+' HP · '+heroPower(p,s)+' damage · '+cd+'s cooldown'
+ $('heroXP').max=goal;$('heroXP').value=max?goal:s.xp
+ $('heroRule').textContent=!close?'Move within 3 tiles of the keep to change class or relic.':wait?'Change class or relic when your ability recharges in '+wait+'s.':'Earn shared XP from kills, camp caches and deliveries. Each level gives +8 HP and +1 damage.'
+ for(const [container,items,chosen] of [['classes',heroClasses,p.profession],['relics',relics,p.relic]]){
+  items.forEach((item,i)=>{
+   const btn=$(container).children[i],locked=item.level>s.heroLevel
+   btn.classList.toggle('equipped',chosen===i)
+   btn.disabled=!!(locked||!close||wait||chosen===i)
+   btn.querySelector('strong').textContent=chosen===i?'✓ Equipped':locked?'Unlock at Lv '+item.level:container==='classes'?'Choose':'Equip'
+  })
+ }
+}
+function talentView(){
+ options('Banner talents',p.points+' points available · Each rank lasts for this match.<p>Defeat the banner captain before dawn to earn one point per player.</p>',
+  talents.map((t,i)=>[t.icon,t.name+' · '+p.talents[i]+'/3',t.desc+' per rank',()=>send('Talent',{talent:i})]))
+ $('actions').className='talents'
+ updateTalents()
+}
+function updateTalents(){
+ const actions=$('actions')
+ if(!actions?.classList.contains('talents'))return
+ Array.from(actions.children).forEach((button,i)=>button.disabled=!p.points||p.talents[i]>=3||!p.hp)
+}
+function rally(flank=false){
+ if(!raidVisible(s)||!p?.hp)return
+ cancel();place='';selected.clear()
+ send('Rally',{flank})
+ marker={...rallyPoint(flank&&s.raid.flank||s.raid),end:performance.now()+1500}
+}
+$('raid').prepend(icon('Ogre'))
+$('raid').onclick=mapView
+$('reward').onclick=talentView
+function updateRaid(){
+ const active=raidVisible(s),r=s.raid
+ const leader=s.units.find(u=>u.captain)
+ $('raid').hidden=!active
+ $('reward').hidden=!p.points||!p.hp
+ $('reward').textContent='✦ '+p.points+' talent '+(p.points===1?'point':'points')+' · Spend'
+ const side=raidSides[r.side].name,flank=r.flank&&raidSides[r.flank.side].name
+ const seconds=Math.max(0,Math.ceil((r.start-s.tick)/20))
+ const name=r.pattern||'Vanguard'
+ const survivors=r.cleared&&active?s.units.filter(u=>u.escort===r.leader).length:0
+ if($('rally')){
+  $('rally').hidden=!active
+  $('flank').hidden=!active||!flank
+  $('flank').disabled=$('rally').disabled=!p.hp||!myUnits().length
+  $('raidTitle').textContent=survivors?survivors+' raiders left':active?name+' · '+(leader?leader.hp+' HP':seconds+'s'):r.cleared?'Banner captured':'Night watch'
+  $('raidInfo').textContent=r.cleared?'Spend talent points with H. Surviving enemies can still attack.':active?
+   [side+' captain'+(r.count?' + '+r.count+' escorts':'')+(flank?' · '+flank+' flank +'+r.flank.count:''),
+    'Fortress threat '+(r.pressure||0)+'/4',
+    r.beasts?.length?'Incoming · '+r.beasts.join(', '):'',
+    r.roles?.includes('shield')?'Shields halve shots. Use melee or frost.':'',
+    r.roles?.includes('mender')?'Menders heal nearby raiders.':'',
+    r.roles?.includes('breaker')?'Brutes break walls quickly.':''].filter(Boolean).join('\n'):
+   'Scouts report 30s before nightfall. Larger forts and stockpiles attract more enemies. Every fifth night brings a second front.'
+  $('rally').textContent='Rally '+side+' · G'
+  $('flank').textContent='Rally '+flank+' flank'
+ }
+ if(!active)return
+ const status=survivors?survivors+' raiders left':leader?'Captain · '+bearing(leader):name+' · '+seconds+'s'
+ $('raid').lastChild.innerHTML=status+(leader?'<progress max="'+leader.max+'" value="'+leader.hp+'"></progress>':'')+'<small>'+side+(flank?' + '+flank:'')+' · M to scout</small>'
+}
+function inspect(b){
+ focus=b.id
+ const level=b.lv
+ let choices=[['','Upgrade to Lv '+(level+1),price(upgradeCost(b)),()=>send('Upgrade',{target:b.id,level})],['','Repair','1 wood per '+repairPower(s)+' HP',()=>send('Repair',{target:b.id})]]
+ if(b.kind==='Blacksmith'){
+  if(b.lv>=4)choices.shift()
+  choices.unshift(['','Open inventory · I','Craft and equip gear',inventoryView])
+ }
+ if(b.period){
+  if(b.lv>=4)choices.shift()
+  if(b.owner===id)choices.push(['',b.paused?'Resume training':'Pause training','Keep current recruits',()=>send('Training',{target:b.id})])
+ }
+ if(b.harvest||b.kind==='Market'||b.kind==='Outpost'||b.kind==='Warehouse'||b.kind==='Keep')choices.push([b.kind==='Market'?'Market':'Warehouse',b.kind==='Market'?'Trade · L':'Village economy · L','Villagers, storage and trade',economyView])
+ if(['Wall','Gate'].includes(b.kind)&&!b.reinforced)choices.push(['Wall','Reinforce',price('Reinforce')+'<br>+240 HP · 25% less damage',()=>send('Reinforce',{target:b.id})])
+ if(b.kind==='Workshop')choices.push(['Workshop',b.paused?'Resume repairs':'Pause repairs','Keep '+woodReserve+' wood in reserve',()=>send('Maintenance',{target:b.id,paused:!b.paused})])
+ if(b.kind=='Wall')choices.push(['Gate','Convert to gate',price('Gate'),()=>send('Gate',{x1:b.x,y1:b.y})])
+ if(b.kind==='Keep'&&s.studies)choices.push(['Keep','Guild Hall · U','Team research',guildView])
+ if(b.kind==='Keep'&&s.caches!=null)choices.push(['Keep','The Last Beacon','Campaign objectives',campaignView])
+ if(b.kind=='Keep')choices.push(['Hero','Hero upgrades','Health and attack',()=>menu('Hero')])
+ if(b.period&&b.owner===id)choices.push([b.kind=='Chapel'?'Healer':b.kind=='Lodge'?'Archer':'Guard','Select soldiers','From this building',()=>selected=new Set(myUnits().filter(u=>u.source==b.id).map(u=>u.id))])
+ options((b.plan||b.kind)+' · Lv '+b.lv,'<div id=inspect><div id=stats></div></div>',choices)
+ $('inspect').prepend(icon(b.kind,b.lv));stats(b)
+}
+function stats(b){
+ if(!$('stats'))return
+ if(!b){panel.close();return}
+ let text=b.hp+' / '+b.max+' HP'+((b.period||b.kind==='Blacksmith')&&b.lv>=4?'<br>Maximum level':'<br>Upgrade adds 120 HP')
+ if(b.kind==='Blacksmith')text+='<br>Craft through '+grades[b.lv]+(b.lv<4?' · Next tier '+grades[b.lv+1]:'')
+ if(b.plan)text+='<br>'+plans.get(b.plan)[3]
+ if(b.kind==='Keep'){
+  for(const level of [2,3]){
+   const names=[...plans].filter(([,v])=>v[1]===level).map(([name])=>name)
+   text+='<br><b>'+(b.lv>=level?'✓ ':'')+'Keep Lv '+level+'</b> · '+names.join(', ')
+  }
+  text+='<br>Idle villagers repair walls and gates automatically · 20 wood reserved'
+ }
+ if(b.kind==='Outpost'){
+  const nodes=s.nodes.filter(n=>dist(n,b)<=postRadius)
+  text+='<br>Build within 5 tiles · Heal 4 HP/s within 4 tiles'
+  text+='<br>'+nodes.filter(n=>n.ready<=s.tick&&harvestAmount(s,n)>0).length+' of '+nodes.length+' resources ready'
+  if(postInterval(b.lv)>200)text+='<br>Upgrade gathers 1s faster'
+ }
+ if(b.reinforced)text+='<br>Reinforced · 25% less incoming damage'
+ if(b.kind==='Tower')text+='<br>'+14*b.lv+' damage per shot<br>Range · '+towerRange(s,b)+' tiles'+(towerRange(s,b)>(b.plan==='High Tower'?7:5)?' · Watchtower bonus':'')
+ if(b.kind==='Watchtower')text+='<br>Reveals '+watchSight(b)+' tiles · Towers within 4 tiles gain +2 range'
+ if(b.kind==='Workshop'){
+  const wait=Math.ceil((b.serviceAt-s.tick)/20)
+  const status=b.paused?'Paused':s.bag[0]<=woodReserve?'Wood reserve reached':wait>0?'Ready in '+wait+'s':'Ready'
+  text+='<br>'+repairPower(s)+' HP per wood every '+workshopDelay(b)/20+'s · Range 5<br>Repairs the most damaged nearby structure first · '+status
+ }
+ if(b.kind==='Snare')text+='<br>'+snareDamage(b)+' damage · 3s slow · 8s recharge<br>Ground enemies only · '+(b.readyAt>s.tick?'Rearming in '+Math.ceil((b.readyAt-s.tick)/20)+'s':'Ready')
+ if(b.kind=='Frost')text+='<br>Area slow · '+7*b.lv+' damage per pulse'
+ if(b.harvest||b.gatherAt)text+='<br>'+jobStatus(b)+' · '+(b.helpers?b.helpers+' nearby · +'+b.helpers*25+'% speed':'Normal speed')
+ const fixing=villagers(s).filter(u=>u.fix===b.id).length
+ if(fixing)text+='<br>'+fixing+' repairing · '+repairPower(s)+' HP per wood'
+ if(b.kind==='Warehouse')text+='<br>Provides '+(2*b.lv)+' beds · Upgrade adds 2 beds and storage'
+ if(b.period){
+  let count=s.units.filter(u=>u.source==b.id).length
+  const status=b.paused?'Paused':count>=capacity(b)?'Full':'Next in '+Math.max(0,Math.ceil((b.next-s.tick)/20))+'s'
+  text+='<br>'+(b.kind=='Chapel'?'Healers':b.kind=='Lodge'?'Archers':'Guards')+' '+count+'/'+capacity(b)+' · '+status
+  text+='<br>'+b.period/20+'s per recruit · +'+(b.lv-1+(b.plan==='Veteran Hall'?1:0))*25+'% troop power'
+  if(b.lv<4)text+='<br><b>Next level</b> · +1 slot, 5s faster<br>+25% base HP and '+(b.kind==='Chapel'?'healing':'damage')+' for all recruits'
+ }
+ $('stats').innerHTML=text
+}
+$('supply').prepend(icon('Food'))
+$('supply').onclick=()=>{
+ show('Army supplies','<div id=provisions></div><p>Every 30 seconds each guard, archer and healer eats <b>1 food</b>. All players share the supply. Heroes do not eat.</p><p>Short meals weaken the army over time. Health, movement, damage and healing can fall to <b>10%</b>. Full meals restore '+(s.studies?.includes(2)?4:2)+' strength per second.</p><p>Gather berries or build farms. A level 1 farm currently produces '+output({kind:'Farm',lv:1},s)*3+' food per minute. Pause recruitment at training buildings to slow demand.</p><button id=planFarm>Build a farm · '+price('Farm')+'</button>')
+ $('planFarm').onclick=()=>{panel.close();cancel();place='Farm'}
+ updateSupply()
+}
+function updateSupply(){
+ const count=s.units.filter(u=>!u.enemy&&!isVillager(u)&&u.hp).length
+ const seconds=Math.ceil((mealTicks-s.tick%mealTicks)/20)
+ const short=s.bag[4]<count
+ const trend=s.rationTarget<s.strength?' ↓':s.rationTarget>s.strength?' ↑':''
+ $('strength').textContent='Troop strength '+s.strength+'%'+trend
+ $('readiness').value=s.strength
+ $('meal').textContent=count?(short?'Short '+(count-s.bag[4]):count)+' food · Meal in '+seconds+'s':'No troops to feed'
+ $('supply').classList.toggle('low',short||s.strength<100||s.rationTarget<100)
+ $('bag').children[4].classList.toggle('low',short)
+ $('danger').textContent=[regions[regionAt(p)]?.name,p.danger?dangerNames[p.danger]+' · Patrols of '+p.danger:''].filter(Boolean).join(' · ')
+ if($('provisions')){
+  const income=s.build.filter(b=>b.kind==='Farm').reduce((v,b)=>v+output(b,s)*3*workSpeed(b),0)
+  $('provisions').innerHTML='<b>'+count+' troops · '+s.strength+'% strength'+trend+'</b><br>'+s.bag[4]+' food stored · '+count+' needed in '+seconds+'s<br>Per minute · Farms +'+income+' · Troops −'+count*2
+ }
+}
+const symbols={
+ Skill:'M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9Z M12 9L12 15M9 12L15 12',
+ Sword:'M5 20L18 7L20 3L16 5L3 18M3 13L11 21',
+ Bow:'M4 4Q22 2 20 20L4 4M4 20L19 5M13 5H19V11',
+ Armor:'M8 3L3 6L2 11L6 12V21H18V12L22 11L21 6L16 3Q12 11 8 3ZM6 15H18',
+ Shield:'M12 2L21 6V11Q20 18 12 22Q4 18 3 11V6ZM12 3V21M4 10H20',
+ Gun:'M3 6H22V11H11L8 18H4L6 11H3Z',
+ Gather:'M4 20L17 5M7 4Q18 2 21 15',
+ Repair:'M4 21L15 9M9 5L13 1L22 10L18 14Z',
+ Build:'M2 11L12 3L22 11M5 9V21H19V9M10 21V14H14V21',
+ Squad:'M3 19Q7 10 12 19M12 19Q17 10 21 19M4 8A3 3 0 1 0 10 8A3 3 0 1 0 4 8M14 8A3 3 0 1 0 20 8A3 3 0 1 0 14 8',
+ Dash:'M3 5L10 12L3 19M12 5L19 12L12 19',
+ Auto:'M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12M9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12'
+}
+const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="'+symbols[k]+'"/></svg>'
+for(let [k,key] of Object.entries({Sword:'F',Gather:'E',Repair:'R',Build:'B',Squad:'Q',Dash:'C',Skill:'Z',Auto:'T'})){
+ let b=document.createElement('button');b.id=k;b.innerHTML=svg(k)+'<span>'+k+'</span><kbd>'+key+'</kbd>';$('bar').append(b)
+ if(['Gather','Repair'].includes(k)){
+  let code=key.toLowerCase()
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[code]=true;send()}
+  b.onlostpointercapture=()=>{keys[code]=false;send()}
+ }else b.onclick=()=>k=='Sword'?send('Switch'):k=='Auto'||k=='Dash'||k=='Skill'?send(k):menu(k)
+}
+$('Sword').title='Switch weapon (F) · Click the map to attack'
+$('life').onclick=()=>menu('Hero');$('life').style.cursor='pointer';$('life').title='Upgrade hero'
+for(let g of goods){let span=document.createElement('span');let label=document.createElement('small');label.textContent=g;span.append(icon(g),label,document.createTextNode('0'));$('bag').append(span)}
+onkeydown=e=>{
+ if(e.target.tagName==='INPUT')return
+ if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&e.target.tagName!=='INPUT'){
+  if(e.key.toLowerCase()==='i'&&!s.over&&(!panel.open||$('forge'))){
+   if(panel.open)panel.close();else inventoryView()
+   return
+  }
+  if(e.key.toLowerCase()==='p'&&!room&&(!panel.open||paused)){pauseSolo();return}
+  if(e.key.toLowerCase()==='n'&&!s.over&&(!panel.open||$('forecast'))){
+   if(panel.open)panel.close();else weatherView()
+   return
+  }
+  if(e.key.toLowerCase()==='h'&&panel.open&&$('heroSheet')){panel.close();return}
+  if(e.key.toLowerCase()==='l'&&!s.over&&(!panel.open||$('economy'))){
+   if(panel.open)panel.close();else economyView()
+   return
+  }
+  if(e.key.toLowerCase()==='u'&&!s.over&&(!panel.open||$('hall'))){
+   if(panel.open)panel.close();else guildView()
+   return
+  }
+  if(e.key.toLowerCase()==='v'&&!s.over&&(!panel.open||$('jobs'))){
+   if(panel.open)panel.close();else tradeMenu()
+   return
+  }
+  if(e.key.toLowerCase()==='j'&&!s.over&&(!panel.open||$('journal'))){
+   if(panel.open)panel.close();else campaignView()
+   return
+  }
+ }
+ if(e.key.toLowerCase()==='m'&&$('jobs')&&panel.open&&!e.repeat&&!e.metaKey&&!e.ctrlKey){panel.close();mapView();return}
+ if(e.key.toLowerCase()=='m'&&!e.repeat&&!e.metaKey&&!e.ctrlKey){if(panel.open&&$('overview'))panel.close();else if(!panel.open)mapView();return}
+ if(e.key.toLowerCase()==='g'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&raidVisible(s)&&(!panel.open||$('overview'))){
+  if(panel.open)panel.close()
+  rally();return
+ }
+ if(panel.open||e.repeat||e.ctrlKey||e.metaKey)return
+ let k=e.key.toLowerCase()
+ if(k=='Escape'){place='';selected.clear();cancel()}
+ else if(k=='x'&&!$('recall').hidden&&!$('recall').disabled)send('Recall')
+ else if(k=='y')send('Surge')
+ else if(k=='z')send('Skill')
+ else if(k=='c')send('Dash')
+ else if(k=='b'||k=='q'||k=='h')menu({b:'Build',q:'Squad',h:'Hero'}[k])
+ else if(k=='t'||k=='f')send(k=='t'?'Auto':'Switch')
+ else if('wasder '.includes(k)){e.preventDefault();keys[k]=true;send(k==' '?'Strike':undefined)}
+}
+onkeyup=e=>{keys[e.key.toLowerCase()]=false;send()}
+world.onwheel=e=>zoom=Math.min(1.65,Math.max(.62,zoom-Math.sign(e.deltaY)*.1))
+function pointer(e){
+ tx=e.clientX;ty=e.clientY;locate()
+}
+function locate(){
+ mouse={x:Math.round((tx-camX)/T),y:Math.round((ty-camY)/T)}
+ hover=targets.findLast(v=>v.o!==p&&Math.abs(tx-v.x)<v.w*T*.45&&ty>v.y-(v.h*.86-.16)*T&&ty<v.y+.29*T)?.o
+}
+function cancel(){wallStart=null;drag=null;$('selection').style.display='none'}
+onblur=()=>{cancel();clear()}
+world.onpointermove=e=>{
+ pointer(e)
+ if(drag)Object.assign($('selection').style,{display:'block',left:Math.min(tx,drag.x)+'px',top:Math.min(ty,drag.y)+'px',width:Math.abs(tx-drag.x)+'px',height:Math.abs(ty-drag.y)+'px'})
+}
+world.onpointerleave=()=>{if(!drag&&!wallStart)tx=undefined}
+world.oncontextmenu=e=>{
+ e.preventDefault();pointer(e)
+ if(place){place='';cancel();return}
+ if(selected.size){
+  const site=hover&&s.build.includes(hover)&&villagers(s).some(u=>selected.has(u.id))?hover:null
+  send('Move',site?{x1:site.x,y1:site.y,target:site.id}:{})
+  marker={x:site?.x??mouse.x,y:site?.y??mouse.y,end:performance.now()+750}
+ }
+}
+world.onpointerdown=e=>{
+ if(e.button)return
+ pointer(e)
+ if(place==='Wall'){
+  wallStart={...mouse};world.setPointerCapture(e.pointerId);return
+ }
+ if(place){if(!p||placementError(s,p,place,mouse))return;send(place);if(!e.shiftKey)place='';return}
+ drag={x:tx,y:ty};world.setPointerCapture(e.pointerId)
+}
+world.onpointerup=e=>{
+ if(e.button)return
+ if(wallStart){
+  pointer(e)
+  const start=wallStart
+  cancel()
+  if(!p||wallPlan(s,p,start,mouse).error)return
+  send('Wall',{x1:start.x,y1:start.y,x2:mouse.x,y2:mouse.y})
+  if(!e.shiftKey)place=''
+  return
+ }
+ if(!drag)return
+ pointer(e)
+ let a=drag;cancel()
+ if(Math.hypot(tx-a.x,ty-a.y)>6){
+  if(!e.shiftKey)selected.clear()
+  for(let {x,y,o} of targets)if((o.owner===id&&!o.period||isVillager(o))&&(x-tx)*(x-a.x)<=0&&(y-.2*T-ty)*(y-.2*T-a.y)<=0)selected.add(o.id)
+ }else if(hover?.kind==='Wagon')tradeMenu()
+ else if(hover?.looted){
+  const site=hover
+  options(regions[site.region].name+' village','Restore this site as an outpost to reveal the area, gather resources and heal allies. Stand within three tiles.<p></p>',[
+   ['Outpost','Restore village','20 Wood · 10 Gold',()=>send('RestoreVillage',{target:site.id})]
+  ])
+ }
+ else if(hover&&s.build.some(b=>b.id===hover.id&&b.kind===hover.kind))inspect(hover)
+ else if(hover&&(hover.owner===id||isVillager(hover))){if(!e.shiftKey)selected.clear();selected.add(hover.id)}
+ else{selected.clear();send('Strike',hover?.enemy?{x1:hover.x,y1:hover.y}:{})}
+}
+world.onpointercancel=cancel
+const poses=new Map()
+function pose(o,ms){
+ let key=o.kind+'-'+o.id
+ let v=poses.get(key)
+ if(!v||dist(v,o)>2){
+  v={stride:0,x:o.x,y:o.y,fromX:o.x,fromY:o.y,toX:o.x,toY:o.y,at:ms}
+  poses.set(key,v)
+ }
+ if(v.toX!==o.x||v.toY!==o.y){
+  v.fromX=v.toX;v.fromY=v.toY;v.toX=o.x;v.toY=o.y;v.at=ms
+ }
+ let alpha=Math.min(1,(ms-v.at)/50)
+ const ox=v.x,oy=v.y
+ v.x=v.fromX+(v.toX-v.fromX)*alpha
+ v.y=v.fromY+(v.toY-v.fromY)*alpha
+ let delta=Math.hypot(v.x-ox,v.y-oy)
+ if(delta>.0001){v.stride+=delta*5;v.moved=ms}
+ if(Math.abs(v.x-ox)>.0001)v.face=Math.sign(v.x-ox)
+ return v
+}
+// One small, smoothed mask serves both the camera and the two map views.
+const mist=document.createElement('canvas')
+mist.width=mist.height=2*edge+3
+let mistState,charted=0
+function fog(c,x,y,z){
+ if(!s.chart)return
+ if(mistState!==s.sight){
+  mistState=s.sight
+  const ctx=mist.getContext('2d'),data=ctx.createImageData(mist.width,mist.height)
+  let count=0
+  for(let j=0;j<mist.height;j++)for(let i=0;i<mist.width;i++){
+   const pt={x:i-edge-1,y:j-edge-1},k=4*(i+j*mist.width)
+   const inside=i&&j&&i<mist.width-1&&j<mist.width-1
+   const seen=inside&&surveyed(s.chart,pt)
+   if(seen)count++
+   data.data[k]=11;data.data[k+1]=33;data.data[k+2]=47
+   data.data[k+3]=seen?(surveyed(s.sight,pt)?0:112):248
+  }
+  ctx.putImageData(data,0,0)
+  charted=Math.floor(100*count/(2*edge+1)**2)
+ }
+ const d=mist.width*z
+ c.save()
+ c.fillStyle='#0b212f'
+ const left=x-d/2,top=y-d/2
+ c.fillRect(left-d,top-d,3*d,d)
+ c.fillRect(left-d,top+d,3*d,d)
+ c.fillRect(left-d,top,d,d)
+ c.fillRect(left+d,top,d,d)
+ c.drawImage(mist,left,top,d,d)
+ c.restore()
+}
+function visibleLoot(includeRuins=false){
+ return (s.treasures||[]).filter(o=>!o.restored&&(includeRuins||!o.looted)&&revealed(s,o))
+}
+function rangeRing(c,o,r,color){
+ c.save()
+ oval(c,camX+o.x*T,camY+o.y*T,r*T,r*T,color+'16')
+ c.setLineDash([7,5]);c.strokeStyle=color;c.lineWidth=1.6;c.stroke()
+ c.restore()
+}
+function draw(ms){
+ // A failed frame must not stop all future rendering.
+ requestAnimationFrame(draw)
+ if(room&&online&&s===game.s)return
+ p=s.players.find(p=>p.id==id)
+ if(!p)return
+ let w=innerWidth,h=innerHeight,dpr=Math.min(devicePixelRatio,2)
+ if(world.width!=Math.floor(w*dpr)||world.height!=Math.floor(h*dpr)){world.width=w*dpr;world.height=h*dpr}
+ let c=world.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0)
+ T=Math.min(w/22,h/15.7)*zoom
+ let center=pose(p,ms)
+ camX=w/2-center.x*T;camY=h/2+.94*T-center.y*T
+ moonlight=nightLevel(s.tick)
+ c.fillStyle=moonlight>.5?'#08162f':'#1b5551';c.fillRect(0,0,w,h)
+ if(moonlight<1)drawMeadow(c,terrain,T,w,h)
+ targets=[]
+ for(let o of [...s.nodes,...s.build,...s.camps,...s.chests,...visibleLoot(true),...s.units,...s.players]){
+  if(o.ready>s.tick||o.hp===0||!revealed(s,o))continue
+  let v=o.kind=='Hero'||o.enemy||(o.owner&&!o.period||isVillager(o))?pose(o,ms):o
+  let x=camX+v.x*T,y=camY+v.y*T
+  if(x< -2*T||x>w+2*T||y< -T||y>h+3*T)continue
+  let [width,height]=o.region!=null?[2,1.6]:size(o.kind||goods[o.k])
+  targets.push({o,x,y,w:width,h:height,motion:v,moving:ms-v.moved<72})
+ }
+ if(s.cart){
+  const v=pose(s.cart,ms)
+  targets.push({o:s.cart,x:camX+v.x*T,y:camY+v.y*T,w:1.75,h:1.45})
+ }
+ // Keep players and troops visible while crossing roofs and gates.
+ const layer=o=>o.kind=='Hero'?2:o.kind==='Wagon'?1:(o.owner&&!o.period||isVillager(o))||o.enemy&&o.kind!='Camp'?1:0
+ targets.sort((a,b)=>layer(a.o)-layer(b.o)||a.y-b.y)
+ darkGround(c,targets,T,ms,w,h,moonlight)
+ frontierShade(c,T,w,h)
+ fog(c,camX,camY,T)
+ if(s.cart){
+  rangeRing(c,s.cart,3,'#ffda78')
+  c.save();c.setLineDash([T*.14,T*.17])
+  stroke(c,[s.cart,...s.cart.route].map(n=>[camX+n.x*T,camY+n.y*T]),'#ffdf87cc',3)
+  c.restore()
+ }
+ for(const hero of s.players)if(skillActive(hero,s.tick)){
+  const color=heroClasses[hero.profession].color
+  rangeRing(c,hero,hero.profession===1?(hero.gun?8:1.35):4,color)
+  const x=camX+hero.x*T,y=camY+hero.y*T
+  for(let j=0;j<8;j++){
+   const angle=ms*.002+j*Math.PI/4
+   oval(c,x+Math.cos(angle)*T*.68,y+Math.sin(angle)*T*.3,T*.05,T*.05,color)
+  }
+ }
+ if(p.energy?.[p.trophy]===surgeCost&&$('surge').matches(':hover'))rangeRing(c,p,surgeRadius,trophies[p.trophy].color)
+ for(const hero of s.players){
+  const wave=hero.surge
+  if(!wave||s.tick-wave.start>=14)continue
+  const progress=(s.tick-wave.start+1)/15
+  c.save();c.globalAlpha=1-progress
+  rangeRing(c,wave,surgeRadius*Math.sqrt(progress),trophies[wave.index].color)
+  c.restore()
+ }
+ for(const u of villagers(s))if(selected.has(u.id))rangeRing(c,u,workRadius,'#9effcf')
+ if(tx!=null)locate();else hover=null
+ if(place){
+  rangeRing(c,p,5,'#ffe19a')
+  if(place==='Outpost'){
+   if(tx!=null)rangeRing(c,mouse,postRadius,'#73f5e0')
+  }else for(const b of s.build)if(b.kind==='Outpost')rangeRing(c,b,5,'#73f5e0')
+ }else if(hover?.kind==='Outpost')rangeRing(c,hover,postRadius,'#73f5e0')
+ const viewKind=place||hover?.kind,centerSite=place?(tx!=null?mouse:null):hover
+ if(centerSite&&defenseKinds.includes(viewKind)){
+  rangeRing(c,centerSite,defenseRadius[viewKind],viewKind==='Snare'?'#efacff':viewKind==='Watchtower'?'#85eaff':'#92ffb9')
+  if(viewKind==='Watchtower')for(const b of s.build)if(b.kind==='Tower'&&dist(b,centerSite)<=4)rangeRing(c,b,7,'#85eaff')
+ }
+ if(place&&plans.get(place)?.[0]==='Tower'&&tx!=null)rangeRing(c,mouse,towerRange(s,{...mouse,plan:place}),'#85eaff')
+ if(!place&&hover?.kind==='Tower')rangeRing(c,hover,towerRange(s,hover),'#85eaff')
+ const leader=s.units.find(o=>o.captain)
+ if(leader){
+  c.save()
+  oval(c,camX+leader.x*T,camY+leader.y*T,4*T,4*T,'#e5224819')
+  c.setLineDash([8,6]);c.lineWidth=2;c.strokeStyle='#ff866e';c.stroke();c.restore()
+ }
+ const wallCells=new Set(s.build.filter(o=>o.kind==='Wall'||o.kind==='Gate').map(o=>cell(o.x,o.y)))
+ const survey=place==='Outpost'&&tx!=null?mouse:!place&&hover?.kind==='Outpost'?hover:null
+ for(let v of targets){
+  let {x,y,o}=v
+  if(survey&&o.k!=null&&dist(o,survey)<=postRadius){
+   oval(c,x,y,T*.53,T*.21,'#0b514caa')
+   c.strokeStyle='#8cffe3';c.lineWidth=2;c.stroke()
+  }
+  if((o.owner===id&&!o.period||isVillager(o))&&selected.has(o.id)||o===hover&&!place){
+   oval(c,x,y+.09*T,T*.47,T*.18,'#fff2aa88')
+   c.strokeStyle='#fff7af';c.lineWidth=2;c.stroke()
+  }
+  if(o.region!=null){
+   c.save();c.globalAlpha=.83
+   sprite(c,'Lodge',x-T*.94,y-T*1.26,T*1.27,T*1.27)
+   sprite(c,'Sawmill',x-.06*T,y-1.06*T,T*1.1,T*1.1)
+   c.restore()
+   if(!o.looted)sprite(c,'Chest',x-.48*T,y-.65*T,T*.96,T*.96)
+   continue
+  }
+  if(o.kind==='Wagon'){
+   wagonArt(c,x,y,T,contracts[o.job],o.travel)
+   const h=y-1.3*T
+   stroke(c,[[x-T*.6,h],[x+T*.6,h]],'#2a2b24',7)
+   stroke(c,[[x-T*.6,h],[x+T*(1.2*o.hp/o.max-.6),h]],'#ffdc78',4)
+   continue
+  }
+  if(o.recalling){
+   c.save()
+   const progress=1-(o.recalling-s.tick)/60
+   c.translate(x,y);c.scale(T,T*.48);c.rotate(ms/480)
+   c.strokeStyle='#9cfff0';c.lineWidth=.04
+   c.setLineDash([.26,.12]);c.beginPath();c.arc(0,0,1.3-progress*.5,0,Math.PI*2);c.stroke()
+   c.setLineDash([]);c.strokeStyle='#ffe799';c.lineWidth=.09
+   c.beginPath();c.arc(0,0,.72,0,Math.PI*2*progress);c.stroke()
+   c.restore()
+  }
+  if(o.captain)banner(c,x+T*.42,y,T*1.32,ms)
+  if(o.escort&&leader&&dist(leader,o)<=4){
+   oval(c,x,y+.07*T,T*.45,T*.17,'#ff4a462e');c.lineWidth=2;c.strokeStyle='#ffa477';c.stroke()
+  }
+  if(o.kind==='Snare'&&o.readyAt>s.tick){c.save();c.globalAlpha=.48}
+  drawItem(c,o,x,y,o.captain?T*1.26:T,ms,v.moving,v.motion,o.kind==='Wall'&&wallCells.has(cell(o.x,o.y-1)))
+  if(o.kind==='Snare'&&o.readyAt>s.tick)c.restore()
+  if(o.reinforced)fortBadge(c,x,y,T)
+  nightDetail(c,v,T,ms,moonlight)
+  if(isVillager(o)&&o.fix){
+   const site=s.build.find(b=>b.id===o.fix)
+   if(site&&dist(site,o)<=workRadius)stroke(c,[[x,y-.3*T],[camX+site.x*T,camY+site.y*T]],'#83ffcd',2)
+  }
+  if(o.frozenUntil>s.tick){
+   oval(c,x,y-.34*T,.48*T,.63*T,'#72eaff66')
+   c.lineWidth=2;c.strokeStyle='#c1faff';c.stroke()
+   c.fillStyle='#efffff';c.font='bold 17px sans-serif';c.fillText('❄',x-7,y-.8*T)
+  }
+  if(o.role)raidInsignia(c,o,x,y,T,ms)
+  if(o.kind==='Keep'&&s.beacon)drawBeacon(c,x,y,T,ms,s.beacon.wonAt)
+  if(o.hold||o.kind=='Camp'){
+   const label=o.hold?'HOLD':o.defenders?o.defenders+' defenders':'Exposed'
+   c.save();c.font='bold 12px sans-serif';c.textAlign='center'
+   const top=y-T*v.h-8,width=c.measureText(label).width+14
+   c.fillStyle=o.hold?'#16373c':'#572e42';c.beginPath();c.roundRect(x-width/2,top-12,width,19,7);c.fill()
+   c.fillStyle='#ffdf9d';c.fillText(label,x,top+2);c.restore()
+  }
+  if(o===p&&p.gather){
+   const top=y-T*1.2
+   stroke(c,[[x-31,top],[x+31,top]],'#133a40',8)
+   stroke(c,[[x-31,top],[x-31+62*p.gather.ticks/gatherTicks,top]],'#ffe18d',5)
+  }
+  if(o.kind==='Hero'&&o.levelAt>s.tick-44){
+   c.save();c.font='bold 15px Georgia';c.fillStyle='#ffe083';c.textAlign='center'
+   c.shadowColor='#10252a';c.shadowBlur=4
+   c.fillText('Level '+s.heroLevel+'  ✦',x,y-1.55*T-(s.tick-o.levelAt)*.5);c.restore()
+  }
+  if(o.kind=='Hero'&&(room||o.displayName||s.players.length>1)){
+   c.font='bold 13px sans-serif';c.textAlign='center';c.fillStyle=moonlight>.5?'#ecfaff':'#163b3f';const label=(o.displayName||'P'+o.id)+(o===p?' · You':'')
+   c.save();c.lineWidth=3;c.strokeStyle='#0e232f';c.fillStyle=o===p?'#ffdb83':'#e3fbff'
+   c.strokeText(label,x,y-T-8,142);c.fillText(label,x,y-T-8,142);c.restore()
+  }
+ }
+ for(let {o,x,y} of targets){
+  if(o.plan){
+   c.save();c.font='bold 11px sans-serif';c.textAlign='center'
+   const w=c.measureText(o.plan).width+12
+   c.fillStyle='#102d38';c.fillRect(x-w/2,y+T*.19,w,16)
+   c.fillStyle='#ffdb86';c.fillText(o.plan,x,y+T*.19+12);c.restore()
+  }
+  if(o.helpers||o.repaired>s.tick-40||isVillager(o)&&o.fix){
+   const label=isVillager(o)?(o.autoFix?'Auto repair':o.marching?'Moving':s.bag[0]?'Repairing':'Need wood'):o.repaired>s.tick-40?'+'+o.healed+' HP':'+'+o.helpers*25+'% speed'
+   c.save();c.font='bold 12px sans-serif';c.textAlign='center'
+   const width=c.measureText(label).width+14,top=y-T*size(o.kind)[1]-6
+   c.fillStyle='#103d38';c.beginPath();c.roundRect(x-width/2,top-12,width,19,7);c.fill()
+   c.fillStyle='#9bffd8';c.fillText(label,x,top+2);c.restore()
+  }
+  if(o.kind==='Snare'&&o.readyAt>s.tick){
+   const elapsed=s.tick-o.triggered
+   if(elapsed<14){
+    const radius=T*defenseRadius.Snare*elapsed/14
+    oval(c,x,y,radius,radius,'#ba72ef40');c.strokeStyle='#ffc8ff';c.lineWidth=2;c.stroke()
+   }
+   c.save();c.font='bold 13px sans-serif';c.textAlign='center'
+   oval(c,x,y,14,12,'#282038');c.fillStyle='#ffe0ff';c.fillText(Math.ceil((o.readyAt-s.tick)/20)+'s',x,y+4);c.restore()
+  }
+  if(o.wind>0){
+   oval(c,x,y,2.7*T,2.7*T,'#ff361c44')
+   c.lineWidth=3;c.strokeStyle='#ffdf90';c.stroke()
+   oval(c,x,y,T*2.7*Math.min(1,(30-o.wind+s.tick)/30),T*2.7*Math.min(1,(30-o.wind+s.tick)/30),'#ff543655')
+  }
+  if(o.pulse&&s.tick-o.pulse<12){
+   let r=(s.tick-o.pulse)*T/3
+   oval(c,x,y,r,r,'#84f6ff22');c.strokeStyle='#aef7ff';c.lineWidth=3;c.stroke()
+  }
+  if(o.slow>s.tick)oval(c,x,y,T*.45,T*.18,'#81efffaa')
+  if(o.kind=='Chest'||o.yieldAt>s.tick-30&&o.yieldAt){
+   c.font='bold 14px sans-serif';c.fillStyle=moonlight>.5?'#ecfaff':'#163b3e';c.textAlign='center'
+   c.fillText(o.kind=='Chest'?(o.region!=null?(o.looted?'Click to restore':'✦ E · Treasure'):'E · Loot'):o.kind==='Outpost'?'+'+(o.lastYield??yields[o.lastGood])+' '+goods[o.lastGood]:'+'+(o.lastYield??output(o,s))+(o.kind==='Farm'?' food':' wood'),x,y-T*(o.kind=='Chest'&&o.region==null?1:1.5)-(o.helpers||o.repaired>s.tick-40?28:0))
+  }
+ }
+ for(let ping of s.pings){
+  oval(c,camX+ping.x*T,camY+ping.y*T,T*(.5+.18*Math.sin(ms*.01)),T*.48,'#ffed7e55')
+  c.strokeStyle='#fff39e';c.lineWidth=3;c.stroke()
+ }
+ for(let f of s.fx){
+  if(!surveyed(s.sight,f))continue
+  let x=camX+f.x*T,y=camY+(f.y-.3)*T
+  c.save();c.globalAlpha=f.t/4
+  if(f.style||f.heal)combatEffect(c,f,x,y,camX+f.X*T,camY+(f.Y-.3)*T,T)
+  else if(f.slash){
+   let angle=Math.atan2(f.Y-f.y,f.X-f.x)
+   c.beginPath();c.arc(x,y,T*.85,angle-1,angle+1);c.strokeStyle='#fff9ce';c.lineWidth=5;c.stroke()
+  }else stroke(c,[[x,y],[camX+f.X*T,camY+(f.Y-.3)*T]],f.heal?'#6cffae':f.red?'#ff513a':'#fff5b1',3)
+  c.restore()
+ }
+ drawWeather(c,w,h,ms)
+ for(const u of s.units)if(u.cast&&revealed(s,u))castEffect(c,u,camX,camY,T)
+ for(const king of s.units)if(king.rockfall){
+  c.save()
+  for(const mark of king.marks){
+   const x=camX+mark.x*T,y=camY+mark.y*T,r=T*1.6
+   const progress=Math.min(1,Math.max(0,1-(king.rockfall-s.tick)/40))
+   oval(c,x,y,r,r,'#ff302938')
+   c.strokeStyle='#ff6552';c.lineWidth=3;c.stroke()
+   c.beginPath();c.arc(x,y,r,-Math.PI/2,Math.PI*(2*progress-.5))
+   c.strokeStyle='#ffe296';c.lineWidth=5;c.stroke()
+   oval(c,x,y,r*progress,r*progress,'#ff422244')
+   if(progress>.65){
+    const fall=(progress-.65)/.35
+    c.save()
+    c.translate(x,y-6*T*(1-fall*fall))
+    c.rotate(fall*2)
+    c.scale(T*.44,T*.44)
+    c.shadowColor='#ff6735';c.shadowBlur=15
+    c.beginPath();c.moveTo(-1,.2);c.lineTo(-.6,-.8);c.lineTo(.45,-1)
+    c.lineTo(1,-.1);c.lineTo(.6,.85);c.lineTo(-.5,.9);c.closePath()
+    c.fillStyle='#482f42';c.fill();c.strokeStyle='#ffae60';c.lineWidth=.08;c.stroke()
+    c.beginPath();c.moveTo(-.6,-.8);c.lineTo(.4,-.95);c.lineTo(.18,-.2);c.lineTo(-.9,.1)
+    c.fillStyle='#b67763';c.fill()
+    c.restore()
+   }
+  }
+  c.restore()
+ }
+ if(marker?.end>ms){oval(c,camX+marker.x*T,camY+marker.y*T,T*.42,T*.23,'#ffea7788');c.strokeStyle='white';c.stroke()}
+ let buildHint=''
+ if(place&&tx!=null){
+  const line=place==='Wall'?wallPlan(s,p,wallStart||mouse,mouse):null
+  const error=line?line.error:placementError(s,p,place,mouse)
+  const tiles=line?.tiles.length?line.tiles:[mouse]
+  if(line)for(const tile of tiles)wallCells.add(cell(tile.x,tile.y))
+  for(const tile of tiles){
+   const x=camX+tile.x*T,y=camY+tile.y*T
+   c.save();c.globalAlpha=.72;c.fillStyle=error?'#dd6550':'#c0ef98';c.fillRect(x-T/2,y-T/2,T,T)
+   drawItem(c,{kind:plans.get(place)?.[0]||place,lv:1},x,y,T,ms,false,{},place==='Wall'&&wallCells.has(cell(tile.x,tile.y-1)))
+   c.globalAlpha=1;c.strokeStyle=error?'#ff7868':'#aaff84';c.lineWidth=2
+   c.strokeRect(x-T/2,y-T/2,T,T)
+   if(tile.error&&tiles.length>1){
+    for(const d of [-1,1])stroke(c,[[x-T*.22,y+d*T*.22],[x+T*.22,y-d*T*.22]],'#ffbea2',4)
+   }
+   c.restore()
+  }
+  if(error)buildHint=error
+  else if(line)buildHint='Place Wall · '+tiles.length+' × '+costs.Wall[0]+' = '+line.wood+' Wood · '+(wallStart?'Release to build':'Drag for a line')+' · Shift to repeat'
+  else if(place==='Watchtower')buildHint='Watchtower · 12 sight · '+s.build.filter(b=>b.kind==='Tower'&&dist(b,mouse)<=4).length+' towers gain +2 range'
+  else if(place==='Workshop')buildHint='Workshop · Auto-repair within 5 tiles · 1 wood every 5s · Keeps 20 wood'
+  else if(place==='Snare')buildHint='Snare · Triggers within 0.9 tiles · Slows nearby ground enemies for 3s'
+  else if(place==='Outpost'){
+   const nearby=s.nodes.filter(n=>revealed(s,n)&&dist(n,mouse)<=postRadius)
+   buildHint='Outpost · '+(nearby.length?nearby.filter(n=>n.ready<=s.tick&&harvestAmount(s,n)>0).length+' of '+nearby.length+' resources ready':'No resources in range')+' · Heals allies within 4 tiles'
+  }
+ }
+ let tip=$('tip')
+ if(hover&&!drag&&!place&&!panel.open){
+  let o=hover
+  tip.innerHTML=o.region!=null?regions[o.region].name+' village<small>'+(o.looted?'Click to restore · 20 Wood · 10 Gold':'Hold E nearby to claim treasure')+'</small>':isVillager(o)?'Villager · '+o.hp+' HP<small>Right-click to move or repair · +25% speed within 2 tiles</small>':o.kind==='Wagon'?contracts[o.job].name+'<small>'+o.hp+' HP · Hold R to repair</small>':(o.beast|| (o.captain?'Banner captain':o.role?raidRoles[o.role]:o.kind=='King'?'Bear King':o.plan||o.kind||goods[o.k]))+'<small>'+(o.kind=='Camp'&&o.defenders?'Defeat all '+o.defenders+' defenders first':o.kind=='Chest'?'Hold E nearby to loot':o.k!=null?(harvestAmount(s,o)?'Hold E for 1.6s · +'+harvestAmount(s,o):goods[o.k]+' storage full'):o.hp+' / '+o.max+' HP'+(s.build.includes(o)?(o.helpers?' · +'+o.helpers*25+'% speed':' · Click to manage'):o.owner==id?' · Lv '+o.lv+' · '+s.strength+'% strength':''))+'</small>'
+  Object.assign(tip.style,{display:'block',left:Math.min(w-255,tx+16)+'px',top:Math.min(h-85,ty+14)+'px'})
+ }else tip.style.display='none'
+ world.style.cursor=hover?'pointer':'crosshair'
+ if(ms-last>90){last=ms;hud(buildHint)}
+}
+let last=-100
+function hud(buildHint){
+ soundtrack.update(s,p)
+ let home=s.build[0]
+ if(!s.over){campaignHud();updateTrade();updateGuild();updateEconomy()}
+ const pickups=(p.pickups||[]).filter(o=>o.end>s.tick)
+ const salvage=s.salvage?.until>s.tick?s.salvage:null
+ const key=pickups.map(o=>o.end).join('-')+'|'+(salvage?.items.join(',')||'')
+ if($('loot').dataset.key!==key){
+  const loot=$('loot');loot.dataset.key=key;loot.replaceChildren()
+  if(salvage){
+   const drops=document.createElement('span')
+   drops.textContent=salvage.items.map((n,i)=>n?'+'+n+' '+forgeMaterials[i]:'').filter(Boolean).join(' · ')+' · I'
+   loot.append(drops)
+  }
+  goods.forEach((name,i)=>{
+   let count=pickups.reduce((sum,o)=>sum+o.items[i],0)
+   if(!count)return
+   let item=document.createElement('span')
+   item.append(icon(name),'+'+count+' '+name)
+   loot.append(item)
+  })
+ }
+ if(poses.size>400){let live=new Set([...s.units,...s.players].map(o=>o.kind+"-"+o.id));for(let key of poses.keys())if(!live.has(key))poses.delete(key)}
+ if(panel.open)stats(s.build.find(b=>b.id==focus))
+ if(s.over&&!panel.open||s.over&&!panel.dataset.end){
+  panel.close();panel.dataset.end='1';show('The keep has fallen','Day '+s.day+' · '+s.kills+' enemies defeated<br>'+s.build.filter(b=>b.kind==='Outpost').length+' outposts · '+s.cleared+' camps cleared · '+s.crowns+' kings defeated<p><button id=reset>New match</button></p>')
+  $('reset').onclick=()=>token?send('Restart'):location.reload()
+ }
+ for(let i of selected)if(!s.units.some(u=>u.id==i))selected.delete(i)
+ updateWeather()
+ $('clockFace').innerHTML='<i>'+(s.night?'☾':'☀')+'</i>'+(s.night?'Night ':'Day ')+s.day+' · '+Math.floor(s.left/60)+':'+String(s.left%60).padStart(2,'0')
+ s.bag.forEach((v,i)=>$('bag').children[i].lastChild.nodeValue=v)
+ updateSupply();updateRaid();updateTalents()
+ $('party').textContent='Party '+s.players.length+'/'+partySize
+ updateParty()
+ $('life').innerHTML='<section>'+[p,s.over?{kind:'Keep',hp:0,max:1500}:home].map(o=>'<div><b>'+o.kind+'</b>'+o.hp+' / '+o.max+'</div><progress max="'+o.max+'" value="'+o.hp+'"></progress>').join('')+'</section>'
+ updateHero()
+ $('Auto').classList.toggle('on',!!p.auto)
+ updateForge()
+ let weapon=p.gun?(worn(p,1)?'Bow':'Gun'):'Sword'
+ if($('Sword').querySelector('span').textContent!=weapon)$('Sword').innerHTML=svg(weapon)+'<span>'+weapon+'</span><kbd>F</kbd>'
+ $('hint').textContent=!p.hp?'Reviving in '+Math.ceil((p.back-s.tick)/20)+'s':buildHint?buildHint:place?'Place '+place+' · Shift for multiple · Esc to cancel':p.gather?p.work:p.until>s.tick&&p.msg!='Protect the keep'?p.msg:selected.size?selected.size+' selected · Right-click to move · Q for orders':!s.started?'WASD to move · Drag to select troops · Click a building to manage':p.until>s.tick?p.msg:p.work|| (s.night?'Defend the keep!':s.nodes.some(n=>n.ready<=s.tick&&dist(n,p)<1.5&&harvestAmount(s,n)>0)?'Hold E to gather':'Click to attack · F to switch · B to build')
+ $('Dash').querySelector('kbd').textContent=p.cool>s.tick?Math.ceil((p.cool-s.tick)/20)+'s':'C'
+ $('Dash').disabled=p.cool>s.tick
+ $('notice').style.display=s.until>s.tick?'flex':'none'
+ $('notice').textContent=s.event||''
+ if(!place&&villagers(s).some(u=>selected.has(u.id))&&p.hp)$('hint').textContent='Right-click to move · Stay within 2 tiles to boost production · Right-click a damaged building to repair'
+ if(!place&&s.cart&&!s.started)$('hint').textContent='Move to begin · M to find the wagon · Follow the gold route'
+ if(!place&&nightStart&&!s.started)$('hint').textContent='Night preview · Move to start the first wave'
+ const boss=s.units.find(o=>o.kind=='King')
+ if(s.keepTrial&&!place&&s.tick<180)$('hint').textContent='Click the Keep to upgrade · B for building groups · Watch the south gate'
+ if(s.hunt&&!s.started)$('hint').textContent='Wild Hunt · Move to begin · Dodge the colored circles'
+ if(p.chilled>s.tick&&!place)$('hint').textContent='Chilled · Movement −45% · '+((p.chilled-s.tick)/20).toFixed(1)+'s'
+ if(s.bossPractice&&!s.started)$('hint').textContent='Bear King practice · Move to begin · C to dash'
+ const goal=boss||visibleLoot().sort((a,b)=>dist(p,a)-dist(p,b))[0]||s.chests.find(o=>revealed(s,o))||s.camps.filter(o=>revealed(s,o)).sort((a,b)=>dist(p,a)-dist(p,b))[0]
+ let k=goal?.kind||'Keep'
+ if($('quest').dataset.kind!==k){
+  $('quest').dataset.kind=k
+  $('quest').replaceChildren(icon(k),document.createElement('span'))
+ }
+ const phase=boss&&(boss.rockfall?'Rockfall · Move!':boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':boss.enraged?'Enraged':'Bear King')
+ const deadline=boss&&(boss.rockfall||boss.wind||boss.exposedUntil)
+ const timer=deadline>s.tick?' '+((deadline-s.tick)/20).toFixed(1)+'s':''
+ $('quest').lastChild.innerHTML=goal?(goal.region!=null?'✦ '+regions[goal.region].name:goal===boss?phase+timer+'<br><progress max="'+boss.max+'" value="'+boss.hp+'"></progress>':k=='Chest'?'Recover the cache':'Raid a camp')+'<small>'+bearing(goal)+' · M for map</small>':'Explore the frontier<small>'+charted+'% charted · M</small>'
+ if(!place&&goal&&goal.kind=='Chest'&&dist(p,goal)<1.6)$('hint').textContent=goal.region!=null?'Hold E to claim treasure · +30 XP':'Hold E to loot the team cache'
+ paintMap($('mini'))
+ if(panel.open&&$('overview')){
+  paintMap($('overview'),true)
+  if($('expedition'))$('expedition').textContent=charted+'% charted · '+(s.treasures||[]).filter(o=>o.looted).length+'/4 treasures'
+  $('score').textContent=s.banners+' banners · '+s.build.filter(b=>b.kind==='Outpost').length+' outposts · '+s.cleared+' camps cleared · '+s.kills+' kills · '+s.crowns+' kings defeated'
+ }
+}
+function bearing(o){
+ let d=Math.round(dist(o,p))
+ if(d<2)return 'Nearby'
+ return d+' tiles '+['east','SE','south','SW','west','NW','north','NE'][(8+Math.round(Math.atan2(o.y-p.y,o.x-p.x)*4/Math.PI))%8]
+}
+function paintMap(el,big=false){
+ const c=el.getContext('2d'),w=el.width,z=w/mapSpan
+ c.fillStyle='#295e53';c.fillRect(0,0,w,w)
+ if(big)c.drawImage(moonlight>.5?moonTerrain:terrain,-2*z,-2*z,z*terrainSpan,z*terrainSpan)
+ fog(c,w/2,w/2,z)
+ if(big)for(const [i,d] of raidSides.entries()){
+  const region=regions[i]
+  c.save();c.textAlign='center';c.font='bold 13px Georgia'
+  c.fillStyle=region.color;c.shadowBlur=5;c.shadowColor='#051729'
+  c.fillText(region.name,w/2+d.x*z*24,w/2+d.y*z*28+4);c.restore()
+ }
+ if(raidVisible(s))for(const lane of [s.raid,s.raid.flank].filter(Boolean)){
+  const side=raidSides[lane.side],center=raidPoint(lane,0)
+  c.save();c.translate(w/2+center.x*z,w/2+center.y*z);c.rotate(Math.atan2(side.y,side.x))
+  const gate=side.x?7:4
+  const gradient=c.createLinearGradient(gate*z,0,(edge+1)*z,0)
+  gradient.addColorStop(0,'#ff633366');gradient.addColorStop(1,lane===s.raid?'#b31446bd':'#ec7b17cc')
+  c.fillStyle=gradient;c.fillRect(gate*z,-2*z,(edge+2-gate)*z,4*z)
+  for(let n=gate+3;n<=edge;n+=4){
+   stroke(c,[[(n+1)*z,-1.15*z],[n*z,0],[(n+1)*z,1.15*z]],'#ffebaf',big?4:1.5)
+  }
+  c.restore()
+ }
+ const pos=n=>w/2+n*z
+ for(let o of [...s.nodes,...s.build,...s.units,...s.players,...s.camps,...s.chests,...visibleLoot(true)]){
+  if(o.ready>s.tick||!revealed(s,o))continue
+  const x=pos(o.x),y=pos(o.y),special=['King','Camp','Chest'].includes(o.kind)
+  if(o.region!=null){
+   oval(c,x,y,big?15:4,big?15:4,'#47362a');c.strokeStyle='#ffe479';c.lineWidth=2;c.stroke()
+   if(big)sprite(c,o.looted?'Lodge':'Chest',x-14,y-14,28,28)
+  }else if(big&&defenseKinds.includes(o.kind)){
+   sprite(c,o.kind,x-10,y-10,20,20)
+  }else if(o.kind==='Outpost'){
+   oval(c,x,y,big?15:4,big?15:4,'#16464d');c.strokeStyle='#78ffe5';c.lineWidth=2;c.stroke()
+   if(big)sprite(c,'Outpost',x-14,y-14,28,28)
+  }else if(big&&(special||o.kind=='Keep'||o.kind=='Hero'||o.k!=null)){
+   let d=special||o.kind=='Keep'?42:o.kind=='Hero'?25:13
+   if(o==p)oval(c,x,y,14,14,'#fff')
+   sprite(c,o.kind||goods[o.k],x-d/2,y-d/2,d,d)
+  }else{
+   let n=(special?8:o.kind=='Hero'?5:o.enemy?4:o.kind?3:1)*(big?2:1)
+   c.fillStyle=o.kind=='Chest'?'#ffdf55':o.enemy?'#ff6959':o==p?'white':o.kind=='Hero'||(o.owner&&!o.period||isVillager(o))?'#75ecdd':o.kind?'#f7c672':'#73a465'
+   if(special){c.fillStyle='#412738';c.fillRect(x-n/2-1,y-n/2-1,n+2,n+2);c.fillStyle=o.enemy?'#ff6959':'#ffdf55'}
+   c.fillRect(x-n/2,y-n/2,n,n)
+  }
+ }
+ if(raidVisible(s)){
+  if(!s.raid.cleared){
+   const leader=s.units.find(o=>o.captain)||raidPoint(s.raid,edge)
+   const x=pos(leader.x),y=pos(leader.y)
+   oval(c,x,y,big?15:4,big?15:4,'#902246');c.strokeStyle='#ffe1ac';c.lineWidth=big?3:1.5;c.stroke()
+   if(big)sprite(c,'Ogre',x-13,y-13,26,26)
+  }
+  for(const lane of [s.raid,s.raid.flank].filter(Boolean)){
+   const dest=rallyPoint(lane)
+   oval(c,pos(dest.x),pos(dest.y),big?7:2,big?7:2,lane===s.raid?'#86ffe1':'#ffba62');c.strokeStyle='#134749';c.stroke()
+  }
+ }
+ if(s.cart){
+  const x=pos(s.cart.x),y=pos(s.cart.y)
+  c.save();c.setLineDash([z,z*.45])
+  stroke(c,[s.cart,...s.cart.route].map(n=>[pos(n.x),pos(n.y)]),'#ffdf70',big?4:2)
+  c.restore()
+  oval(c,x,y,big?19:5,big?19:5,'#193c36');c.strokeStyle='#ffdf70';c.lineWidth=2;c.stroke()
+  if(big)wagonArt(c,x,y+8,20,contracts[s.cart.job])
+ }
+ if(marker?.end>performance.now()){
+  oval(c,pos(marker.x),pos(marker.y),z,z,'#fff8a566')
+  c.strokeStyle='#fff7b6';c.lineWidth=2;c.stroke()
+ }
+ for(let ping of s.pings){
+  let r=z*(1.4+.35*Math.sin(s.tick*.4))
+  oval(c,pos(ping.x),pos(ping.y),r,r,'#ffef8277');c.lineWidth=2;c.strokeStyle='#fff';c.stroke()
+ }
+}
+function mapView(){
+ show('Frontier map',`<div id=score></div><div id=strategy>
+  <canvas width=552 height=552 id=overview></canvas>
+  <aside><b id=raidTitle></b><div id=raidInfo></div><button id=rally hidden></button><button id=flank hidden></button>
+  <b>Map orders</b>Click to ping for 7s. Right-click to move ${selected.size?selected.size+' selected troops':'all your troops'}. Teal rings mark outposts.
+  <b id=expedition></b>Hold E for treasure and 30 XP. Click the village afterward to restore an outpost. Dim ground is explored.
+  <small>+1 yield · North silver, east gold, south water, west wood.</small>
+  <small>The Bear King arrives 18s into odd nights. Dash with C to evade his slam. At half health, escape rockfall circles and retaliate for 2× damage.</small></aside>
+ </div>`)
+ $('rally').onclick=()=>{panel.close();rally()}
+ $('flank').onclick=()=>{panel.close();rally(true)}
+ updateRaid()
+ function mapOrder(e){
+  e.preventDefault()
+  const r=e.target.getBoundingClientRect(),coord=n=>Math.max(-edge,Math.min(edge,Math.round((n-.5)*mapSpan)))
+  const x1=coord((e.clientX-r.left)/r.width),y1=coord((e.clientY-r.top)/r.height)
+  if(e.type==='click')send('Ping',{x1,y1})
+  else{
+   const ids=selected.size?[...selected]:myUnits().map(o=>o.id)
+   if(!ids.length||!p.hp)return
+   send('Move',{x1,y1,ids})
+   marker={x:x1,y:y1,end:performance.now()+1500}
+  }
+ }
+ $('overview').onclick=$('overview').oncontextmenu=mapOrder
+}
+$('quest').onclick=$('map').onclick=mapView
+setupCampaign()
+requestAnimationFrame(draw)
+
+// Locally rendered music and material-specific effects share the existing mixer.
+function createSoundtrack(){
+ let ctx,music,effects,noise,last=null
+ const prefs={music:32,effects:55,muted:false}
+ const key='pinewatch.audio'
+ try{
+  const stored=JSON.parse(localStorage.getItem(key))
+  for(const k of ['music','effects'])if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(0,Math.min(100,stored[k]))
+  prefs.muted=stored?.muted===true
+ }catch{}
+ const apply=()=>{
+  $('sound').textContent=prefs.muted?'♩×':'♫'
+  $('sound').title=prefs.muted?'Sound settings · Muted':'Music and sound effects'
+  if(!ctx)return
+  for(const [name,bus] of [['music',music],['effects',effects]]){
+   bus.gain.setTargetAtTime(prefs.muted?0:prefs[name]/100,ctx.currentTime,.025)
+  }
+ }
+ function unlock(){
+  if(!window.AudioContext||document.hidden)return
+  if(!ctx){
+   ctx=new AudioContext()
+   const limiter=ctx.createDynamicsCompressor()
+   limiter.connect(ctx.destination)
+   music=ctx.createGain();effects=ctx.createGain()
+   music.connect(limiter);effects.connect(limiter)
+   noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate)
+   const samples=noise.getChannelData(0)
+   for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
+   apply()
+   loadTrack('meadow')
+   loadTrack('nightfall')
+  }
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{})
+ }
+ for(const name of ['pointerdown','keydown'])addEventListener(name,unlock,true)
+ document.addEventListener('visibilitychange',()=>{
+  if(!ctx)return
+  if(document.hidden)ctx.suspend().catch(()=>{})
+  else unlock()
+ })
+ const tracks=new Map()
+ async function loadTrack(name){
+  try{
+   const response=await fetch(name+'.mp3')
+   if(!response.ok)throw Error('Missing '+name)
+   const buffer=await ctx.decodeAudioData(await response.arrayBuffer())
+   const source=ctx.createBufferSource(),gain=ctx.createGain()
+   source.buffer=buffer;source.loop=true;gain.gain.value=0
+   source.connect(gain);gain.connect(music)
+   tracks.set(name,{source,gain})
+   source.start()
+   mixScore()
+  }catch(error){console.warn('Music unavailable',error)}
+ }
+ let theme=''
+ function mixScore(){
+  if(!ctx)return
+  theme=paused||s.over?'':s.night?'nightfall':'meadow'
+  for(const [name,{gain}] of tracks){
+   gain.gain.setTargetAtTime(name===theme?.78:0,ctx.currentTime,theme?.65:.09)
+  }
+  const label=$('trackName')
+  if(label)label.textContent=theme?(tracks.has(theme)?(theme==='meadow'?'Meadow Road · Day':'Nightfall · Night'):'Loading music…'):'Music paused'
+ }
+ const cooldown=new Map()
+ function cue(kind,volume=1){
+  if(!kind||!ctx||ctx.state!=='running'||prefs.muted||!prefs.effects||document.hidden)return
+  const now=ctx.currentTime
+  if(now<(cooldown.get(kind)||0))return
+  cooldown.set(kind,now+(kind==='repair'?.52:kind==='heal'?.65:.115))
+  const pitch=.9+Math.random()*.2
+  function layer(delay,duration,level,start,end,attack=.003,texture='noise',q=.8){
+   const t=now+delay,env=ctx.createGain(),air=texture==='noise'
+   const source=air?ctx.createBufferSource():ctx.createOscillator()
+   let freq
+   if(air){
+    source.buffer=noise
+    const filter=ctx.createBiquadFilter()
+    filter.type='bandpass';filter.Q.value=q
+    source.connect(filter);filter.connect(env);freq=filter.frequency
+   }else{
+    source.type=texture;source.connect(env);freq=source.frequency
+   }
+   freq.setValueAtTime(start*pitch,t)
+   freq.exponentialRampToValueAtTime(end*pitch,t+duration)
+   env.gain.setValueAtTime(0,t)
+   env.gain.linearRampToValueAtTime(level*volume,t+attack)
+   env.gain.exponentialRampToValueAtTime(.0001,t+duration)
+   env.connect(effects)
+   source.start(t,air?Math.random()*.25:0);source.stop(t+duration)
+  }
+  function thump(at,hz,force){
+   layer(at,.23,force,hz,hz*.44,.002,'sine')
+   layer(at,.14,force*.85,950,180)
+  }
+  function wood(at,force){
+   thump(at,185,force)
+   layer(at,.095,force*1.4,2450,680,.001)
+   layer(at+.01,.13,force*.42,390,280,.002,'triangle')
+   layer(at+.025,.2,force*.88,530,240,.006,'noise',3)
+  }
+  function spray(n,length,low,high,force){
+   for(let i=0;i<n;i++){
+    const hz=low+Math.random()*(high-low)
+    layer(Math.random()*length,.045+Math.random()*.1,force,hz,hz*.65,.002,'noise',2)
+   }
+  }
+  switch(kind){
+   case 'click':layer(0,.065,.22,1150,470);break
+   case 'Wood':case 'build':case 'repair':
+    wood(0,.35);if(kind!=='repair')wood(.15,.24);break
+   case 'upgrade':wood(0,.3);wood(.16,.3);thump(.37,115,.48);spray(9,.45,420,2400,.19);break
+   case 'Gold':case 'Silver':
+    thump(0,240,.18);spray(7,.2,2500,6800,.32)
+    layer(.04,.15,.075,1870,1800,.001,'triangle');break
+   case 'Food':layer(0,.35,.24,3500,970,.08);spray(12,.18,900,4800,.18);break
+   case 'Water':case 'splash':
+    layer(0,.48,.47,1600,330,.044);spray(10,.22,500,3800,.22)
+    for(let i=0;i<5;i++)layer(i*.04,.08,.095,220+Math.random()*370,990,.004,'sine')
+    break
+   case 'heal':layer(0,.65,.28,450,1800,.18);layer(.06,.56,.19,1200,2700,.21);break
+   case 'shot':layer(0,.16,.9,3300,310);thump(.008,147,.48);layer(.05,.57,.65,560,160);break
+   case 'arrow':
+    layer(0,.1,.24,280,95,.001,'triangle');layer(0,.095,.34,2550,640)
+    layer(.025,.25,.22,4200,830,.045);thump(.16,175,.12);break
+   case 'dash':layer(0,.38,.48,1450,230,.09);break
+   case 'cut':case 'thrust':case 'claw':
+    layer(0,.24,.46,600,3700,.055);layer(.045,.23,.38,2350,320,.024)
+    thump(.1,kind==='thrust'?200:143,.21)
+    if(kind==='cut')layer(.1,.14,.29,5100,1900,.001,'noise',2)
+    break
+   case 'freeze':case 'frostWave':spray(14,.29,2100,7800,.27);layer(0,.62,.46,640,4900,.11);break
+   case 'smash':thump(0,108,.56);layer(.01,.58,.78,440,110);spray(9,.21,360,1400,.26);break
+   case 'hurt':thump(0,140,.36);layer(0,.22,.44,790,190);break
+  }
+ }
+ function update(state,hero){
+  if(!ctx||!hero||document.hidden)return
+  if(theme!==(paused||state.over?'':state.night?'nightfall':'meadow'))mixScore()
+  if(paused)return
+  const now={tick:state.tick,forged:hero.forged,night:state.night,dash:hero.dash?.end,hurt:hero.hurt,pickup:hero.pickups?.at(-1)?.end,
+   buildings:new Map(state.build.map(b=>[b.id,{lv:b.lv,kind:b.kind,repaired:b.repaired}]))}
+  const prev=last;last=now
+  if(!prev||now.tick<prev.tick||now.tick-prev.tick>12)return
+  if(now.forged&&now.forged!==prev.forged)cue('upgrade')
+  if(now.pickup&&now.pickup!==prev.pickup){
+   const items=hero.pickups.at(-1).items
+   cue(goods[items.findIndex(n=>n>0)]||'Gold')
+  }
+  for(const k of ['dash','hurt'])if(now[k]&&now[k]!==prev[k])cue(k)
+  for(const [id,b] of now.buildings){
+   const old=prev.buildings.get(id)
+   if(!old||old.kind!==b.kind)cue('build')
+   else if(old.lv<b.lv)cue('upgrade')
+   else if(b.repaired&&old.repaired!==b.repaired)cue('repair')
+  }
+  for(const f of state.fx){
+   const range=Math.hypot(hero.x-f.x,hero.y-f.y)
+   if(f.t<=7-(now.tick-prev.tick)||range>10)continue
+   cue(f.heal?'heal':f.style,1/(1+range*.19))
+  }
+ }
+ $('sound').onclick=()=>{
+  show('Sound settings','<div id="audioControls"><small id="trackName"></small><label>Music <input type="range" min="0" max="100" id="musicVolume"><output></output></label><label>Effects <input type="range" min="0" max="100" id="effectsVolume"><output></output></label><button id="muteAll"></button><button id="previewAudio">Test sound</button></div>')
+  mixScore()
+  const save=()=>{
+   apply()
+   $('muteAll').textContent=prefs.muted?'Unmute':'Mute all'
+   try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}
+  }
+  for(const name of ['music','effects']){
+   const slider=$(name+'Volume')
+   slider.value=prefs[name];slider.nextElementSibling.textContent=slider.value+'%'
+   slider.oninput=()=>{prefs[name]=+slider.value;slider.nextElementSibling.textContent=slider.value+'%';save()}
+   if(name==='effects')slider.onchange=()=>cue('Wood')
+  }
+  $('muteAll').onclick=()=>{prefs.muted=!prefs.muted;save()}
+  $('previewAudio').onclick=()=>cue('upgrade')
+  save()
+ }
+ document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#audioControls'))cue('click')},true)
+ apply()
+ return {update}
+}
+const soundtrack=createSoundtrack()

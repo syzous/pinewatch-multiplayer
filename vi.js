@@ -1407,5 +1407,11 @@ const vietnamese = {
  "Shield broken · Double damage for 5s": "Khiên đã vỡ · Sát thương gấp đôi trong 5 giây",
  "Double damage": "Sát thương gấp đôi",
  "Heroes": "Anh hùng",
- "Team strength": "Sức mạnh đội"
+ "Team strength": "Sức mạnh đội",
+ "Sunblade": "Kiếm sĩ Nhật Dương",
+ "Legionary": "Lính quân đoàn",
+ "Hawkeye": "Xạ thủ Mắt Ưng",
+ "Sunblades cleave a second nearby enemy for half damage.": "Kiếm sĩ Nhật Dương đánh lan sang một địch gần bên với 50% sát thương.",
+ "Legionaries have 2-tile spear reach and two extra training slots.": "Lính quân đoàn dùng giáo tầm 2 ô. Trại có thêm 2 suất huấn luyện.",
+ "Hawkeyes shoot from 7 tiles away.": "Xạ thủ Mắt Ưng có tầm bắn 7 ô."
 }

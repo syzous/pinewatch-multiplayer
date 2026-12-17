@@ -89,7 +89,12 @@ const specialties={
  Priest:{base:'Healer',age:2,cost:[0,24,6],hp:90,heal:28,reach:5,delay:28,desc:'Revives a nearby fallen soldier at half health once every 45 seconds.'}
 }
 const soldierName=g=>['An','Bình','Chi','Dũng','Giang','Hà','Hùng','Khánh','Lan','Minh','Nam','Phúc','Quân','Sơn','Thảo','Vân'][g.id%16]+' #'+g.id
-const soldierRole=g=>g.specialty||g.kind
+const companies={
+ 'Veteran Hall':{name:'Sunblade',desc:'Sunblades cleave a second nearby enemy for half damage.'},
+ 'Legion Hall':{name:'Legionary',desc:'Legionaries have 2-tile spear reach and two extra training slots.'},
+ 'Hawkeye Lodge':{name:'Hawkeye',desc:'Hawkeyes shoot from 7 tiles away.'}
+}
+const soldierRole=g=>g.specialty||companies[g.company]?.name||g.kind
 const wounded=g=>g.hp>0&&g.hp*4<=g.max
 function specialistLock(s,b,role){
  if(!role||!b?.hp||b.kind!==schools[role.base]||!b.period)return 'Training building required'
@@ -554,15 +559,15 @@ function claimLock(s,p,m){
  return ''
 }
 const plans=new Map([
- ['Hawkeye Lodge',['Lodge',2,[70,35,4],'Veteran archers · +25% HP and damage','warlord']],
+ ['Hawkeye Lodge',['Lodge',2,[70,35,4],companies['Hawkeye Lodge'].desc+' · +25% HP and damage','warlord']],
  ['Ember Tower',['Tower',3,[85,50,8],'Deals half damage to nearby enemies on impact','dragon']],
  ['Blacksmith',['Blacksmith',2,[45,25,3],'Forge equipment and upgrade troop groups · I']],
  ['Orchard',['Farm',2,[45,20,0,5],'Farm with +2 food per harvest']],
  ['Twin Tower',['Tower',2,[45,25,3],'Fires at two enemies at once']],
- ['Veteran Hall',['Barracks',2,[60,30,3],'Guards gain +25% base HP and damage']],
+ ['Veteran Hall',['Barracks',2,[60,30,3],companies['Veteran Hall'].desc+' · +25% HP and damage']],
  ['Timber Yard',['Sawmill',3,[60,35,5],'Produces 8 wood per level every 20s']],
  ['High Tower',['Tower',3,[55,35,6],'Range 7, or 9 with a Watchtower']],
- ['Legion Hall',['Barracks',3,[70,40,6],'Trains guards with two extra slots']]
+ ['Legion Hall',['Barracks',3,[70,40,6],companies['Legion Hall'].desc]]
 ])
 for(const [name,[,,cost]] of plans)costs[name]=cost
 function blueprintLock(s,a){
@@ -1137,6 +1142,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   Object.assign(s.players[0],{input:{},gather:null,work:'',swing:false})
   for(const b of s.build)blocks.set(cell(b.x,b.y),b)
+  // Preserve the regiment when an older save still has the training hall.
+  for(const u of s.units)if(isSoldier(u)&&!u.company&&u.source){
+   const plan=s.build.find(b=>b.id===u.source)?.plan
+   if(companies[plan])u.company=plan
+   else if(u.veteran)u.company=u.kind==='Archer'?'Hawkeye Lodge':'Veteran Hall'
+  }
   if(!state.mobileVillage){
    for(const b of s.build)delete b.workers
    for(let i=0;i<(state.villagers??2);i++)spawnVillager(i)
@@ -2627,7 +2638,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const b=s.crossings.find(b=>dist(f,b)<=b.half+1.3)
   if(!b)return false
   if(--f.cd>0)return true
-  f.cd=20;f.attack=s.tick
+  f.cd=20;f.attack=s.tick;f.angle=Math.atan2(b.y-f.y,b.x-f.x)
   b.hp=Math.max(0,b.hp-20)
   if(b.hp)return true
   s.crossings.splice(s.crossings.indexOf(b),1)
@@ -2751,7 +2762,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(direct){
    if(a.kind==='Hero'&&a.relic===3&&damage>0)a.hp=Math.min(a.max,a.hp+5)
    a.cd=cd;a.attack=s.tick;a.angle=Math.atan2(b.y-a.y,b.x-a.x)
-   const style=a.specialty==='Mage'?'lightning':a.specialty==='Catapult'?'smash':a.kind==='Hero'?heroStyle(a):a.kind==='Guard'?'thrust':a.kind==='Archer'||a.kind==='Tower'?'arrow':a.kind==='Ogre'||a.kind==='King'?'smash':a.kind==='Slime'?'splash':'claw'
+   const style=a.specialty==='Mage'?'lightning':a.specialty==='Catapult'?'boulder':a.specialty==='Knight'||!a.specialty&&a.company==='Veteran Hall'?'cut':a.kind==='Hero'?heroStyle(a):a.kind==='Guard'?'thrust':a.kind==='Archer'||a.kind==='Tower'?'arrow':a.kind==='Ogre'||a.kind==='King'?'smash':a.kind==='Slime'?'splash':'claw'
    s.fx.push({x:a.x,y:a.y,X:b.x,Y:b.y,t:7,style,red:a.enemy})
   }
   if(b.kind=='Hero'){b.hurt=s.tick;if(!b.hp){b.back=s.tick+160;b.skillEnd=0}}
@@ -3466,6 +3477,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(!pos)continue
    const kind=b.kind==='Chapel'?'Healer':b.kind==='Lodge'?'Archer':'Guard'
    const g={...make(kind,pos.x,pos.y,kind==='Archer'?70:100),owner:b.owner,source:b.id,lv:b.lv,veteran:b.plan==='Veteran Hall'||b.plan==='Hawkeye Lodge'}
+   if(companies[b.plan])g.company=b.plan
    if(b.order){g.specialty=b.order;delete b.order}
    adjustTroop(g);s.units.push(g)
    b.next=t+b.period
@@ -3675,7 +3687,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const role=specialties[g.specialty],type=g.specialty
    const power=troopPower(g)*(ageOf(s)===3?1.2:1)*unitBonus(s,g)*s.strength/100*(g.kit==='Force'?1.2:1)
    const healer=g.kind==='Healer'&&type!=='Mage'
-   const reach=role?.reach??(healer?4:ranged?5:1.3)
+   const reach=role?.reach??(g.company==='Legion Hall'?2:g.company==='Hawkeye Lodge'?7:healer?4:ranged?5:1.3)
    const structure=o=>o.kind==='Camp'||o.bastion
    const siege=type==='Catapult'
    const candidates=g.aid?foes.filter(o=>o.kind!=='Camp'&&!o.bastion):isVillager(g)?[]:healer?[...s.players,...guards].filter(o=>o.hp>0&&o.hp<o.max):
@@ -3696,7 +3708,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(type==='Engineer'&&!g.marching&&g.cd<=0&&s.bag[0]>woodReserve){
     const site=nearest(g,s.build.filter(o=>o.hp&&o.hp<o.max),4.01)
     if(site){
-     mend(site,t,true);g.cd=40;g.attack=t
+     mend(site,t,true);g.cd=40;g.attack=t;g.angle=Math.atan2(site.y-g.y,site.x-g.x)
      s.fx.push({x:g.x,y:g.y,X:site.x,Y:site.y,t:8,heal:true})
      supportExperience(g)
     }
@@ -3711,6 +3723,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      const base=Math.round((role?.damage??(ranged?14:19))*power)
      const charge=type==='Cavalry'&&g.ride>=4
      hit(g,inReach,base*(siege&&structure(inReach)?3:charge?2:1),role?.delay??(ranged?16:10))
+     if(!type&&g.company==='Veteran Hall'){
+      const second=nearest(g,candidates.filter(o=>o!==inReach&&!structure(o)&&dist(o,inReach)<1.6),1.6)
+      if(second)hit(g,second,Math.round(base*.5),0,false)
+     }
      if(type==='Cavalry')g.ride=0
      if(type==='Spearman')inReach.slow=Math.max(inReach.slow||0,t+20)
      if(siege||type==='Mage'){

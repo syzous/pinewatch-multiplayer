@@ -607,6 +607,144 @@ function prepareLandscape(s){
  terrainKey=key
 }
 const companyColors={Knight:'#4697da',Spearman:'#e78b47',Cavalry:'#c75046',Engineer:'#ddab52',Catapult:'#c28349',Crossbowman:'#6dbb83',Mage:'#a475df',Priest:'#fff0b6'}
+// Source rectangles follow the illustrated gutters, which are slightly uneven.
+// Prepare the two textures once. Only remove pale matte pixels connected to
+// the outer background, preserving white fur inside the ink outlines.
+function figureSheet(src,xs,ys,light){
+ const image=new Image(),sheet={image,tiles:[],cols:xs.length-1,texture:null}
+ image.onload=()=>{
+  const texture=document.createElement('canvas')
+  const w=texture.width=image.naturalWidth,h=texture.height=image.naturalHeight
+  const c=texture.getContext('2d')
+  c.drawImage(image,0,0)
+  const data=c.getImageData(0,0,w,h),rgba=data.data
+  if(light){
+   const queue=new Int32Array(w*h)
+   let end=0
+   function clear(i){
+    const j=i*4
+    if(!rgba[j+3]||Math.min(rgba[j],rgba[j+1],rgba[j+2])<228)return
+    rgba[j+3]=0;queue[end++]=i
+   }
+   for(let x=0;x<w;x++){clear(x);clear((h-1)*w+x)}
+   for(let y=0;y<h;y++){clear(y*w);clear(y*w+w-1)}
+   for(let i=0;i<end;i++){
+    const k=queue[i]
+    if(k%w)clear(k-1)
+    if(k%w<w-1)clear(k+1)
+    if(k>=w)clear(k-w)
+    if(k<w*(h-1))clear(k+w)
+   }
+  }
+  for(let j=3;j<rgba.length;j+=4){
+   const a=rgba[j]
+   rgba[j]=light?(a?255:0):Math.min(255,Math.max(0,(a-155)*3.5))
+  }
+  c.putImageData(data,0,0)
+  for(let row=0;row<ys.length-1;row++)for(let col=0;col<xs.length-1;col++){
+   let left=w,right=0,top=h,bottom=0
+   for(let y=ys[row];y<ys[row+1];y++)for(let x=xs[col];x<xs[col+1];x++){
+    if(rgba[(y*w+x)*4+3]<100)continue
+    left=Math.min(left,x);right=Math.max(right,x)
+    top=Math.min(top,y);bottom=Math.max(bottom,y)
+   }
+   sheet.tiles.push([left,top,right-left+1,bottom-top+1])
+  }
+  sheet.texture=texture
+ }
+ image.src=src
+ return sheet
+}
+const armyFigures=figureSheet('generated_images/exec-986400e3-8958-499f-a24c-574f416d0cb6.png',
+ [0,250,503,751,999,1254],[0,253,498,747,996,1254],true)
+const frontierFigures=figureSheet('generated_images/exec-85be3efb-240d-4f00-b6a7-87fb4b7c15b4.png',
+ [0,312,625,938,1254],[0,308,628,934,1254],false)
+const courtRows={goblin:0,orc:1,undead:2,demon:3,ice:4}
+const armySlots={Sunblade:3,Legionary:4,Hawkeye:8,Knight:9,Spearman:13,Cavalry:14,Engineer:18,Crossbowman:19,Mage:23,Priest:24}
+function paintWhenReady(sheet,c,paint){
+ if(sheet.texture||sheet.image.complete)paint()
+ else{
+  const transform=c.getTransform()
+  const draw=()=>{c.save();c.setTransform(transform);paint();c.restore()}
+  sheet.image.addEventListener('load',draw,{once:true})
+  sheet.image.addEventListener('error',draw,{once:true})
+ }
+}
+// Keep the upper body registered to the hips. The planted foot sweeps
+// back with the ground while the other foot clears it on the return.
+function drawFigure(c,sheet,index,height,phase=0,lift=0,wing=0){
+ const tile=sheet.tiles[index]
+ if(!sheet.texture||!tile||tile[3]<=0)return false
+ const [x,y,sw,sh]=tile,w=height*sw/sh,base=.1-lift
+ const texture=sheet.texture
+ if(wing){
+  const side=Math.floor(sw*.29),span=w*side/sw
+  c.drawImage(texture,x+side,y,sw-2*side,sh,span-w/2,base-height,w-2*span,height)
+  for(const sign of [-1,1]){
+   c.save()
+   c.translate(sign*(w/2-span),base-height)
+   c.transform(1,sign*wing*.47,0,1,0,0)
+   c.drawImage(texture,x+(sign>0?sw-side:0),y,side,sh,sign>0?0:-span,0,span,height)
+   c.restore()
+  }
+ }else if(!phase||index===15&&sheet===frontierFigures||sheet===frontierFigures&&[1,7,8,11,14].includes(index)){
+  c.drawImage(texture,x,y,sw,sh,-w/2,base-height,w,height)
+ }else if(sheet===frontierFigures&&(index===4||index===5)){
+  const hop=Math.abs(Math.sin(phase))
+  const h=height*(.91+.09*hop)
+  c.drawImage(texture,x,y,sw,sh,-w/2,base-h-hop*(index===4?.19:.045),w,h)
+ }else{
+  const animal=sheet===frontierFigures||index===14
+  const split=Math.round(sh*(animal?.81:.78)),leg=height*(sh-split)/sh
+  const swing=Math.sin(phase),rise=Math.abs(swing)*.035
+  const hip=base-leg-rise
+  c.drawImage(texture,x,y,sw,split,-w/2,hip-height+leg,w,height-leg)
+  const mid=Math.floor(sw/2)
+  for(const side of [-1,1]){
+   const start=side<0?0:mid,width=side<0?mid:sw-mid
+   const step=side*swing*(animal?.064:.083)
+   const clearance=Math.max(0,side*Math.cos(phase))*.075*Math.min(1,phase*2)
+   c.save()
+   c.translate(0,hip)
+   c.transform(1,0,step/leg,1+(rise-clearance)/leg,0,0)
+   c.drawImage(texture,x+start,y+split-1,width,sh-split+1,w*(start/sw-.5),-height/sh,w*width/sw,leg+height/sh)
+   c.restore()
+  }
+ }
+ return true
+}
+function regimentArt(c,type,stride,pulse=0,aim=0){
+ // Separate the upright spear at the grip so its tip follows the target.
+ if(type==='Legionary'&&pulse&&armyFigures.texture){
+  const [x,y,sw,sh]=armyFigures.tiles[armySlots[type]]
+  const h=1.05,w=h*sw/sh
+  c.save()
+  c.beginPath()
+  c.rect(-1,-1.4,1+w*.35,1.8)
+  c.clip()
+  drawFigure(c,armyFigures,armySlots[type],h,stride)
+  c.restore()
+  c.save()
+  c.translate(w*.42,-.34)
+  c.rotate(pulse*(Math.PI/2+aim-.16))
+  c.drawImage(armyFigures.texture,x+sw*.85,y,sw*.15,sh,-w*.07,.44-h,w*.15,h)
+  c.restore()
+  return true
+ }
+ if(type==='Catapult')return drawFigure(c,frontierFigures,15,1.05)
+ return drawFigure(c,armyFigures,armySlots[type],type==='Cavalry'?1.18:1.05,stride)
+}
+function regimentPortrait(u){
+ const type=soldierRole(u)
+ if(armySlots[type]==null&&type!=='Catapult')return null
+ const el=document.createElement('canvas');el.width=el.height=112
+ const c=el.getContext('2d')
+ c.translate(56,93);c.scale(78,78)
+ paintWhenReady(type==='Catapult'?frontierFigures:armyFigures,c,()=>{
+  if(!regimentArt(c,type,0)&&u.specialty)specialistArt(c,type)
+ })
+ return el
+}
 function specialistArt(c,type,step=0,pulse=0,aim=0){
  const ink='#302637',gold='#ffcf70',steel='#c9e6f0',cloth=companyColors[type]
  const line=(points,color,width)=>{stroke(c,points,ink,width+.045);stroke(c,points,color,width)}
@@ -683,11 +821,11 @@ function specialistArt(c,type,step=0,pulse=0,aim=0){
  c.restore();c.restore()
 }
 function specialistPortrait(type){
- const el=document.createElement('canvas');el.width=el.height=112
- const c=el.getContext('2d');c.translate(54,95);c.scale(65,65);specialistArt(c,type)
- return el
+ return regimentPortrait({specialty:type})
 }
-function courtCitizen(c,key,ms,walking,armed,archer=false,royal=false){
+function courtCitizen(c,key,ms,walking,armed,archer=false,royal=false,phase=0){
+ const slot=courtRows[key]*5+(armed?(archer?2:1):0)
+ if(drawFigure(c,armyFigures,slot,royal?1.05:armed?1.02:.92,phase))return
  const {color,fur}=courts[key],ink='#342637',cream='#ffebc8'
  const owl=key==='undead',hare=key==='ice',fox=key==='goblin',panda=key==='demon'
  const leg=walking?.078*Math.sin(ms/90):0
@@ -833,6 +971,13 @@ function courtHall(c,o,x,y,t,ms){
  }
  c.restore()
 }
+// In simulation ticks. Anticipate briefly, strike on tick two, then ease out.
+function strikePose(age){
+ if(age<=0||age>=7)return 0
+ if(age<1)return -.32*Math.sin(age*Math.PI/2)
+ if(age<2)return -.32+1.32*Math.sin((age-1)*Math.PI/2)
+ return ((7-age)/5)**2
+}
 function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
  let k=o.kind||goods[o.k],[w,h]=size(k),unit=o.aid||o.enemy&&k!='Camp'||o.owner&&!o.period||k=='Hero'
  c.save();c.translate(x,y);c.scale(T,T)
@@ -850,20 +995,24 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
  }
  if(k!='Wall')oval(c,-.06,.12,w*.42,.115,'#1845394d',-.05)
  ambientPose(c,o,k,ms,walking)
- const age=s.tick-o.attack
- const attacking=age>=0&&age<8
- const pulse=attacking?Math.sin((age+1)*Math.PI/9):0
- const aim=attacking?Math.atan2(Math.sin(o.angle),Math.abs(Math.cos(o.angle))):0
- let active=unit&&(walking||k=='Flare')&&!attacking
+ const age=s.tick-o.attack+subTick
+ const attacking=unit&&age>=0&&age<7
+ const angle=Number.isFinite(o.angle)?o.angle:0
+ const aim=attacking?Math.atan2(Math.sin(angle),Math.abs(Math.cos(angle))):0
+ const active=unit&&(walking||k=='Flare')&&!(o.frozenUntil>s.tick)
+ const phase=active&&!reduceNature.matches?(motion.stride||0)*Math.PI/2:0
+ const pulse=attacking?strikePose(age):0
  if(o.chilled>s.tick)oval(c,0,0,.51,.18,'#7cdfffaa')
  if(unit){
   if(k=='Flare')c.translate(0,-.25)
-  const direction=attacking||o.cast?Math.cos(o.angle):motion.face||o.face||1
+  const direction=attacking||o.cast?Math.cos(angle):motion.face||o.face||1
   if(direction<0)c.scale(-1,1)
-  const ranged=o.gun||k==='Archer'||k==='Healer'||o.role==='mender'
-  const lunge=pulse*(ranged?-.12:.22)
-  c.translate(lunge*Math.cos(aim),lunge*Math.sin(aim)-(k==='Imp'?.16*pulse:0))
-  c.rotate(pulse*(ranged?-.14:k==='Ogre'?.34:.19))
+  const magic=k==='Healer'||o.role==='mender'||o.specialty==='Mage'
+  const ranged=o.gun||k==='Archer'||o.specialty==='Catapult'
+  const spear=o.specialty==='Spearman'||o.company==='Legion Hall'||o.specialty==='Cavalry'
+  const lunge=pulse*(magic?0:ranged?-.095:spear?.31:.2)
+  c.translate(lunge*Math.cos(aim),lunge*Math.sin(aim)-(magic?.11:k==='Imp'?.13:0)*pulse)
+  c.rotate(pulse*(magic?-.055:ranged?-.105:k==='Ogre'?.29:spear?.095:.17))
   if(k==='Slime')c.scale(1+.3*pulse,1-.28*pulse)
   if(o.wind>s.tick)c.rotate(-.32*(1-(o.wind-s.tick)/30))
  }
@@ -877,10 +1026,14 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   if(o.faction==='burrow'&&!o.surfaced)c.globalAlpha=.48
  }
  if(courtKey(o)&&!o.bastion&&k!=='Camp'){
-  courtCitizen(c,courtKey(o),ms,walking,!!(o.war||o.aid||!peaceful(o)||attacking),k==='Archer')
-  h=1.39
+  const armed=!!(o.war||o.aid||o.conquest||o.relief||!peaceful(o)||o.attack!=null||k==='Ogre'||k==='Archer'||k==='Guard')
+  courtCitizen(c,courtKey(o),ms,walking,armed,k==='Archer',false,phase)
+  h=1.22
+ }else if((o.specialty||o.company)&&regimentArt(c,soldierRole(o),phase,pulse,aim)){
+  h=o.specialty==='Cavalry'?1.4:1.25
+  if(o.lv>1)rank(c,o.lv,w,h)
  }else if(o.specialty){
-  specialistArt(c,o.specialty,walking?Math.sin(ms/78):0,pulse,aim)
+  specialistArt(c,o.specialty,Math.sin(phase),pulse,aim)
   h=1.46
  }else{
  const dressed=k==='Hero'&&heroSprite(c,o.profession,active?motion.stride:0,-w/2,.22-h,w,h)
@@ -900,14 +1053,14 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   oval(c,0,-.22,.42,.23,'#667688')
   for(const d of [-1,1]){
    const dx=d*.2
-   stroke(c,[[dx,-.17],[dx+d*.08*Math.sin(ms/80),.1]],'#34465a',.11)
+   stroke(c,[[dx,-.17],[dx+d*.08*Math.sin(phase),.1]],'#34465a',.11)
    stroke(c,[[.27+dx,-.43],[.22+dx,-.74],[.34+dx,-.55]],'#49596c',.08)
   }
   oval(c,.26,-.4,.29,.25,'#9aafbe')
   oval(c,.31,-.43,.05,.05,'#172b41')
   oval(c,.54,-.31,.09,.07,'#15263d')
- }else if(o.species!=null)wildernessArt(c,o,ms,walking)
- else if(o.beast)beastArt(c,o,ms,walking)
+ }else if(o.species!=null){wildernessArt(c,o,ms,walking,phase);h=1.3}
+ else if(o.beast){beastArt(c,o,ms,walking,phase);h=1.45}
  else{
  const elite=k=='Camp'||o.lv>1
  const alternate=defenseKinds.includes(k)||k==='Market'||k==='Warehouse'||k==='Outpost'||tiers.includes(k)||k=='Camp'||k=='Wood'||k=='Water'
@@ -941,7 +1094,7 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
  const bow=k==='Hero'&&!dressed&&o.gun&&worn(o,1)
  if(k==='Archer'&&attacking||bow){
   c.save();c.translate(.23,-.29);c.rotate(aim)
-  const pull=attacking?Math.max(0,1-age/3):0
+  const pull=attacking?Math.max(0,1-Math.abs(age-1)):0
   c.beginPath();c.arc(-.16,0,.39,-1.13,1.13);c.strokeStyle='#e4a850';c.lineWidth=.05;c.stroke()
   stroke(c,[[0,-.35],[-pull*.26,0],[0,.35]],'#ffefd4',.023)
   if(pull)stroke(c,[[-pull*.26,0],[.38,0]],'#fff1ba',.035)
@@ -1243,8 +1396,8 @@ function fortBadge(c,x,y,T){
  c.restore()
 }
 
-function combatEffect(c,f,x,y,X,Y,T){
- const p=Math.max(0,1-f.t/(f.heal?10:8)),style=f.style
+function combatEffect(c,f,x,y,X,Y,T,fraction=0){
+ const p=Math.min(1,Math.max(0,1-(f.t-fraction)/(f.heal?10:8))),style=f.style
  const color=f.heal?'#73ffbd':style==='freeze'||style==='frostWave'?'#94efff':style==='splash'?'#c5ff5b':f.red?'#ff9566':'#fff1b2'
  c.globalAlpha=1-p*p
  c.translate(x,y);c.rotate(Math.atan2(Y-y,X-x));c.scale(T,T)
@@ -1257,23 +1410,60 @@ function combatEffect(c,f,x,y,X,Y,T){
   stroke(c,bolt,'#c2a5ff',.087)
   stroke(c,bolt,'#efffff',.037)
   oval(c,d,0,.21*(1-p),.21*(1-p),'#ebddff')
- }else if(style==='arrow'||style==='shot'){
-  c.translate(d*Math.min(1,p*1.4),0)
-  if(style==='shot'){
+ }else if(style==='arrow'||style==='shot'||style==='boulder'){
+  const flight=Math.min(1,Math.max(0,(7-f.t+fraction-1)/4))
+  if(!flight)return
+  const rock=style==='boulder'
+  // Cancel the aim rotation for gravity, even when firing to the left.
+  const arc=style==='shot'?0:Math.min(rock?1.4:.48,d*(rock?.2:.08))
+  const a=Math.atan2(Y-y,X-x),drop=4*arc*flight*(flight-1)
+  c.translate(d*flight+drop*Math.sin(a),drop*Math.cos(a))
+  const slope=4*arc*(2*flight-1)
+  c.rotate(Math.atan2(slope*Math.cos(a),d+slope*Math.sin(a)))
+  if(flight===1){
+   const burst=Math.max(0,7-f.t+fraction-5)
+   for(let i=0;i<5;i++){
+    c.rotate(Math.PI*.4)
+    stroke(c,[[burst*.09,0],[burst*.19+.05,0]],color,.035)
+   }
+  }else if(rock){
+   c.rotate(flight*7)
+   oval(c,0,0,.16,.135,'#584448')
+   oval(c,-.035,-.035,.105,.08,'#ba9e81')
+  }else if(style==='shot'){
+   stroke(c,[[-.38,0],[0,0]],'#ffbd6155',.066)
    oval(c,0,0,.12,.055,'#ffb54b');oval(c,0,0,.07,.03,'white')
   }else{
    stroke(c,[[-.42,0],[0,0]],'#efc27f',.04)
    stroke(c,[[-.12,-.07],[0,0],[-.12,.07]],'#fffddd',.045)
    stroke(c,[[-.48,-.05],[-.37,0],[-.48,.05]],'#ef8451',.05)
   }
- }else if(style==='cut'||style==='claw'){
-  for(let i=0;i<(style==='cut'?1:3);i++){
-   c.beginPath();c.arc(0,i*.11-.08,.78+p*.25,p*2.8-2,p*2.8-.7)
-   c.strokeStyle=color;c.lineWidth=.09*(1-p);c.stroke()
+ }else if(style==='cut'||style==='claw'||style==='thrust'){
+  const age=7-f.t+fraction
+  if(age<1)return
+  const progress=Math.min(1,(age-1)/2.6)
+  const reach=Math.max(.55,d)
+  if(style==='thrust'){
+   const tip=reach*Math.min(1,progress*2)
+   stroke(c,[[tip*.38,0],[tip,0]],color+'77',.088)
+   stroke(c,[[tip*.57,0],[tip,0]],color,.031)
+  }else{
+   const claw=style==='claw'
+   for(let i=0;i<(claw?3:1);i++){
+    const r=Math.min(1.22,reach)*(.63+progress*.37)
+    c.beginPath()
+    c.arc(0,claw?(i-1)*.115:0,r,progress*2.25-1.62,progress*2.25-.67)
+    c.strokeStyle=color;c.lineWidth=(claw?.058:.12)*(1-p);c.stroke()
+   }
   }
- }else if(style==='thrust'){
-  c.translate(d,0);c.rotate(p)
-  for(let i=0;i<6;i++){c.rotate(Math.PI/3);stroke(c,[[p*.28,0],[p*.5,0]],color,.04)}
+  if(age>=2){
+   const burst=(age-2)/5
+   c.translate(d,0)
+   for(let i=0;i<6;i++){
+    c.rotate(Math.PI/3)
+    stroke(c,[[burst*.32,0],[burst*.45+.08,0]],color,.043*(1-burst))
+   }
+  }
  }else{
   c.translate(d,0)
   if(style==='frostWave')c.scale(3.6,6.25)
@@ -1317,7 +1507,10 @@ function castEffect(c,u,cx,cy,T){
   }
  }
 }
-function wildernessArt(c,o,ms,walking){
+function wildernessArt(c,o,ms,walking,phase=0){
+ const flying=[1,7,8,11].includes(o.species)
+ const lift=(flying?.12+.055*Math.sin(ms/170):0)+(o.cast?.07:0)
+ if(drawFigure(c,frontierFigures,o.species,[0,3,6].includes(o.species)?1.09:.91,phase,lift,flying&&o.species!==7&&ms&&!reduceNature.matches?Math.sin(ms/105+o.id):0))return
  const n=o.species,accent=wildKinds[n][2],ink='#20283b'
  const fur=['#729cbe','#7283ad','#a54935','#996537','#659848','#843a62','#a46237','#268268','#596db4','#ca5131','#278aa1','#9652a5'][n]
  const stride=walking?Math.sin(ms/72)*.09:0,breath=Math.sin(ms/210)*.025
@@ -1437,9 +1630,11 @@ function wildernessArt(c,o,ms,walking){
  }
  c.restore()
 }
-function beastArt(c,o,ms,walking){
+function beastArt(c,o,ms,walking,phase=0){
  const ice=o.beast==='Frost Moth',ram=o.beast==='Ram'
  const charge=o.cast?(s.tick-o.cast.start)/(o.cast.end-o.cast.start):0
+ const index=ice?14:ram?13:12
+ if(drawFigure(c,frontierFigures,index,ice?1:1.12,phase,ice?.14+.08*Math.sin(ms/170):.07*charge,ice&&ms&&!reduceNature.matches?Math.sin(ms/110+o.id):0))return
  const stride=walking?Math.sin(ms/85)*.1:0
  c.save()
  c.translate(-charge*.18,ice?-.59+Math.sin(ms/170)*.09:-.28)

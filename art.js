@@ -9,6 +9,95 @@ function heroSprite(c,profession,step,x,y,w,h){
  c.drawImage(heroSheetImage,col*sw,row*sh,sw,sh,x,y,w,h)
  return true
 }
+// Artwork cells are 256px square. Each pair is the centre of the visible
+// glove in that cell, before mirroring the entire actor toward its target.
+const actionSheet=new Image()
+actionSheet.src='generated_images/exec-fada3aff-261f-427b-bec8-7d540c197ce8.png'
+const grips=[
+ [192,150,201,148,195,147,230,136],
+ [197,151,199,151,190,151,228,142],
+ [194,160,196,157,190,158,228,145],
+ [193,158,189,155,185,157,225,142],
+ [192,155,196,147,193,149,227,139],
+ [196,163,196,156,190,156,227,143]
+]
+function actionFrame(phase,age){
+ if(age>=1.55&&age<3.65)return 3
+ if(!phase)return 0
+ // A short grounded passing pose between the two airborne strides.
+ const step=phase/Math.PI
+ return step%1<.38?0:1+Math.floor(step)%2
+}
+function actorWeapon(c,style,tier,aim,pulse,age){
+ const ink='#321f24',gold='#ffc45a',metal=gradeColors[tier]||'#c7edff'
+ const line=(points,color,width)=>stroke(c,points,color,width)
+ c.save()
+ if(style==='cut'){
+  c.rotate(.44+pulse*(1.48+aim))
+  line([[0,.115],[0,-.12]],ink,.072)
+  line([[0,.105],[0,-.11]],'#a76531',.036)
+  c.beginPath();c.moveTo(-.055,-.095);c.lineTo(-.047,-.49)
+  c.lineTo(0,-.61);c.lineTo(.047,-.49);c.lineTo(.055,-.095);c.closePath()
+  c.fillStyle=metal;c.fill();c.strokeStyle=ink;c.lineWidth=.026;c.stroke()
+  line([[.022,-.13],[.015,-.475],[0,-.55]],'#fffbe1',.018)
+  const guard=[[-.115,-.13],[-.07,-.095],[.07,-.095],[.115,-.13]]
+  line(guard,ink,.067);line(guard,gold,.036)
+  oval(c,0,-.095,.033,.033,'#b53239')
+  oval(c,0,.1,.037,.037,gold)
+ }else if(style==='arrow'){
+  c.rotate(aim)
+  const pull=age>=0&&age<2?Math.sin(age*Math.PI/2):0
+  const bow=[[-.07,-.39],[.046,-.29],[.098,-.12],[.04,0],[.098,.12],[.046,.29],[-.07,.39]]
+  line([bow[0],[-.13-pull*.29,0],bow[6]],'#fff1bd',.016)
+  line(bow,ink,.071);line(bow,'#db9044',.042)
+  line([[.04,-.085],[.04,.085]],tier?metal:gold,.046)
+  if(age<2||age>=5||!Number.isFinite(age)){
+   const tip=.45-pull*.29
+   line([[tip-.59,0],[tip,0]],'#ffebba',.027)
+   line([[tip-.08,-.045],[tip,0],[tip-.08,.045]],metal,.04)
+  }
+ }else{
+  c.rotate(aim-.16*pulse)
+  const stock=[[-.04,.095],[.026,-.064],[.36,-.064]]
+  line(stock,ink,.135);line(stock,'#a35b2e',.087)
+  line([[.065,-.093],[.395,-.093]],'#253a50',.097)
+  line([[.09,-.117],[.39,-.117]],'#d7eef7',.022)
+  line([[.36,-.15],[.36,-.04]],gold,.04)
+  if(age>=1.6&&age<2.65)oval(c,.47,-.09,.104,.058,'#ffde72')
+ }
+ c.restore()
+}
+function actionActor(c,o,row,phase,age,pulse,aim){
+ if(!actionSheet.naturalWidth)return false
+ const frame=actionFrame(phase,age),hero=row<4
+ const style=hero?heroStyle(o):row===5?'arrow':'cut'
+ const tier=hero?worn(o,style==='cut'?0:1):0
+ const scale=(hero?1.16:1.08)/256
+ const x=-[141,156,150,135][frame]*scale
+ const rise=phase&&frame!==3?.044*Math.abs(Math.sin(phase)):0
+ const y=.11-[240,244,248,244,241,246][row]*scale-rise
+ // Keep class staffs slung behind the shoulder, clear of the weapon hand.
+ if(row===2||row===3){
+  c.save()
+  c.translate(x+scale*128,y+scale*178)
+  c.rotate(frame===3?-.99:-.77)
+  const shaft=[[0,.29],[0,-.65]]
+  stroke(c,shaft,'#321c27',.068)
+  stroke(c,shaft,row===2?'#ae6c34':'#6656af',.034)
+  stroke(c,[[-.09,-.71],[0,-.595],[.09,-.71]],'#f4bb46',.041)
+  oval(c,0,-.735,.078,.122,'#2f233c')
+  oval(c,0,-.735,.059,.1,row===2?'#62ed55':'#46caff')
+  oval(c,-.014,-.765,.019,.044,'#edffff')
+  c.restore()
+ }
+ c.drawImage(actionSheet,frame*256+1,row*256+1,254,254,x+scale,y+scale,254*scale,254*scale)
+ const grip=grips[row]
+ c.save()
+ c.translate(x+grip[frame*2]*scale,y+grip[frame*2+1]*scale)
+ actorWeapon(c,style,tier,aim,pulse,age)
+ c.restore()
+ return true
+}
 function heroPortrait(profession){
  const canvas=document.createElement('canvas')
  canvas.width=canvas.height=180
@@ -1027,7 +1116,9 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
  }
  if(courtKey(o)&&!o.bastion&&k!=='Camp'){
   const armed=!!(o.war||o.aid||o.conquest||o.relief||!peaceful(o)||o.attack!=null||k==='Ogre'||k==='Archer'||k==='Guard')
-  courtCitizen(c,courtKey(o),ms,walking,armed,k==='Archer',false,phase)
+  const owl=armed&&courtKey(o)==='undead'
+  if(!owl||!actionActor(c,o,k==='Archer'?5:4,phase,age,pulse,aim))
+   courtCitizen(c,courtKey(o),ms,walking,armed,k==='Archer',false,phase)
   h=1.22
  }else if((o.specialty||o.company)&&regimentArt(c,soldierRole(o),phase,pulse,aim)){
   h=o.specialty==='Cavalry'?1.4:1.25
@@ -1036,7 +1127,7 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   specialistArt(c,o.specialty,Math.sin(phase),pulse,aim)
   h=1.46
  }else{
- const dressed=k==='Hero'&&heroSprite(c,o.profession,active?motion.stride:0,-w/2,.22-h,w,h)
+ const dressed=k==='Hero'&&actionActor(c,o,o.profession??0,phase,age,pulse,aim)
  if(dressed){
   // A small, class-coloured accent shows the active set without covering the face.
   if(skillActive(o,s.tick)){
@@ -1111,7 +1202,7 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   stroke(c,[[.4,.04],[.59,.1],[.4,.16]],'#ffefcd',.06)
   c.restore()
  }
- if(k==='Hero'&&!dressed&&worn(o,3)){
+ if(k==='Hero'&&worn(o,3)){
   oval(c,-.22,-.18,.145,.19,'#29394d')
   c.strokeStyle=gradeColors[worn(o,3)];c.lineWidth=.032;c.stroke()
   oval(c,-.22,-.18,.043,.043,gradeColors[worn(o,3)])

@@ -51,3 +51,29 @@ test('attack anticipates, reaches contact, and recovers between server ticks',()
  assert.ok(pose(3)>pose(3.5)&&pose(3.5)>pose(4))
  assert.equal(pose(7),0)
 })
+
+test('every hero pose keeps the selected weapon at the glove, including after a switch',()=>{
+ const calls=[]
+ const actor=vm.runInNewContext(fs.readFileSync(require.resolve('./game.js'),'utf8')+
+  '\n'+art.slice(art.indexOf('const actionSheet='),art.indexOf('function heroPortrait('))+
+  ';actorWeapon=(_,style,tier)=>record(style,tier);actionActor',{
+   Image:class {naturalWidth=1024},stroke(){},oval(){},record:(...args)=>calls.push(args)
+  })
+ let frame,grip
+ const c={save(){},restore(){},rotate(){},translate(x,y){grip=[x,y]},
+  drawImage(_,x,y,w,h,left,top,width,height){frame={x,y,left,top,width,height}}}
+ for(let row=0;row<6;row++){
+  const o={equipped:[2,3]}
+  for(const [phase,age,col] of [[0,NaN,0],[1.6,NaN,1],[4.8,NaN,2],[1.6,2,3],[0,6,0]]){
+   for(const [gun,bow,expected,tier] of [[false,3,'cut',2],[true,3,'arrow',3],[true,0,'shot',0]]){
+    o.gun=gun;o.equipped[1]=bow
+    assert.ok(actor(c,o,row,phase,age,0,0))
+    assert.equal(frame.x,col*256+1)
+    assert.equal(frame.y,row*256+1)
+    assert.ok(grip[0]>frame.left+frame.width/2&&grip[0]<frame.left+frame.width)
+    assert.ok(grip[1]>frame.top&&grip[1]<frame.top+frame.height)
+    assert.deepEqual(calls.pop(),row<4?[expected,tier]:[row===4?'cut':'arrow',0])
+   }
+  }
+ }
+})

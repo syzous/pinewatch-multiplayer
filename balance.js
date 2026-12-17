@@ -10,7 +10,8 @@ function runDefense(players,upgrades,day,seed=730,nights=1){
   for(let i=0;i<times;i++)game.input(1,{a:'Upgrade',target:building.id})
  }
  if(upgrades){
-  s.bag=[2000,2000,500,500,500]
+  s.studies=upgrades>=3||nights>1?[0,1,2,3]:[0,2]
+  s.bag=[5000,5000,1000,500,500]
   for(const b of s.build){
    if(b===keep||b.kind==='Tower')improve(b,upgrades)
    if(upgrades>=3&&['Gate','Wall'].includes(b.kind))game.input(1,{a:'Reinforce',target:b.id})

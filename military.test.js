@@ -1,0 +1,173 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const match=require('./game')
+function academy(){
+ const m=match(()=>.53)
+ m.join(1)
+ const {s,input}=m
+ s.players[0].auto=false
+ s.studies=[0,1,2,3,4,5]
+ s.bag=[500,500,500,50,50]
+ for(const [a,x1] of [['Barracks',2],['Lodge',3],['Chapel',-2]])input(1,{a,x1,y1:1})
+ s.units=[];s.camps=[]
+ for(const b of s.build)b.cd=500
+ m.train=(specialty,kind='Barracks')=>{
+  const b=s.build.find(o=>o.kind===kind)
+  input(1,{a:'Drill',target:b.id,specialty})
+  b.next=s.tick+1
+  m.step()
+  const g=s.units.find(o=>o.specialty===specialty)
+  assert.ok(g,specialty)
+  return g
+ }
+ return m
+}
+function foe(s,g,dx,extra={}){
+ const o={id:900+s.units.length,x:g.x+dx,y:g.y,kind:'Ogre',enemy:true,hp:500,max:500,cd:0,frozenUntil:500,...extra}
+ s.units.push(o)
+ return o
+}
+test('specialist orders check school, age, affordability and preserve one paid slot through reload',()=>{
+ const m=academy(),{s,input}=m,b=s.build.find(o=>o.kind==='Barracks')
+ const drill=specialty=>input(1,{a:'Drill',target:b.id,specialty})
+ const studies=s.studies
+ s.studies=[];drill('Knight')
+ assert.equal(b.order,undefined)
+ s.studies=studies
+ drill('Mage');drill('constructor')
+ assert.equal(b.order,undefined)
+ s.bag[2]=4;drill('Knight')
+ assert.equal(b.order,undefined)
+ s.bag[2]=5
+ const gold=s.bag[1]
+ drill('Knight');drill('Spearman')
+ assert.equal(b.order,'Knight')
+ assert.equal(s.bag[1],gold-24)
+ assert.equal(s.bag[2],0)
+ b.next=1
+ const loaded=match(Math.random,m.save())
+ loaded.step()
+ const unit=loaded.s.units.at(-1)
+ assert.equal(unit.specialty,'Knight')
+ assert.equal(unit.max,216)
+ loaded.s.build.find(o=>o.id===b.id).next=2
+ loaded.step()
+ assert.equal(loaded.s.units.at(-1).kind,'Guard')
+ assert.equal(loaded.s.units.at(-1).specialty,undefined)
+})
+test('existing troops retain rank and health ratio when specializing and can equip only one kit',()=>{
+ const {s,input,step}=academy(),b=s.build.find(o=>o.kind==='Barracks')
+ b.next=1;step()
+ const u=s.units.at(-1)
+ u.hp=u.max/2;u.xp=9
+ input(1,{a:'Drill',target:b.id,soldier:u.id,specialty:'Cavalry'})
+ assert.equal(u.specialty,'Cavalry')
+ assert.equal(u.xp,9)
+ assert.ok(Math.abs(u.hp-u.max/2)<=1)
+ const silver=s.bag[2]
+ for(const kit of ['Vigor','Force'])input(1,{a:'Kit',target:u.id,kit})
+ assert.equal(u.kit,'Vigor')
+ assert.equal(s.bag[2],silver-5)
+ const target=foe(s,u,1)
+ u.ride=4;step()
+ assert.equal(u.ride,0)
+ assert.equal(target.hp,500-2*Math.round(23*1.3*1.2))
+})
+test('catapult prioritizes structures and ignores flyers, mage hits groups, crossbow pierces armor',()=>{
+ const m=academy(),g=m.train('Catapult'),{s}=m
+ const flyer=foe(s,g,1,{faction:'wing'})
+ const fort=foe(s,g,6,{bastion:true})
+ const other=foe(s,g,5)
+ m.step()
+ assert.equal(fort.hp,320)
+ assert.ok(other.hp<500)
+ assert.equal(flyer.hp,500)
+ const mage=m.train('Mage','Chapel')
+ const targets=[foe(s,mage,1),foe(s,mage,1.5)]
+ m.step()
+ assert.ok(targets.every(o=>o.hp<500))
+ s.units=[]
+ const archer=m.train('Crossbowman','Lodge')
+ const shield=foe(s,archer,4,{role:'shield',mod:'Armored'})
+ m.step()
+ assert.equal(shield.hp,463)
+})
+test('engineers respect the wood reserve and spearmen slow enemies',()=>{
+ const m=academy(),g=m.train('Engineer'),{s}=m
+ const site=s.build.find(b=>b.id===g.source)
+ site.hp-=90
+ s.bag[0]=20;m.step()
+ assert.equal(site.max-site.hp,90)
+ s.bag[0]++;m.step()
+ assert.equal(s.bag[0],20)
+ assert.ok(site.max-site.hp<90)
+ assert.equal(g.xp,1)
+ const lance=m.train('Spearman')
+ const target=foe(s,lance,2)
+ m.step()
+ assert.ok(target.slow>s.tick)
+})
+test('priest saves a soldier once and cannot revive another during cooldown',()=>{
+ const m=academy(),priest=m.train('Priest','Chapel'),g=m.train('Knight'),{s}=m
+ Object.assign(g,{x:15,y:0,hp:1,hold:true})
+ Object.assign(priest,{x:16,y:0,cd:100,post:{x:16,y:0}})
+ const target=foe(s,g,.4,{frozenUntil:0})
+ m.step()
+ assert.equal(g.hp,Math.ceil(g.max/2))
+ assert.equal(priest.reviveAt,s.tick+900)
+ target.cd=0;g.hp=1;m.step()
+ assert.equal(g.hp,0)
+})
+test('assault orders clear defenders first, attack from range and obey Hold',()=>{
+ const m=academy(),g=m.train('Catapult'),{s,input,step}=m
+ const city={x:0,y:10,kind:'Camp',enemy:true,id:850,hp:500,max:500,defenders:1,level:1,next:3000,faction:'orc'}
+ s.camps.push(city)
+ Object.assign(g,{x:0,y:2,cd:0})
+ const defender=foe(s,g,0,{y:8,hp:1,camp:city.id})
+ input(1,{a:'Assault',target:city.id,ids:[g.id]})
+ assert.equal(g.assault,city.id)
+ step()
+ assert.equal(defender.hp,0)
+ assert.equal(city.defenders,0)
+ g.cd=0;step()
+ assert.equal(city.hp,320)
+ assert.equal(g.y,2)
+ input(1,{a:'Hold',ids:[g.id],x1:0,y1:0})
+ g.cd=0;step()
+ assert.equal(g.assault,undefined)
+ assert.equal(city.hp,320)
+})
+test('the roster and school panels draw all specialists and send the selected training order',()=>{
+ const vm=require('node:vm'),fs=require('node:fs')
+ const read=name=>fs.readFileSync(require.resolve('./'+name),'utf8')
+ const client=read('client.js'),art=read('art.js')
+ const {s,input}=academy(),panel={open:true}
+ const ctx=new Proxy({},{get:(target,k)=>target[k]??(()=>{})})
+ function element(){
+  return {dataset:{},children:[],classList:{toggle(){}},getContext:()=>ctx,
+   append(o){this.children.push(o)},prepend(o){this.children.unshift(o)},
+   insertAdjacentHTML(_,html){this.innerHTML+=html},replaceChildren(){this.children=[]}}
+ }
+ const nodes={armyPanel:element(),armyList:element(),armyDetail:element()}
+ const refresh=vm.runInNewContext(read('game.js')+'\n'+
+  art.slice(art.indexOf('function oval('),art.indexOf('function paintRegions('))+
+  art.slice(art.indexOf('const companyColors'),art.indexOf('function drawItem('))+
+  client.slice(client.indexOf('function refreshArmy'),client.indexOf('function menu(k)'))+
+  ';refreshArmy',{s,panel,document:{createElement:element},$:key=>nodes[key],teamSoldiers:()=>s.units,
+  icon:element,price:v=>v.join('/'),send:(a,data)=>input(1,{a,...data})})
+ let count=0
+ for(const b of s.build.filter(o=>o.period)){
+  nodes.armyPanel.dataset.school=b.id
+  refresh()
+  const buttons=nodes.armyDetail.children
+  count+=buttons.length
+  buttons[0].onclick()
+  assert.ok(b.order)
+ }
+ assert.equal(count,8)
+ delete nodes.armyPanel.dataset.school
+ s.units.push({id:910,owner:1,kind:'Guard',hp:100,max:100,lv:1})
+ refresh()
+ assert.equal(nodes.armyList.children.length,1)
+ assert.ok(nodes.armyDetail.children.some(b=>b.innerHTML?.includes('Knight')))
+})

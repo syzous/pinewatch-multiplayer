@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 26 • Eight Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 31 • Eight Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -235,6 +235,62 @@ dialog:has(#councilBody){width:min(735px,96vw);max-height:90vh;overflow:auto;bac
 #language{color:#ffd892}
 html:lang(vi) #bar button{font-size:12px;padding-inline:7px;white-space:nowrap}
 html:lang(vi) #hint{width:max-content;max-width:75vw;white-space:normal;text-align:center}
+#upgradePreview{margin:10px 0;padding:12px 15px;background:#08282e;border:1px solid #79b59866;border-radius:12px}
+#upgradePreview header,#upgradePreview .bill{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#upgradePreview header{color:#ffdb8a;font-size:16px}
+#upgradePreview header span{margin-left:auto}
+#upgradePreview canvas{width:52px;height:52px}
+#upgradePreview table{border-collapse:collapse;width:100%;font-size:13px;margin:7px 0}
+#upgradePreview th,#upgradePreview td{padding:3px 4px;text-align:right;border-bottom:1px solid #ffffff19}
+#upgradePreview :is(td,th):first-child{text-align:left}
+#upgradePreview td:last-child,#upgradePreview .bill{color:#96f5bd;font-weight:bold}
+#upgradePreview .bill{font-size:13px}
+#upgradePreview .missing{color:#ff9988}
+#upgradePreview button{width:100%;margin:9px 0 0;background:#eeb365;color:#123338;justify-content:center}
+#upgradePreview button:disabled{background:#38545a;color:#ddd;opacity:1;cursor:not-allowed}
+#councilBody .realm{border-bottom:1px solid #ffffff20;padding:6px 0}
+dialog:has(#kingdom){width:630px;max-height:90vh;overflow-y:auto}
+#kingdom{font-size:14px}
+#kingdom section{background:#08292e;padding:10px 12px;border-radius:10px;margin:12px 0}
+#kingdom table{width:100%;font-size:13px;border-collapse:collapse;margin:8px 0}
+#kingdom td,#kingdom th{padding:5px;text-align:right;border-bottom:1px solid #ffffff25}
+#kingdom :is(td,th):first-child{text-align:left}
+#kingdom th,#kingdom b{color:#ffda8f}
+#kingdom .loss{color:#ffa593}
+#kingdom .gain{color:#90eec1}
+#kingdom .trend{display:inline-flex;gap:2px;height:24px;align-items:end}
+#kingdom i{width:5px;background:#67c6ad;border-radius:2px}
+dialog:has(#armyPanel){width:690px;max-height:90vh;overflow:auto}
+#armyPanel{display:flex;align-items:flex-start;gap:16px}
+#armyList{width:34%;max-height:65vh;overflow:auto;position:sticky;top:0}
+#armyDetail{flex:1;background:#082c30;padding:14px;border-radius:12px}
+#armyPanel button{width:100%;margin:6px 0;text-align:left;justify-content:flex-start;padding:8px}
+#armyPanel canvas{width:52px;flex:none}
+#armyList canvas{width:36px}
+#armyPanel small{display:block;white-space:normal;font-size:12px}
+#armyPanel em,#armyDetail>b{color:#ffda89;font-style:normal}
+#armyPanel .drill:disabled{opacity:.74;background:#243f46}
+#armyPanel .injury{color:#ffad8a}
+#unlockHelp:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;padding:12px;border-radius:14px;background:#0b3035;border:1px solid #c6a35e80;text-align:left;line-height:1.35}
+#unlockHelp .guideRow{display:flex;align-items:center;gap:10px;min-width:0;grid-column:1/-1}
+#unlockHelp .guideRow canvas{width:46px;height:46px;flex:none;object-fit:contain;background:#245052;border-radius:10px;padding:3px}
+#unlockHelp .guideRow>div{flex:1;min-width:0}
+#unlockHelp b{display:block;color:#ffe1a2;font-size:14px}
+#unlockHelp small{display:block;color:#d4e8e2;font-size:13px;white-space:normal;line-height:1.42}
+#unlockHelp progress{display:block;width:100%;height:8px;margin-top:6px;accent-color:#78dfb0}
+#unlockHelp button{grid-column:1/-1;background:#f1bd6b;color:#183133;margin:3px 0 0;width:100%;padding:10px;justify-content:center}
+#unlockHelp button:hover{background:#ffdb93}
+.guideBack{font-size:13px;padding:6px 12px}
+dialog:has(#unlockHelp){max-height:90vh;overflow-y:auto;overscroll-behavior:contain}
+dialog:has(#upgradePreview){width:min(510px,95vw)}
+#unlockHelp[data-context=hall] .guideRow{grid-column:auto}
+#unlockHelp[data-context=construction] .guideRow{grid-column:auto}
+#unlockHelp[data-context=construction] .guideRow:first-child{grid-column:1/-1}
+@media(max-width:620px){#unlockHelp:not([hidden]){grid-template-columns:1fr}#hall{grid-template-columns:1fr}}
+#hall button.recommended b{color:#ffe099}
+#unlockHelp .guideRow.recommended{grid-column:auto;padding:6px;background:#164347;border-radius:9px;gap:6px}
+#unlockHelp .recommended canvas{width:34px;height:34px}
+#unlockHelp .recommended small{font-size:12px}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -247,4 +303,4 @@ html:lang(vi) #hint{width:max-content;max-width:75vw;white-space:normal;text-ali
 <div id=life class="float box"></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=1></script><script src=i18n.js?v=1></script><script src=game.js?v=27.3></script><script src=art.js?v=27.3></script><script src=night.js?v=27.3></script><script src=sync.js?v=26.4></script><script src=nature.js?v=27.0></script><script src=client.js?v=28.0></script></html>
+<script src=vi.js?v=31.1></script><script src=i18n.js?v=1></script><script src=game.js?v=31.0></script><script src=art.js?v=31.0></script><script src=night.js?v=31.0></script><script src=sync.js?v=26.4></script><script src=nature.js?v=27.0></script><script src=guidance.js?v=1></script><script src=client.js?v=31.1></script></html>

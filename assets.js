@@ -1,1 +1,1 @@
-module.exports=['index.html','vi.js','i18n.js','game.js','sync.js','art.js','client.js','atlas.png','frontier.png','allies.png','heroes.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','nature.js','meadow.mp3','nightfall.mp3']
+module.exports=['index.html','vi.js','i18n.js','game.js','sync.js','art.js','guidance.js','client.js','atlas.png','frontier.png','allies.png','heroes.png','monsters.png','royal.png','moon.png','moon-royal.png','night.js','nature.js','meadow.mp3','nightfall.mp3']

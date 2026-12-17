@@ -4,6 +4,46 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to eight players.
 
+## How to unlock level 3
+
+Level 2 is the Frontier limit. Open the illustrated research guide from a locked upgrade or press **U**. Stand within three tiles of the Keep to start research. Finish any two projects as a team, one at a time. Stonework and Hot meals are two starter options. Completing two, four and six projects unlocks Bronze, Iron and Imperial respectively. Use **Back** or **U** again to return to the upgrade. Research and the building upgrade each have their own cost.
+
+## V31 · Army roster and siege orders
+
+Open **Q → Army roster** to select an individual, review their kills and XP, promote them or specialize a basic soldier. A matching training building must still be standing. Existing troops keep their rank and health percentage. Alternatively, click a training building and choose **Specialist training** to pay for its next recruit. Basic recruitment resumes automatically after that soldier arrives.
+
+| Age | Barracks | Lodge | Chapel |
+|---|---|---|---|
+| Bronze | Spearman, Engineer | Crossbowman | |
+| Iron | Knight, Cavalry | | Mage, Priest |
+| Imperial | Catapult | | |
+
+At Regular rank, spend 5 silver on one permanent kit per soldier. Vigor increases maximum health by 25%. Force increases damage and healing by 20%. Troops at or below 25% health move 20% slower. They recover 5 HP per second within three tiles of the keep.
+
+Select troops and right-click a discovered settlement or watchpost. They engage the defenders first and stop within weapon range. Use Hold, Move or Follow to cancel the assault. Catapults favor structures, cavalry charge after traveling four tiles, and priests can revive one nearby ally every 45 seconds. Engineers use wood for repairs and leave 20 wood in reserve.
+
+## V30 · Supply routes and economy
+
+Press **Tab** for team income, spending and net change in five-second buckets over the last minute. Inventory bars sample the past five minutes at 30-second intervals. The panel also tracks workers, troops, affordable upgrades, mines, deliveries and lost cargo.
+
+Staffed mines send teal carts to the fastest reachable warehouse or keep. Gold and silver enter the shared inventory on arrival. Full depots hold excess cargo on the cart while the mine buffers up to three full loads. Use **M** to inspect routes and **B → Economy → Road** to drag roads for 2 wood per tile. Built roads give carts a 60% speed bonus. Leave gates in walls and rebuild broken bridges to reconnect routes.
+
+From day 2, distant shipments can attract raiders. Select soldiers and click a cart to assign escorts. With no selection, all soldiers are assigned. Other movement orders release escorts. Click dropped cargo within two tiles before it expires after 90 seconds.
+
+## V29 · Enemy kingdoms
+
+Use **M** to trace colored lines from discovered settlements to their occupied mines. Open **K** to check defenders, territory and siege warnings. Goblins move faster and steal gold that can be recovered on defeat. Orcs break walls, undead revive once, demons burn buildings and the Ice Clan slows troops and heroes.
+
+Starting on day 2, guarded settlements send expeditions to seize mines. Defeat the occupying guards to liberate a site. From day 4, expeditions can also target your mining buildings. A staffed enemy settlement with a mine can become a castle from day 7. Each mine strengthens new troops and increases siege pressure every fourth night. Destroy watchposts to stop relief troops, then defeat the defenders and destroy the settlement to free its mines.
+
+## Upgrades and mining
+
+Click a building to compare its current stats with the next level, see the team balance and check missing resources. Every two completed research projects (**U**) advance the age. Frontier, Bronze, Iron and Imperial allow levels 2, 3, 5 and 7 respectively. The Blacksmith stops at level 4. At level 5, choose a permanent Fire, Ice, Lightning, Marksman or Cannon path for each regular or variant archer tower.
+
+From Bronze, clear enemies and click an unclaimed mine within three tiles to claim it. Select villagers and right-click the mine. Small mines take one worker, large mines take three and ancient mines take five. Output scales with staffing and mine level. Each load requires 30 staffed seconds and a delivery to storage. Build warehouses for more beds and storage. A destroyed mine becomes a guarded site again.
+
+Use silver to promote a selected soldier with **Q** from Bronze. From Iron, **H** adds two seconds to your class ability and **I** lets you enchant forged melee and ranged weapons at a working forge. Epic and legendary forging also consumes silver.
+
 ## Run locally
 
 Use **Node.js 22.x** and npm. From the project directory, run

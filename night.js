@@ -122,7 +122,7 @@ function darkGround(c,targets,T,ms,w,h,amount){
  c.fillStyle=sweep;c.fillRect(0,0,w,h)
  for(let {o,x,y,w:width,h:height} of targets){
   const k=o.kind||goods[o.k]
-  if(o.animal||k=='Water'||k==='Wagon'||k==='Snare')continue
+  if(o.animal||o.ore!=null||o.cargo||k=='Water'||k==='Wagon'||k==='Snare')continue
   const unit=k in runRows
   c.save();c.translate(x,y+.16*T)
   c.globalAlpha*=unit?.6:k=='Wall'?.27:.38

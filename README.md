@@ -4,6 +4,22 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to eight players.
 
+## V38 · Multiplayer networking
+
+The server sends combat and player updates at 20 Hz. Wildlife more than 12 tiles from every living player can reuse its previous position for up to three ticks. Entering or leaving team sight still takes effect immediately. During short network stalls the local hero predicts movement for 150–450 ms based on recent input latency and jitter. Larger corrections ease back toward the server position, with immediate resets for teleports or corrections over eight tiles.
+
+The room publisher reuses unchanged fog, resource nodes, supplies and research data. It checks building properties before encoding a change. A slow connection catches up from its own most recent snapshot. Route rebuilds after the first use process up to 16,384 queue entries per tick. Enemies use the last complete route during the rebuild and still check current collision and water tiles.
+
+### Performance checks
+
+Run `npm run bench:multiplayer` with Node 22 to start a temporary loopback server and 32 WebSocket clients in four rooms. The benchmark starts night 125 on 257 × 257 maps, moves and attacks for about ten seconds, reconnects one hero, and compares the final state across all eight clients in each room. Developer controls are enabled only in the benchmark child process.
+
+Run `npm run stress:multiplayer` for a minute of ordered, delayed WebSocket traffic with 50, 100, 200 and 300 ms of added round-trip latency, jitter and a one-second disconnect. Stress mode disables enemy damage so the match lasts through the test. The benchmark checks input acknowledgements and compares all client states at a common server tick. To run for five minutes, use `PINEWATCH_STRESS_SECONDS=300 npm run stress:multiplayer` on macOS or Linux.
+
+For a running server, use `PINEWATCH_PERF=1 npm start`. Every 200 ticks, the server prints simulation and synchronization times, peak interval between tick starts, ticks exceeding the 50 ms processing budget and skipped sends due to backpressure. The room reports use a local sequence number to keep join codes private. Each report separates simulation excluding route builds, route work, snapshot creation and total synchronization. Synchronization includes snapshot creation, encoding and queuing packets. Asynchronous compression and delivery finish separately. The benchmark also reports time from sending an input to receiving its acknowledgement. This includes waiting for a server tick.
+
+Press the backtick key during online play to view frame rate, input round trip, jitter and playback buffer on the actual device.
+
 ## How to unlock level 3
 
 Level 2 is the Frontier limit. Open the illustrated research guide from a locked upgrade or press **U**. Stand within three tiles of the Keep to start research. Finish any two projects as a team, one at a time. Stonework and Hot meals are two starter options. Completing two, four and six projects unlocks Bronze, Iron and Imperial respectively. Use **Back** or **U** again to return to the upgrade. Research and the building upgrade each have their own cost.

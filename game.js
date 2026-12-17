@@ -468,18 +468,30 @@ function landscape(s){
  }
  // Fill small pockets cut off at tributary junctions. All dry ground must
  // be reachable before any buildings or player bridges exist.
- const open=new Set(bridges.flatMap(deckTiles)),seen=new Set([0]),queue=[0]
- for(const k of queue)for(const n of [k+1,k-1,k+stride,k-stride]){
-  if(seen.has(n)||water.has(n)&&!open.has(n))continue
-  const y=Math.round(n/stride)
-  if(Math.abs(y)>limit||Math.abs(n-y*stride)>limit)continue
-  seen.add(n);queue.push(n)
- }
+ const pitch=s.width+2,center=(limit+1)*(pitch+1)
+ const tiles=new Uint8Array(pitch*pitch)
+ for(let y=1;y<=s.width;y++)tiles.fill(1,y*pitch+1,y*pitch+1+s.width)
+ const index=k=>center+k+Math.round(k/stride)*(pitch-stride)
+ for(const k of water)tiles[index(k)]=0
+ for(const b of bridges)for(const k of deckTiles(b))tiles[index(k)]=1
+ floodGrid(tiles,new Int32Array(s.width*s.width),center,[1,-1,pitch,-pitch])
  for(let y=-limit;y<=limit;y++)for(let x=-limit;x<=limit;x++){
-  const k=cell(x,y)
-  if(!seen.has(k))water.add(k)
+  if(tiles[center+x+y*pitch]!==2)water.add(cell(x,y))
  }
  return land
+}
+// The padded border is blocked (0). Mark open cells (1) on enqueue (2)
+// so the queue needs at most one entry per playable tile.
+function floodGrid(cells,queue,start,directions){
+ let end=0
+ if(cells[start]){cells[start]=2;queue[end++]=start}
+ for(let i=0;i<end;i++){
+  const k=queue[i]
+  for(const step of directions){
+   const n=k+step
+   if(cells[n]===1){cells[n]=2;queue[end++]=n}
+  }
+ }
 }
 function deckTiles(b){
  return Array.from({length:2*b.half+1},(_,i)=>cell(b.x+(b.vertical?i-b.half:0),b.y+(b.vertical?0:i-b.half)))
@@ -653,7 +665,7 @@ function devFields(s,p){
   escortCount:['Main escorts · 0 auto',s.rules?.escortCount??0,0,20]
  }
 }
-function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePhase=0){
+function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePhase=0,network=null){
  const saved=checkpoint?JSON.parse(checkpoint):null
  const width=mapWidth(saved?saved.state?.width:size),edge=(width-1)/2,chartWords=Math.ceil(width/32)
  // A one-cell border lets the flood fill skip bounds checks. Zero means
@@ -661,7 +673,17 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  const pitch=width+2,center=(edge+1)*(pitch+1)
  const routeIndex=k=>center+k+Math.round(k/stride)*(pitch-stride)
  const directions=[1,-1,pitch,-pitch]
- let routeGrid,penalties,exposureGrid,exposureQueue
+ if(network)Object.assign(network,{routeMs:0,rebuilds:0,pending:false})
+ let routeJob,routeDirty=true
+ let routeGrid,penalties,exposureGrid,exposureQueue,routeQueued,routeQueue
+ let pathSeen,pathParent,pathQueue,pathStamp=1
+ // Dirty flags survive skipped network publications. They never enter saves.
+ const dirty=new Set(['nodes','sight','chart','bag','studies'])
+ function harvestNode(node,levels){
+  const amount=takeHarvest(s,node,levels)
+  if(amount)dirty.add('nodes')
+  return amount
+ }
  let flooded=new Set()
  let blocks=new Map(), routes,exterior,seq=0
  const s={width,crossings:[],heroLevel:1,xp:0,mobileVillage:true,studies:[],deliveries:0,tradeDay:0,camps:[],chests:[],cleared:0,crowns:0,pings:[],tick:0,day:1,night:false,left:90,bag:[100,40,12,20,24],strength:100,rationTarget:100,players:[],nodes:[],build:[],units:[],fx:[],kills:0,banners:0,caches:0}
@@ -675,12 +697,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  function build(kind,x,y,hp){
   let b=make(kind,x,y,hp)
   if(kind==='Wall'||kind==='Gate')exterior=null
-  blocks.set(cell(x,y),b);s.build.push(b);routes=null
+  blocks.set(cell(x,y),b);s.build.push(b);routeDirty=true
   return b
  }
  function coverResource(b){
   const index=s.nodes.findIndex(n=>n.x===b.x&&n.y===b.y)
-  if(index>=0)b.coveredNode=s.nodes.splice(index,1)[0]
+  if(index>=0){b.coveredNode=s.nodes.splice(index,1)[0];dirty.add('nodes')}
  }
  function buildWalls(tiles){
   for(const {x,y} of tiles)coverResource(build('Wall',x,y,240))
@@ -722,6 +744,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  }
  // Camps launch raiders until the squad clears them. Each drops a shared cache.
  function expedition(){
+  dirty.add('nodes')
   for(let [x,y] of [[0,10],[-14,-8],[14,-8]]){
    const pos=freeSpot(x,y,new Set([...s.chests,...(s.provinces||[])].map(o=>cell(o.x,o.y))))
    if(!pos)continue
@@ -1117,8 +1140,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   for(const hero of s.players)if(hero.hp)reveal(hero,9+(ageOf(s)>=2?2:0))
   for(const u of s.units)if((!u.enemy||u.allied)&&u.hp)reveal(u,5)
   for(const b of s.build)if(b.hp&&b!==home)reveal(b,b.kind==='Watchtower'?watchSight(b):b.kind==='Outpost'?9:['Tower','Frost'].includes(b.kind)?6:2)
+  let visibilityChanged=!s.sight,explored=false
+  for(let i=0;i<sight.length;i++){
+   if(!visibilityChanged&&s.sight[i]!==sight[i])visibilityChanged=true
+   const bits=s.chart[i]|sight[i]
+   if(bits!==s.chart[i]){s.chart[i]=bits;explored=true}
+  }
+  if(explored){dirty.add('chart');dirty.add('nodes')}
+  if(visibilityChanged)dirty.add('sight')
   s.sight=sight
-  for(let i=0;i<sight.length;i++)s.chart[i]|=sight[i]
  }
  // Wildlife has its own deterministic movement, independent of combat rolls.
  function populateWildlife(){
@@ -1200,13 +1230,23 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  if(!s.chart)expandWorld()
  if(!s.frontier){
   s.frontier=true;s.vaults=0
+  // Integer tiles less than two units apart are exactly the 3x3 neighborhood.
+  // Mark it once per resource instead of scanning every prior node per roll.
+  const occupied=new Uint8Array(pitch*pitch)
+  function markResource({x,y}){
+   const k=center+x+y*pitch
+   for(let row=k-pitch;row<=k+pitch;row+=pitch)occupied.fill(1,row-1,row+2)
+  }
+  for(const node of s.nodes)markResource(node)
   for(const [i,d] of raidSides.entries()){
    const point=(r,l)=>({x:d.x*r+d.y*l,y:d.y*r+d.x*l})
    const site=point(edge-6,Math.floor(random()*45)-22)
    s.camps.push({...make('Camp',site.x,site.y,240),enemy:true,vault:i,room:0,defenders:0})
    for(let j=0;j<42+Math.floor((edge*edge-1849)/28);j++){
     const n=point(31+Math.floor(random()*(edge-31)),Math.floor(random()*(2*edge-1))-edge+1)
-    if(dist(n,site)>4&&!s.nodes.some(o=>dist(n,o)<2))s.nodes.push({...n,k:j%4?regions[i].k:4,ready:0})
+    if(dist(n,site)<=4||occupied[center+n.x+n.y*pitch])continue
+    markResource(n)
+    s.nodes.push({...n,k:j%4?regions[i].k:4,ready:0})
    }
    for(const l of [-25,-10,10,25]){
     const {x,y}=point(34,l)
@@ -1311,6 +1351,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(buckets.length>13)buckets.shift()
   }
   buckets.at(-1)[amount>0?'income':'spent'][k]+=Math.abs(amount)
+  dirty.add('bag')
   s.bag[k]+=amount
  }
  function unload(cart){
@@ -1705,11 +1746,28 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
  }
  survey()
- function publicView(){
+ function publicView(previous){
   const view={...s,shrines:s.shrines.filter(o=>o.found),provinces:s.provinces.filter(o=>surveyed(s.chart,o))}
-  for(const key of ['nodes','mines','camps','units','chests','treasures','wildlife'])view[key]=s[key].filter(o=>revealed(s,o))
+  // Only the room publisher supplies its last immutable wire snapshot.
+  // Raw publicView() remains exact for tests and independent consumers.
+  if(previous){
+   for(const k of ['sight','chart','bag','studies'])if(!dirty.has(k))view[k]=previous[k]
+  }
+  view.nodes=previous&&!dirty.has('nodes')?previous.nodes:s.nodes.filter(o=>revealed(s,o))
+  if(network&&arguments.length)dirty.clear()
+  for(const key of ['mines','camps','units','chests','treasures','wildlife'])view[key]=s[key].filter(o=>revealed(s,o))
   view.contacts=s.camps.filter(c=>c.faction&&!revealed(s,c)).map(({id,faction})=>({id,faction}))
   view.units=view.units.map(u=>{if(!u.trail)return u;const {trail,...visible}=u;return visible})
+  // Shared fog: use the nearest living teammate, never a single camera.
+  // Membership, pickups and every combat entity still publish every tick.
+  if(previous&&s.tick%4&&view.wildlife.length){
+   const prior=new Map(previous.wildlife.map(a=>[a.id,a]))
+   view.wildlife=view.wildlife.map(a=>{
+    const old=prior.get(a.id)
+    if(!old||!revealed(s,old)||nearest(a,s.players,12)||dist(a,old)>1)return a
+    return old
+   })
+  }
   view.fx=s.fx.filter(f=>surveyed(s.sight,f))
   return view
  }
@@ -1848,6 +1906,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   s.started=true
   s.rules??={}
   for(const k of ['daySeconds','nightSeconds','limit','climate','gather','regrow','damage','enemyDamage','waves','patrols','boss','escortCount'])s.rules[k]=v[k]
+  dirty.add('bag')
   goods.forEach((key,i)=>s.bag[i]=v[key])
   if(changes.level!=null){
    const bonus=8*(v.level-s.heroLevel)
@@ -2213,7 +2272,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(error)return note(p,error)
    if(pay(p,costs.Bridge)){
     s.crossings.push({...bridgeSite(s,x,y),hp:160,id:++seq})
-    flooded=closedWater(s);routes=exterior=null
+    flooded=closedWater(s);routeDirty=true;exterior=null
     announce('Wooden bridge built')
    }
    return
@@ -2233,7 +2292,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(error)return note(p,error)
    let old=blocks.get(cell(x,y))
    if(a=='Gate'&&old?.kind=='Wall'){
-    if(pay(p,costs.Gate)){old.kind='Gate';old.max+=480;old.hp+=480;routes=null}
+    if(pay(p,costs.Gate)){old.kind='Gate';old.max+=480;old.hp+=480;routeDirty=true}
     return
    }
 
@@ -2268,7 +2327,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const b=s.build.find(o=>o.id===data.target&&o.hp&&['Wall','Gate'].includes(o.kind))
    if(!b||b.reinforced)return
    if(pay(p,costs.Reinforce)){
-    b.reinforced=true;b.max+=240;b.hp+=240;routes=null
+    b.reinforced=true;b.max+=240;b.hp+=240;routeDirty=true
     note(p,'Reinforced · +240 HP · 25% less damage')
    }
    return
@@ -2360,7 +2419,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(lock)return note(p,lock)
    if(data.level!=null&&data.level!==b.lv)return note(p,'Already upgraded · Check the new price')
    if(pay(p,upgradeCost(b))){
-    b.lv++;b.max+=upgradeHealth;b.hp+=upgradeHealth;routes=null
+    b.lv++;b.max+=upgradeHealth;b.hp+=upgradeHealth;routeDirty=true
     if(b.kind==='Outpost')b.gatherAt=Math.min(b.gatherAt,s.tick+postInterval(b.lv))
     if(b.period){
      const remaining=b.paused?b.remaining:Math.max(0,b.next-s.tick)
@@ -2388,26 +2447,41 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
  }
  // Four-way grid search routes soldiers through gates and around new walls.
+ // The visit stamps and parent indexes stay allocated, so a search costs
+ // only the path it returns.
  function pathTo(g,target,workSpots=null){
-  let root={x:Math.round(g.x),y:Math.round(g.y)},q=[root],seen=new Set([cell(root.x,root.y)])
-  function reached(v){
-   const key=cell(v.x,v.y)
+  pathSeen??=new Uint32Array(pitch*pitch)
+  pathParent??=new Int32Array(pitch*pitch)
+  pathQueue??=new Int32Array(pitch*pitch)
+  if(++pathStamp===0xffffffff){pathSeen.fill(0);pathStamp=1}
+  const stamp=pathStamp
+  const sx=Math.round(g.x),sy=Math.round(g.y),start=routeIndex(cell(sx,sy))
+  pathSeen[start]=stamp;pathParent[start]=-1;pathQueue[0]=start
+  let found=-1,end=1
+  function reached(x,y){
+   const key=cell(x,y)
    if(target instanceof Set)return target.has(key)
-   if(workSpots)return dist(v,target)<=workRadius&&!blocks.has(key)&&!workSpots.has(key)
+   if(workSpots)return dist({x,y},target)<=workRadius&&!blocks.has(key)&&!workSpots.has(key)
    return key===cell(target.x,target.y)
   }
-  for(let v of q){
-   if(reached(v)){
-    let path=[]
-    for(;v.prev;v=v.prev)path.push({x:v.x,y:v.y})
-    return path.reverse()
-   }
-   for(let [x,y] of [[v.x+1,v.y],[v.x-1,v.y],[v.x,v.y+1],[v.x,v.y-1]]){
-    if(!pass(x,y)||seen.has(cell(x,y)))continue
-    seen.add(cell(x,y));q.push({x,y,prev:v})
+  for(let head=0;head<end;head++){
+   const k=pathQueue[head],offset=k-center,y=Math.round(offset/pitch),x=offset-y*pitch
+   if(reached(x,y)){found=k;break}
+   for(const step of directions){
+    const n=k+step
+    if(pathSeen[n]===stamp)continue
+    const at=n-center,ny=Math.round(at/pitch),nx=at-ny*pitch
+    if(!pass(nx,ny))continue
+    pathSeen[n]=stamp;pathParent[n]=k;pathQueue[end++]=n
    }
   }
-  return workSpots||target instanceof Set?null:[]
+  if(found<0)return workSpots||target instanceof Set?null:[]
+  const path=[]
+  for(let k=found;pathParent[k]!==-1;k=pathParent[k]){
+   const offset=k-center,y=Math.round(offset/pitch)
+   path.push({x:offset-y*pitch,y})
+  }
+  return path.reverse()
  }
  // Snares occupy a construction tile but do not obstruct a path.
  function obstacleAt(key){
@@ -2425,13 +2499,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(ok(p.x,p.y+y*v/len))p.y+=y*v/len
  }
  function riverStep(f){
-  routes??=field()
+  // On first use there is no safe fallback. Later rebuilds use a second
+  // grid, while movement still validates the live water and obstacles.
+  if(!routes||(!network&&routeDirty))advanceRoutes(Infinity)
   const x=Math.round(f.x),y=Math.round(f.y),k=center+x+y*pitch
   let best=Infinity,dx=-1,dy=0
   // Preserve west, east, north, south tie breaking.
   for(const d of [-1,1,-pitch,pitch]){
    const n=k+d,cost=n===center?0:routes[n]||Infinity
-   if(cost<best){
+   if(cost<best&&!flooded.has(cell(x+(Math.abs(d)===1?d:0),y+(Math.abs(d)===pitch?d/pitch:0)))){
     best=cost
     dx=Math.abs(d)===1?d:0
     dy=dx?0:d/pitch
@@ -2455,7 +2531,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   b.hp=Math.max(0,b.hp-20)
   if(b.hp)return true
   s.crossings.splice(s.crossings.indexOf(b),1)
-  flooded=closedWater(s);routes=exterior=null
+  flooded=closedWater(s);routeDirty=true;exterior=null
   const tiles=new Set(deckTiles(b))
   for(const u of [...s.players,...s.units,...s.wildlife,...s.freight,...(s.cart?[s.cart]:[])]){
    if(!tiles.has(cell(u.x,u.y)))continue
@@ -2473,23 +2549,58 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  function blockCost(b){
   return b.kind==='Snare'?0:(b.hp||0)/36
  }
- function field(){
+ function beginRoutes(){
+  routeDirty=false
   const d=routeGrid??=new Float64Array(pitch*pitch)
   penalties??=new Float64Array(d.length)
+  const queued=routeQueued??=new Uint8Array(d.length)
+  const queue=routeQueue??=new Int32Array(d.length)
   penalties.fill(0)
   for(const [key,b] of blocks)penalties[routeIndex(key)]=blockCost(b)
   for(let y=1;y<=width;y++)d.fill(Infinity,y*pitch+1,y*pitch+1+width)
   for(const key of flooded)d[routeIndex(key)]=0
   d[center]=0
-  const q=[center]
-  for(let i=0;i<q.length;i++){
-   const k=q[i],cost=d[k]+penalties[k]+1
+  // Most steps have unit cost. A FIFO avoids heap maintenance on open
+  // ground. A cheaper detour around a wall can requeue a processed tile.
+  // Each tile has at most one pending entry, so the padded queue never fills.
+  queue[0]=center
+  return {head:0,tail:1}
+ }
+ function advanceRoutes(budget){
+  const started=network?.monitor?performance.now():0
+  if(!routeJob)routeJob=beginRoutes()
+  const queue=routeQueue,queued=routeQueued,d=routeGrid
+  let {head,tail}=routeJob
+  while(head!==tail&&budget>0){
+   budget--
+   const k=queue[head++]
+   if(head===queue.length)head=0
+   queued[k]=0
+   const cost=d[k]+penalties[k]+1
    for(const step of directions){
     const n=k+step
-    if(d[n]>cost){d[n]=cost;q.push(n)}
+    if(d[n]<=cost)continue
+    d[n]=cost
+    if(queued[n])continue
+    queued[n]=1
+    queue[tail++]=n
+    if(tail===queue.length)tail=0
    }
   }
-  return d
+  if(head===tail){
+   // A topology change during a job queues a fresh pass. Never restart a
+   // partial search on each hit or a busy siege could starve it indefinitely.
+   routeGrid=routes
+   routes=d
+   routeJob=null
+   if(network)network.rebuilds++
+  }else{
+   routeJob.head=head;routeJob.tail=tail
+  }
+  if(network){
+   network.pending=!!routeJob
+   if(network.monitor)network.routeMs+=performance.now()-started
+  }
  }
  function hit(a,b,damage,cd,direct=true){
   if(peaceful(b)&&!a.enemy||peaceful(a)&&!b.enemy||(direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
@@ -2633,14 +2744,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     }
    }
    if(blocks.get(cell(b.x,b.y))===b){
-    blocks.delete(cell(b.x,b.y));routes=null
+    blocks.delete(cell(b.x,b.y));routeDirty=true
     if(b.kind==='Wall'||b.kind==='Gate')exterior=null
     if(b.kind==='Mine'){
      s.mines.push({kind:'Deposit',ore:b.ore,id:++seq,x:b.x,y:b.y,guarded:true})
      for(const u of villagers(s))if(u.workSite===b.id)delete u.workSite
      announce('Mine lost')
     }
-    if(b.coveredNode)s.nodes.push(b.coveredNode)
+    if(b.coveredNode){s.nodes.push(b.coveredNode);dirty.add('nodes')}
    }
   }
   if(charged&&!a.charge){
@@ -2673,16 +2784,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   for(let y=1;y<=width;y++)cells.fill(1,y*pitch+1,y*pitch+1+width)
   for(const key of flooded)cells[routeIndex(key)]=0
   for(const [key,b] of blocks)if(b.kind==='Wall'||b.kind==='Gate')cells[routeIndex(key)]=0
-  let end=0
-  const start=pitch+1
-  if(cells[start]){cells[start]=2;queue[end++]=start}
-  for(let i=0;i<end;i++){
-   const k=queue[i]
-   for(const step of directions){
-    const n=k+step
-    if(cells[n]===1){cells[n]=2;queue[end++]=n}
-   }
-  }
+  floodGrid(cells,queue,pitch+1,directions)
   return cells
  }
  function patternAttack(f,t,guards){
@@ -2987,7 +3089,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(u.marching){job.state='Travelling';continue}
    job.state='Gathering'
    if(++job.progress<workerGatherTime(s,u))continue
-   const amount=takeHarvest(s,node,levels)
+   const amount=harvestNode(node,levels)
    transact(k,amount)
    if(amount>0){u.experience??=goods.map(()=>0);u.experience[k]++}
    job.total+=amount
@@ -3088,6 +3190,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if(s.research&&t>=s.research.end){
    const i=s.research.index
+   dirty.add('studies')
    s.studies.push(i)
    if(ageOf(s)===3)for(const g of s.units.filter(isSoldier))adjustTroop(g)
    delete s.research
@@ -3195,7 +3298,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   for(const b of posts)if(t>=b.gatherAt){
    const node=nearest(b,s.nodes.filter(n=>n.ready<=t&&dist(n,b)<=postRadius&&fits(n)),Infinity)
    if(node){
-    b.lastYield=takeHarvest(s,node,levels);transact(node.k,b.lastYield)
+    b.lastYield=harvestNode(node,levels);transact(node.k,b.lastYield)
     b.yieldAt=t;b.lastGood=node.k
    }
    b.gatherAt=t+postInterval(b.lv)
@@ -3352,7 +3455,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      p.gather.ticks++
      p.work=(idle?'Auto gathering ':'Gathering ')+goods[n.k]
      if(p.gather.ticks>=gatherTime(s)){
-      const amount=takeHarvest(s,n,levels)
+      const amount=harvestNode(n,levels)
       collect(p,goods.map((_,k)=>k===n.k?amount:0))
       p.gather=null;p.work=''
      }
@@ -3512,7 +3615,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     const dest=target||anchor
     if(!target&&dist(g,anchor)<(anchor===p?1.25:g.follow?.1:.65)){g.path=[];continue}
     const key=cell(dest.x,dest.y)
-    if(!g.path?.length||g.goal!==key){
+    // A pursuit target steps to a new cell almost every tick. Keep the
+    // current path until its end is no longer beside the target.
+    const end=g.path?.at(-1)
+    if(!end||dist(end,dest)>1.25){
      if(g.unreachable===key&&g.retry>t)continue
      g.path=pathTo(g,dest);g.goal=key
      if(!g.path.length||target&&!focus&&g.path.length>9){
@@ -3539,9 +3645,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   // costs on each room's own four-second schedule only if they changed.
   if(routes&&t%80===routePhase){
    for(const [key,b] of blocks)if(penalties[routeIndex(key)]!==blockCost(b)){
-    routes=null;break
+    routeDirty=true;break
    }
   }
+  if(network&&routes&&(routeJob||routeDirty))advanceRoutes(16384)
   const attackBonus=Math.min(15,threatLevel(s.day))
   for(const u of s.units)if(peaceful(u)&&u.hp)allyStep(u,foes)
   const commander=foes.find(f=>f.captain)

@@ -2,11 +2,11 @@ const http=require('node:http'), fs=require('node:fs'),crypto=require('node:cryp
 const files=require('./assets')
 const root=__dirname
 let routePhase=0
-function createGame(size){
+function createGame(size,network){
  routePhase=(routePhase+31)%80
- return match(Math.random,null,process.env.PINEWATCH_DEV==='1',size,routePhase)
+ return match(Math.random,null,process.env.PINEWATCH_DEV==='1',size,routePhase,network)
 }
-const match=require(root+'/game'),{diff,wireSnapshot}=require(root+'/sync')
+const match=require(root+'/game'),{diff,wireSnapshot,wireUpdate}=require(root+'/sync')
 const zlib=require('node:zlib')
 const rooms=new Map(),users=new Map()
 const validRoom=name=>/^[A-Z0-9]{5}$/.test(name||'')
@@ -21,11 +21,15 @@ function join(name,link,key,size){
  if(old){
   // A second tab with the same key takes over; the first is told not to reconnect and closes itself.
   if(old.link){const prev=old.link;prev.send('{"replaced":true}');setTimeout(prev.close,1000).unref()}
-  Object.assign(old,{link,seen:Date.now(),synced:false,behind:null,queue:[]})
+  Object.assign(old,{link,seen:Date.now(),sentState:null,queue:[]})
   link.send(JSON.stringify({key,id:old.id,seq:Math.max(old.seq,old.nameSeq||0)}))
   return old
  }
- const room=rooms.get(name)||{game:createGame(size),clients:new Map()}
+ let room=rooms.get(name)
+ if(!room){
+  const network={monitor}
+  room={game:createGame(size,network),network,clients:new Map(),serial:++roomSerial}
+ }
  if(room.clients.size>=match.partySize)return null
  rooms.set(name,room)
  const id=Array.from({length:match.partySize},(_,i)=>i+1).find(i=>!room.clients.has(i))
@@ -37,7 +41,7 @@ function join(name,link,key,size){
 }
 function detach(user,link){
  if(!user||user.link!==link)return
- user.link=null;user.gone=Date.now()
+ user.link=null;user.sentState=null;user.gone=Date.now()
 }
 function leave(user){
  if(!user||!users.delete(user.key))return
@@ -60,9 +64,10 @@ function receive(u,body){
    if(data.a&&!data.reset){if(u.actions<1)delete data.a;else u.actions--}
    if(data.reset&&u.room.game.s.over){
     const old=u.room.game.s.players
-    const g=u.room.game=createGame(u.room.game.s.width)
+    const g=u.room.game=createGame(u.room.game.s.width,u.room.network)
+    u.room.last=null
     for(const c of u.room.clients.values()){
-     c.queue=[]
+     c.queue=[];c.sentState=null
      g.join(c.id)
      g.input(c.id,{a:'Rename',name:old.find(p=>p.id===c.id)?.displayName})
     }
@@ -228,11 +233,31 @@ function upgrade(req,socket){
  socket.on('close',()=>{zip?.destroy();detach(user,link)})
 }
 // Optional aggregate diagnostics. No player or room identifiers.
-const monitor=process.env.PINEWATCH_PERF==='1',samples=[]
-let beat=0,skips=0
+const monitor=process.env.PINEWATCH_PERF==='1',samples=[],stepSamples=[],syncSamples=[]
+let roomSerial=0,beat=0,skips=0,lastStart,maxInterval=0
+function recordRoom(room,stepMs,snapshotMs,syncMs,blocked){
+ const metrics=room.metrics??={sim:[],routes:[],snapshot:[],sync:[],skips:0,rebuilds:0}
+ const net=room.network
+ metrics.sim.push(Math.max(0,stepMs-net.routeMs))
+ metrics.routes.push(net.routeMs)
+ metrics.snapshot.push(snapshotMs)
+ metrics.sync.push(syncMs)
+ metrics.skips+=blocked
+ metrics.rebuilds+=net.rebuilds
+ if(metrics.sim.length<200)return
+ const summary={room:room.serial,players:room.clients.size,width:room.game.s.width,rebuilds:metrics.rebuilds,skips:metrics.skips}
+ for(const k of ['sim','routes','snapshot','sync']){
+  const sorted=metrics[k].sort((a,b)=>a-b)
+  summary[k+'P95ms']=+sorted[189].toFixed(3)
+  summary[k+'MaxMs']=+sorted[199].toFixed(3)
+ }
+ console.log('[Pinewatch] room',summary)
+ room.metrics=null
+}
 setInterval(()=>{
  const started=monitor&&performance.now()
  const now=Date.now(),ping=++beat%40===0
+ let stepCost=0,syncCost=0
  for(const room of rooms.values()){
   const {game,clients}=room
   for(const u of [...clients.values()]){
@@ -245,36 +270,66 @@ setInterval(()=>{
    if(u.queue?.length)game.input(u.id,u.queue.shift())
    else if(Date.now()-u.last>1000)game.input(u.id,{})
   }
+  room.network.routeMs=room.network.rebuilds=0
+  const stepStarted=monitor&&performance.now()
   game.step()
+  const stepMs=monitor&&performance.now()-stepStarted
+  if(monitor)stepCost+=stepMs
   // Clients reconcile predicted movement against the last input the server applied.
   for(const p of game.s.players)p.ack=p.input?.seq
-  if(!Array.from(clients.values()).some(u=>u.link))continue
-  const state=wireSnapshot(game.publicView())
-  let fullPacket
-  const prev=room.last,change=prev&&diff(prev,state)
-  room.last=state
-  const delta=change===undefined?null:'{"p":'+JSON.stringify(change)+'}'
+  // Never let one congested socket block the room. If every client is
+  // backed up, keep the previous baseline and skip publication entirely.
+  const ready=[]
+  let blocked=0
   for(const u of clients.values()){
    if(!u.link)continue
-   const {link}=u
-   if(ping)link.ping()
-   // A backed-up client skips deltas, then gets one delta from the last state it received.
-   if(link.busy()){if(monitor)skips++;if(u.synced&&!u.behind)u.behind=prev;continue}
-   if(!u.synced){link.send(fullPacket??=JSON.stringify({s:state}));u.synced=true}
-   else if(u.behind){
-    const d=diff(u.behind,state)
-    u.behind=null
-    if(d!==undefined)link.send('{"p":'+JSON.stringify(d)+'}')
+   if(ping)u.link.ping()
+   if(u.link.busy()){if(monitor){skips++;blocked++}continue}
+   ready.push(u)
+  }
+  if(!ready.length){if(monitor)recordRoom(room,stepMs,0,0,blocked);continue}
+  const syncStarted=monitor&&performance.now()
+  const prev=room.last,view=game.publicView(prev)
+  const {state,patch}=prev?wireUpdate(prev,view):{state:wireSnapshot(view)}
+  const snapshotMs=monitor&&performance.now()-syncStarted
+  room.last=state
+  // Clients share immutable snapshots. Serialize once per distinct baseline,
+  // including when several clients resume after missing the same ticks.
+  let fullPacket,delta,recovery
+  for(const u of ready){
+   const base=u.sentState
+   let packet
+   if(!base)packet=fullPacket??=JSON.stringify({s:state})
+   else if(base===prev){
+    if(patch!==undefined)packet=delta??=JSON.stringify({p:patch})
+   }else{
+    recovery??=new Map()
+    if(!recovery.has(base)){
+     const change=diff(base,state)
+     recovery.set(base,change===undefined?null:JSON.stringify({p:change}))
+    }
+    packet=recovery.get(base)
    }
-   else if(delta)link.send(delta)
+   if(packet)u.link.send(packet)
+   u.sentState=state
+  }
+  if(monitor){
+   const syncMs=performance.now()-syncStarted
+   syncCost+=syncMs
+   recordRoom(room,stepMs,snapshotMs,syncMs,blocked)
   }
  }
  if(monitor){
-  samples.push(performance.now()-started)
+  const elapsed=performance.now()-started
+  if(lastStart!==undefined)maxInterval=Math.max(maxInterval,started-lastStart)
+  lastStart=started
+  if(elapsed>50)console.warn('[Pinewatch] slow tick',{ms:+elapsed.toFixed(2),stepMs:+stepCost.toFixed(2),syncMs:+syncCost.toFixed(2)})
+  samples.push(elapsed)
+  stepSamples.push(stepCost);syncSamples.push(syncCost)
   if(samples.length===200){
-   samples.sort((a,b)=>a-b)
-   console.log('[Pinewatch] ticks', {rooms:rooms.size,players:users.size,p95ms:+samples[189].toFixed(2),maxMs:+samples[199].toFixed(2),overBudget:samples.filter(ms=>ms>50).length,skips})
-   samples.length=skips=0
+   const p95=list=>{list.sort((a,b)=>a-b);return +list[189].toFixed(2)}
+   console.log('[Pinewatch] ticks', {rooms:rooms.size,players:users.size,p95ms:p95(samples),maxMs:+samples[199].toFixed(2),maxIntervalMs:+maxInterval.toFixed(2),stepP95:p95(stepSamples),syncP95:p95(syncSamples),overBudget:samples.filter(ms=>ms>50).length,skips})
+   samples.length=stepSamples.length=syncSamples.length=skips=maxInterval=0
   }
  }
 },50).unref()

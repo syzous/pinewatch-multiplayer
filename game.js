@@ -653,9 +653,15 @@ function devFields(s,p){
   escortCount:['Main escorts · 0 auto',s.rules?.escortCount??0,0,20]
  }
 }
-function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
+function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePhase=0){
  const saved=checkpoint?JSON.parse(checkpoint):null
  const width=mapWidth(saved?saved.state?.width:size),edge=(width-1)/2,chartWords=Math.ceil(width/32)
+ // A one-cell border lets the flood fill skip bounds checks. Zero means
+ // blocked, except for the keep. Only allocate the grid if a raider needs it.
+ const pitch=width+2,center=(edge+1)*(pitch+1)
+ const routeIndex=k=>center+k+Math.round(k/stride)*(pitch-stride)
+ const directions=[1,-1,pitch,-pitch]
+ let routeGrid,penalties,exposureGrid,exposureQueue
  let flooded=new Set()
  let blocks=new Map(), routes,exterior,seq=0
  const s={width,crossings:[],heroLevel:1,xp:0,mobileVillage:true,studies:[],deliveries:0,tradeDay:0,camps:[],chests:[],cleared:0,crowns:0,pings:[],tick:0,day:1,night:false,left:90,bag:[100,40,12,20,24],strength:100,rationTarget:100,players:[],nodes:[],build:[],units:[],fx:[],kills:0,banners:0,caches:0}
@@ -2420,10 +2426,18 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
  }
  function riverStep(f){
   routes??=field()
-  const k=cell(f.x,f.y)
-  const n=[k-1,k+1,k-stride,k+stride].sort((a,b)=>(routes.get(a)??Infinity)-(routes.get(b)??Infinity))[0]
-  const y=Math.round(n/stride)
-  return {x:n-y*stride,y}
+  const x=Math.round(f.x),y=Math.round(f.y),k=center+x+y*pitch
+  let best=Infinity,dx=-1,dy=0
+  // Preserve west, east, north, south tie breaking.
+  for(const d of [-1,1,-pitch,pitch]){
+   const n=k+d,cost=n===center?0:routes[n]||Infinity
+   if(cost<best){
+    best=cost
+    dx=Math.abs(d)===1?d:0
+    dy=dx?0:d/pitch
+   }
+  }
+  return {x:x+dx,y:y+dy}
  }
  function acrossWater(f,goal){
   const distance=dist(f,goal)
@@ -2456,14 +2470,23 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   return true
  }
  // Flood outward from the keep. Breaking a structure adds a traversal penalty.
+ function blockCost(b){
+  return b.kind==='Snare'?0:(b.hp||0)/36
+ }
  function field(){
-  let d=new Map([[0,0]]),q=[0]
-  for(let k of q){
-   let cost=d.get(k)+(obstacleAt(k)?.hp||0)/36+1
-   for(let n of [k+1,k-1,k+stride,k-stride]){
-    let y=Math.round(n/stride)
-    if(Math.abs(y)>edge||Math.abs(n-y*stride)>edge||flooded.has(n)||d.get(n)<=cost)continue
-    d.set(n,cost);q.push(n)
+  const d=routeGrid??=new Float64Array(pitch*pitch)
+  penalties??=new Float64Array(d.length)
+  penalties.fill(0)
+  for(const [key,b] of blocks)penalties[routeIndex(key)]=blockCost(b)
+  for(let y=1;y<=width;y++)d.fill(Infinity,y*pitch+1,y*pitch+1+width)
+  for(const key of flooded)d[routeIndex(key)]=0
+  d[center]=0
+  const q=[center]
+  for(let i=0;i<q.length;i++){
+   const k=q[i],cost=d[k]+penalties[k]+1
+   for(const step of directions){
+    const n=k+step
+    if(d[n]>cost){d[n]=cost;q.push(n)}
    }
   }
   return d
@@ -2643,16 +2666,24 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
  // Flood inward from outside the build limit. Enclosed courtyards stay safe
  // even when their centers are far from the nearest wall.
  function exposedTiles(){
-  const seen=new Set(),queue=[[-edge,-edge]]
-  for(let i=0;i<queue.length;i++){
-   const [x,y]=queue[i],key=cell(x,y)
-   if(Math.abs(x)>edge||Math.abs(y)>edge||seen.has(key)||flooded.has(key))continue
-   const kind=blocks.get(key)?.kind
-   if(kind==='Wall'||kind==='Gate')continue
-   seen.add(key)
-   queue.push([x+1,y],[x-1,y],[x,y+1],[x,y-1])
+  // Mark on enqueue so a tile enters the queue at most once. Reuse the
+  // workspace after wall damage instead of allocating four pairs per tile.
+  const cells=exposureGrid??=new Uint8Array(pitch*pitch)
+  const queue=exposureQueue??=new Int32Array(width*width)
+  for(let y=1;y<=width;y++)cells.fill(1,y*pitch+1,y*pitch+1+width)
+  for(const key of flooded)cells[routeIndex(key)]=0
+  for(const [key,b] of blocks)if(b.kind==='Wall'||b.kind==='Gate')cells[routeIndex(key)]=0
+  let end=0
+  const start=pitch+1
+  if(cells[start]){cells[start]=2;queue[end++]=start}
+  for(let i=0;i<end;i++){
+   const k=queue[i]
+   for(const step of directions){
+    const n=k+step
+    if(cells[n]===1){cells[n]=2;queue[end++]=n}
+   }
   }
-  return seen
+  return cells
  }
  function patternAttack(f,t,guards){
   const anchored=f.shrine!=null
@@ -2746,7 +2777,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   const walls=s.build.filter(b=>b.kind==='Wall'||b.kind==='Gate')
   const clearance=o=>walls.reduce((d,b)=>Math.min(d,dist(o,b)),dist(o,home))
   for(const p of s.players){
-   const outside=Math.max(Math.abs(p.x),Math.abs(p.y))>edge+.5||exterior.has(cell(p.x,p.y))
+   const outside=Math.max(Math.abs(p.x),Math.abs(p.y))>edge+.5||exterior[routeIndex(cell(p.x,p.y))]===2
    const d=p.hp&&outside?clearance(p):0
    p.danger=d>=12?3:d>=8?2:d>=4?1:0
    if(!p.danger){p.exposure=0;continue}
@@ -2761,7 +2792,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
      const angle=random()*Math.PI*2,r=5+random()*2
      const x=Math.round(p.x+r*Math.cos(angle)),y=Math.round(p.y+r*Math.sin(angle))
      const k=cell(x,y)
-     if(Math.abs(x)>edge||Math.abs(y)>edge||!exterior.has(k)||blocks.has(k)||occupied.has(k))continue
+     if(Math.abs(x)>edge||Math.abs(y)>edge||exterior[routeIndex(k)]!==2||blocks.has(k)||occupied.has(k))continue
      if(clearance({x,y})<3||s.players.some(h=>dist(h,{x,y})<4))continue
      const region=regionAt({x,y})
      const species=region>=0&&i<2?p.patrolTurn&&i===0?8+region:region*2+(i+(p.patrolTurn||0))%2:undefined
@@ -3504,7 +3535,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     if(type==='Cavalry')g.ride=Math.min(4,(g.ride||0)+Math.hypot(g.x-x0,g.y-y0))
    }
   }
-  if(t%80==0)routes=null
+  // Construction and bridge changes invalidate immediately. Refresh HP
+  // costs on each room's own four-second schedule only if they changed.
+  if(routes&&t%80===routePhase){
+   for(const [key,b] of blocks)if(penalties[routeIndex(key)]!==blockCost(b)){
+    routes=null;break
+   }
+  }
   const attackBonus=Math.min(15,threatLevel(s.day))
   for(const u of s.units)if(peaceful(u)&&u.hp)allyStep(u,foes)
   const commander=foes.find(f=>f.captain)

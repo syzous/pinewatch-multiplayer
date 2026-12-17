@@ -38,23 +38,48 @@ function diff(a,b){
  for(let i=0;i<b.length;i++){const d=diff(a[i],b[i]);if(d!==undefined){p[i]=d;n++}}
  return n?p:undefined
 }
-// Applies in place where possible; always use the return value.
+// Keep previous playback frames immutable. Only copy changed branches.
 function patch(a,p){
  if(!syncObject(p))return p
  if('=' in p)return p['=']
  if(Array.isArray(a)){
   if('#' in p){
+   a=a.slice()
    a.length=p['#']
    for(const k in p)if(k!=='#')a[k]=patch(a[k],p[k])
    return a
   }
+  if(!('@' in p))return a.map(o=>Object.hasOwn(p,o.id)?patch(o,p[o.id]):o)
   const map=new Map(a.map(o=>[String(o.id),o]))
-  return (p['@']||a.map(o=>o.id)).map(id=>{const k=String(id);return k in p?patch(map.get(k),p[k]):map.get(k)})
+  return p['@'].map(id=>{const k=String(id);return k in p?patch(map.get(k),p[k]):map.get(k)})
  }
+ a={...a}
  for(const k in p){
   if(k==='-')for(const gone of p[k])delete a[gone]
   else a[k]=patch(a[k],p[k])
  }
  return a
 }
-if(typeof module!='undefined')module.exports={diff,patch}
+// Snapshot mutable simulation data without a stringify/parse round trip.
+// Keep the same omission and precision rules as the JSON transport.
+function wireSnapshot(value,key=''){
+ if(typeof value==='number'){
+  if(!Number.isFinite(value))return null
+  if(Number.isInteger(value))return value||0
+  const scale=key==='x'||key==='y'||key==='X'||key==='Y'?100:1000
+  return Math.round(value*scale)/scale||0
+ }
+ if(!value||typeof value!=='object')return value
+ if(Array.isArray(value)){
+  const out=new Array(value.length)
+  for(let i=0;i<out.length;i++)out[i]=wireSnapshot(value[i])??null
+  return out
+ }
+ const out={}
+ for(const k of Object.keys(value)){
+  if(k==='input'||k==='path'||value[k]===undefined)continue
+  out[k]=wireSnapshot(value[k],k)
+ }
+ return out
+}
+if(typeof module!='undefined')module.exports={diff,patch,wireSnapshot}

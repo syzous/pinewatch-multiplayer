@@ -1,11 +1,13 @@
 const http=require('node:http'), fs=require('node:fs'),crypto=require('node:crypto')
 const files=require('./assets')
 const root=__dirname
-const createGame=size=>match(Math.random,null,process.env.PINEWATCH_DEV==='1',size)
-const match=require(root+'/game'),{diff}=require(root+'/sync')
+let routePhase=0
+function createGame(size){
+ routePhase=(routePhase+31)%80
+ return match(Math.random,null,process.env.PINEWATCH_DEV==='1',size,routePhase)
+}
+const match=require(root+'/game'),{diff,wireSnapshot}=require(root+'/sync')
 const zlib=require('node:zlib')
-// Positions need less precision than timers and rates, and coarser values change less often.
-const wire=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?(/^[xyXY]$/.test(k)?Math.round(v*100)/100:Math.round(v*1000)/1000):v
 const rooms=new Map(),users=new Map()
 const validRoom=name=>/^[A-Z0-9]{5}$/.test(name||'')
 // A dropped player keeps their hero this long, so a reconnect or reload resumes the run.
@@ -225,8 +227,11 @@ function upgrade(req,socket){
  })
  socket.on('close',()=>{zip?.destroy();detach(user,link)})
 }
-let beat=0
+// Optional aggregate diagnostics. No player or room identifiers.
+const monitor=process.env.PINEWATCH_PERF==='1',samples=[]
+let beat=0,skips=0
 setInterval(()=>{
+ const started=monitor&&performance.now()
  const now=Date.now(),ping=++beat%40===0
  for(const room of rooms.values()){
   const {game,clients}=room
@@ -243,7 +248,9 @@ setInterval(()=>{
   game.step()
   // Clients reconcile predicted movement against the last input the server applied.
   for(const p of game.s.players)p.ack=p.input?.seq
-  const json=JSON.stringify(game.publicView(),wire),state=JSON.parse(json)
+  if(!Array.from(clients.values()).some(u=>u.link))continue
+  const state=wireSnapshot(game.publicView())
+  let fullPacket
   const prev=room.last,change=prev&&diff(prev,state)
   room.last=state
   const delta=change===undefined?null:'{"p":'+JSON.stringify(change)+'}'
@@ -252,14 +259,22 @@ setInterval(()=>{
    const {link}=u
    if(ping)link.ping()
    // A backed-up client skips deltas, then gets one delta from the last state it received.
-   if(link.busy()){if(u.synced&&!u.behind)u.behind=prev;continue}
-   if(!u.synced){link.send('{"s":'+json+'}');u.synced=true}
+   if(link.busy()){if(monitor)skips++;if(u.synced&&!u.behind)u.behind=prev;continue}
+   if(!u.synced){link.send(fullPacket??=JSON.stringify({s:state}));u.synced=true}
    else if(u.behind){
     const d=diff(u.behind,state)
     u.behind=null
     if(d!==undefined)link.send('{"p":'+JSON.stringify(d)+'}')
    }
    else if(delta)link.send(delta)
+  }
+ }
+ if(monitor){
+  samples.push(performance.now()-started)
+  if(samples.length===200){
+   samples.sort((a,b)=>a-b)
+   console.log('[Pinewatch] ticks', {rooms:rooms.size,players:users.size,p95ms:+samples[189].toFixed(2),maxMs:+samples[199].toFixed(2),overBudget:samples.filter(ms=>ms>50).length,skips})
+   samples.length=skips=0
   }
  }
 },50).unref()

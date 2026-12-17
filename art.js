@@ -1,3 +1,22 @@
+// The four columns follow heroClasses. Each row contains a complete pose.
+const heroSheetImage=new Image()
+heroSheetImage.src='heroes.png'
+function heroSprite(c,profession,step,x,y,w,h){
+ if(!heroSheetImage.naturalWidth)return false
+ const col=heroClasses[profession]?profession:0
+ const row=[0,1,0,2][Math.floor(step||0)%4]
+ const sw=heroSheetImage.naturalWidth/4,sh=heroSheetImage.naturalHeight/3
+ c.drawImage(heroSheetImage,col*sw,row*sh,sw,sh,x,y,w,h)
+ return true
+}
+function heroPortrait(profession){
+ const canvas=document.createElement('canvas')
+ canvas.width=canvas.height=180
+ canvas.setAttribute('aria-label',heroClasses[profession].name)
+ const paint=()=>heroSprite(canvas.getContext('2d'),profession,0,0,0,180,180)
+ if(!paint())heroSheetImage.addEventListener('load',paint,{once:true})
+ return canvas
+}
 const allies=new Image(),monsters=new Image(),royal=new Image()
 allies.src='allies.png';monsters.src='monsters.png';royal.src='royal.png'
 const runRows={Hero:0,Guard:1,Archer:2,Healer:3,Imp:4,Slime:4,Ogre:5,King:6,Flare:7}
@@ -64,7 +83,7 @@ const atlas=new Image()
 atlas.src='atlas.png'
 const sprites={Watchtower:29,Snare:30,Workshop:31,Market:27,Villager:28,Warehouse:26,Outpost:25,Hero:0,Guard:1,Archer:2,Imp:3,Slime:3,Keep:4,Barracks:5,Tower:6,Gate:7,Wood:8,Gold:9,Silver:10,Food:11,Water:12,Wall:13,Lodge:14,Ogre:15}
 extra.forEach((k,i)=>sprites[k]=16+i)
-const dims={Rabbit:[.84,.8],Hen:[.88,.78],Deer:[1.52,1.48],Blacksmith:[1.65,1.65],Watchtower:[1.45,2.17],Workshop:[1.82,1.68],Snare:[1,.94],Market:[1.65,1.5],Villager:[.79,.87],Warehouse:[1.7,1.7],Outpost:[2.05,2.12],King:[2.2,2.2],Camp:[1.95,1.95],Farm:[1.55,1.55],Chapel:[1.6,1.6],Sawmill:[1.5,1.5],Frost:[1.5,1.65],Healer:[.8,.8],Hero:[1.04,1.04],Guard:[.82,.82],Archer:[.85,.85],Keep:[2.9,2.65],Tower:[1.38,1.65],Gate:[1.63,1.55],Wall:[1.21,1.12],Lodge:[1.65,1.65],Barracks:[1.68,1.7],Ogre:[1.3,1.3],Wood:[1.45,1.5],Water:[1.23,1.13],Slime:[.72,.72]}
+const dims={Rabbit:[.84,.8],Hen:[.88,.78],Deer:[1.52,1.48],Blacksmith:[1.65,1.65],Watchtower:[1.45,2.17],Workshop:[1.82,1.68],Snare:[1,.94],Market:[1.65,1.5],Villager:[.79,.87],Warehouse:[1.7,1.7],Outpost:[2.05,2.12],King:[2.2,2.2],Camp:[1.95,1.95],Farm:[1.55,1.55],Chapel:[1.6,1.6],Sawmill:[1.5,1.5],Frost:[1.5,1.65],Healer:[.8,.8],Hero:[1.18,1.18],Guard:[.82,.82],Archer:[.85,.85],Keep:[2.9,2.65],Tower:[1.38,1.65],Gate:[1.63,1.55],Wall:[1.21,1.12],Lodge:[1.65,1.65],Barracks:[1.68,1.7],Ogre:[1.3,1.3],Wood:[1.45,1.5],Water:[1.23,1.13],Slime:[.72,.72]}
 const size=k=>dims[k]||[1,1]
 // Suppress faint rectangular fringes on transparent sprites against dark grass.
 // Composite the small tile twice with its own silhouette, then reuse it.
@@ -526,7 +545,15 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   }
   if(o.faction==='burrow'&&!o.surfaced)c.globalAlpha=.48
  }
- if(o.boss&&o.boss!=='bear')championArt(c,o.boss,ms,walking)
+ const dressed=k==='Hero'&&heroSprite(c,o.profession,active?motion.stride:0,-w/2,.22-h,w,h)
+ if(dressed){
+  // A small, class-coloured accent shows the active set without covering the face.
+  if(skillActive(o,s.tick)){
+   const color=heroClasses[o.profession].color
+   oval(c,0,.115,.44,.1,color+'45')
+   c.strokeStyle=color;c.lineWidth=.025;c.stroke()
+  }
+ }else if(o.boss&&o.boss!=='bear')championArt(c,o.boss,ms,walking)
  else if(o.mirror||o.shade){
   c.globalAlpha=.78
   sprite(c,o.mirror?'Hero':'Guard',-.5,-.85,1,1)
@@ -571,7 +598,7 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   oval(c,-.27,-.24,.16,.17,'#ffd151')
  }
  if(o.lv>1)rank(c,o.lv,w,h)
- const bow=k==='Hero'&&o.gun&&worn(o,1)
+ const bow=k==='Hero'&&!dressed&&o.gun&&worn(o,1)
  if(k==='Archer'&&attacking||bow){
   c.save();c.translate(.23,-.29);c.rotate(aim)
   const pull=attacking?Math.max(0,1-age/3):0
@@ -591,12 +618,12 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   stroke(c,[[.4,.04],[.59,.1],[.4,.16]],'#ffefcd',.06)
   c.restore()
  }
- if(k==='Hero'&&worn(o,3)){
+ if(k==='Hero'&&!dressed&&worn(o,3)){
   oval(c,-.22,-.18,.145,.19,'#29394d')
   c.strokeStyle=gradeColors[worn(o,3)];c.lineWidth=.032;c.stroke()
   oval(c,-.22,-.18,.043,.043,gradeColors[worn(o,3)])
  }
- if(k==='Hero'&&!bow){
+ if(k==='Hero'&&!dressed&&!bow){
   c.save();c.translate(w*.28,-.17)
   const swing=pulse
   c.rotate(o.work?Math.sin(ms*.022)*.8:o.gun?aim-.22*swing:.43+(attacking?aim+2.25*swing:0))
@@ -881,7 +908,15 @@ function combatEffect(c,f,x,y,X,Y,T){
  c.globalAlpha=1-p*p
  c.translate(x,y);c.rotate(Math.atan2(Y-y,X-x));c.scale(T,T)
  const d=Math.hypot(X-x,Y-y)/T
- if(style==='arrow'||style==='shot'){
+ if(style==='lightning'){
+  const bolt=[[0,0]]
+  for(let i=1;i<8;i++)bolt.push([d*i/8,.16*Math.sin(i*4.2+d+f.t*.32)])
+  bolt.push([d,0])
+  stroke(c,bolt,'#9250ff66',.2)
+  stroke(c,bolt,'#c2a5ff',.087)
+  stroke(c,bolt,'#efffff',.037)
+  oval(c,d,0,.21*(1-p),.21*(1-p),'#ebddff')
+ }else if(style==='arrow'||style==='shot'){
   c.translate(d*Math.min(1,p*1.4),0)
   if(style==='shot'){
    oval(c,0,0,.12,.055,'#ffb54b');oval(c,0,0,.07,.03,'white')

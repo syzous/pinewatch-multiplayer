@@ -192,9 +192,10 @@ const raidSides=[
  {name:'South',x:0,y:1},{name:'West',x:-1,y:0}
 ]
 const heroClasses=[
- {name:'Warden',icon:'Guard',skill:'Sanctuary',color:'#ffce79',desc:'Halve incoming damage to allies and buildings within 4 tiles.'},
- {name:'Ranger',icon:'Archer',skill:'Quickdraw',color:'#8ecaff',desc:'Cut attack delays roughly in half and gain 2 tiles of ranged reach.'},
- {name:'Druid',icon:'Healer',skill:'Bloom',color:'#7df5c0',desc:'Restore 8 HP each second to heroes, troops and villagers within 4 tiles.'}
+ {name:'Warden',mastery:'+1 tile of protection',outfit:'Suncrest',attire:'Gilded plate, crimson cape and sun shield',skill:'Sanctuary',color:'#ffce79',desc:'Halve incoming damage to allies and buildings within 4 tiles.'},
+ {name:'Ranger',mastery:'+5 damage during Quickdraw',outfit:'Greenwood',attire:'Leaf hood, leather jerkin and recurved bow',skill:'Quickdraw',color:'#8ecaff',desc:'Cut attack delays roughly in half and gain 2 tiles of ranged reach.'},
+ {name:'Druid',mastery:'+3 HP per Bloom pulse',outfit:'Wildbloom',attire:'Antler crown, layered leaves and emerald staff',skill:'Bloom',color:'#7df5c0',desc:'Restore 8 HP each second to heroes, troops and villagers within 4 tiles.'},
+ {name:'Stormcaller',mastery:'+4 damage per lightning strike',outfit:'Starfall',attire:'Star hat, indigo robes and lightning staff',skill:'Chain Storm',color:'#cfadff',desc:'Every second, lightning hits up to 3 foes for 18 damage each. First target within 5 tiles, jumps within 3.'}
 ]
 const surgeRadius=5
 const surgeCost=3
@@ -206,7 +207,7 @@ const trophies=[
 const relics=[
  {name:'Wind boots',level:2,desc:'+12% movement speed'},
  {name:'Amber fang',level:4,desc:'+5 attack damage'},
- {name:'Moonstone',level:6,desc:'Ability cooldown drops to 15s'},
+ {name:'Moonstone',level:6,desc:'Reduce ability cooldown by 5s'},
  {name:'Veil of dusk',level:1,boss:'shadow',desc:'Restore 5 HP on each direct hit'}
 ]
 const maxHeroLevel=10
@@ -235,13 +236,27 @@ function lootFor(b){
  if(b.kind==='Ogre'||b.role)return [2,1,0]
  return b.kind==='Imp'?[1,0,0]:[0,1,0]
 }
-const heroPower=(p,s)=>(p.gun?4*worn(p,1):6*worn(p,0))+(p.gun?11:24)+8*p.blade+s.heroLevel-1+(p.relic===1?5:0)
+const heroPower=(p,s)=>(p.gun?4*worn(p,1):6*worn(p,0))+(p.gun?11:24)+8*p.blade+s.heroLevel-1+(p.relic===1?5:0)+(p.profession===1&&skillActive(p,s.tick)?5*mastery(p):0)
 const skillActive=(p,t)=>p.hp>0&&p.skillEnd>t
 const talents=[
  {name:'Swiftfoot',icon:'Hero',desc:'+8% movement speed'},
  {name:'Ironhide',icon:'Guard',desc:'Take 10% less damage'},
- {name:'Second Wind',icon:'Healer',desc:'Heal 4 HP per personal kill'}
+ {name:'Second Wind',icon:'Healer',desc:'Heal 4 HP per personal kill'},
+ {name:'Class mastery',icon:'Frost'},
+ {name:'Endurance',icon:'Chapel',desc:'+1 second of ability duration'},
+ {name:'Focus',icon:'Lodge',desc:'Reduce cooldown by 1 second'}
 ]
+const mastery=p=>p.talents[3]||0
+const abilitySeconds=p=>6+(p.talents[4]||0)
+const abilityCooldown=p=>(p.relic===2?15:20)-(p.talents[5]||0)
+const abilityRange=p=>[4+mastery(p),p.gun?8:1.35,4,5][p.profession]
+const talentCap=12,talentLevels=[2,5,8]
+const spentTalents=p=>p.talents.reduce((sum,n)=>sum+n,0)
+function grantTalent(p){
+ if(p.points+spentTalents(p)>=talentCap)return false
+ p.points++
+ return true
+}
 // Preserve the opening nights. Later raids gain coordinated attacks instead
 // of unbounded health and one-hit damage against fixed-level defenders.
 function threatLevel(day){
@@ -491,7 +506,7 @@ function devFields(s,p){
   ...Object.fromEntries(gearNames.map((name,i)=>[name,[name,gearRank(s,p,i),grades]])),
   level:['Team level',s.heroLevel,1,maxHeroLevel],
   blade:['Your attack level',p.blade,1,999],
-  points:['Your talent points',p.points,0,9],
+  points:['Your talent points',p.points,0,talentCap-spentTalents(p)],
   health:['Your HP (%)',Math.ceil(100*p.hp/p.max),p.hp?1:0,100],
   keep:['Keep HP (%)',Math.ceil(100*s.build[0].hp/s.build[0].max),1,100],
   strength:['Army strength (%)',s.strength,60,100],
@@ -803,6 +818,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    s.heroLevel=1;s.xp=0
    Object.assign(s.players[0],{profession:0,relic:-1})
   }
+  const hero=s.players[0]
+  hero.talents=talents.map((_,i)=>hero.talents?.[i]||0)
+  if(!s.heroTraining){
+   for(const lv of talentLevels)if(s.heroLevel>=lv)grantTalent(hero)
+   s.heroTraining=true
+  }
   Object.assign(s.players[0],{input:{},gather:null,work:'',swing:false})
   for(const b of s.build)blocks.set(cell(b.x,b.y),b)
   if(!state.mobileVillage){
@@ -818,7 +839,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    s.strength=60
    for(const g of s.units.filter(isSoldier))adjustTroop(g)
   }
- }else newFortress()
+ }else {s.heroTraining=true;newFortress()}
  // Store the next arrival so refreshing cannot reroll it. Older saves may have a delivery in progress.
  function scheduleCaravan(skip){
   const {cycle,phase,daylight}=clockAt(s)
@@ -1030,7 +1051,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   let p=make('Hero',x,y,120+8*(s.heroLevel-1))
   let occupied=new Set([...s.units,...s.players].map(u=>cell(u.x,u.y)))
   let start=freeSpot(p.x,p.y,occupied)||{x:0,y:2}
-  Object.assign(p,start,{id,profession:0,relic:-1,input:{},blade:1,auto:true,points:0,talents:[0,0,0],msg:'Protect the keep',until:s.tick+60})
+  Object.assign(p,start,{id,profession:0,relic:-1,input:{},blade:1,auto:true,points:Math.min(talentCap,s.banners+talentLevels.filter(lv=>s.heroLevel>=lv).length),talents:talents.map(()=>0),msg:'Protect the keep',until:s.tick+60})
   s.players.push(p)
   if(allowDev)s.devHost??=id
   for(let b of s.build)if(b.period&&!b.owner)b.owner=id
@@ -1085,7 +1106,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     p.max+=8
     if(p.hp)p.hp+=8
     p.levelAt=s.tick
-    note(p,'Level '+s.heroLevel+(unlock?' · '+unlock.name+' unlocked · H':' · +8 HP · +1 attack'))
+    const point=talentLevels.includes(s.heroLevel)&&grantTalent(p)
+    note(p,'Level '+s.heroLevel+(point?' · +1 talent':'')+(unlock?' · '+unlock.name+' unlocked · H':' · +8 HP · +1 attack'))
    }
   }
  }
@@ -1274,10 +1296,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   if(a==='Skill'){
    if(p.skillAt>s.tick)return
-   p.skillEnd=s.tick+120
-   p.skillAt=s.tick+(p.relic===2?300:400)
+   p.skillEnd=s.tick+20*abilitySeconds(p)
+   p.skillAt=s.tick+20*abilityCooldown(p)
    if(p.profession===1)p.cd=0
-   note(p,heroClasses[p.profession].skill+' · 6s')
+   note(p,heroClasses[p.profession].skill+' · '+abilitySeconds(p)+'s')
    return
   }
   if(a==='RestoreVillage'){
@@ -1336,6 +1358,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    if(!beaconReady(s))return note(p,'Complete the beacon objectives first')
    if(dist(p,home)>3)return note(p,'Return to the keep to light the beacon')
    s.beacon={start:s.tick,wave:0}
+   return
+  }
+  if(a==='ResetTalents'){
+   if(dist(p,home)>3||p.skillAt>s.tick||!spentTalents(p))return
+   p.points+=spentTalents(p)
+   p.talents.fill(0)
+   note(p,'Talent points refunded')
    return
   }
   if(a==='Talent'){
@@ -1641,7 +1670,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   if(a.enemy&&b.reinforced)damage=Math.ceil(damage*.75)
   if(b.role==='shield'&&(a.kind==='Tower'||a.kind==='Archer'||a.kind==='Hero'&&a.gun))damage=Math.ceil(damage/2)
-  if(a.enemy&&!b.enemy&&s.players.some(p=>p.profession===0&&skillActive(p,s.tick)&&dist(p,b)<=4))damage=Math.ceil(damage/2)
+  if(a.enemy&&!b.enemy&&s.players.some(p=>p.profession===0&&skillActive(p,s.tick)&&dist(p,b)<=abilityRange(p)))damage=Math.ceil(damage/2)
   if(b.kind==='Hero')damage=Math.max(1,Math.round(damage*(1-.1*b.talents[1])*(1-.05*worn(b,2)))-worn(b,3))
   if(s.rules)damage=Math.round(damage*(a.enemy?s.rules.enemyDamage:s.rules.damage)/100)
   b.hp=Math.max(0,b.hp-damage)
@@ -1706,7 +1735,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     if(b.captain&&s.raid.leader===b.id&&!s.raid.cleared){
      s.raid.cleared=true;s.banners++
      for(const hero of s.players){
-      if(hero.points+hero.talents.reduce((sum,n)=>sum+n,0)<9)hero.points++
+      grantTalent(hero)
      }
      announce('Banner captured · Hero talents available with H')
     }
@@ -2192,10 +2221,23 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    let i=p.input;p.cd--;p.work=''
    if(p.dash?.end>=t)move(p,p.dash.x,p.dash.y,.42)
    else move(p,Math.sign(+i.x||0),Math.sign(+i.y||0),.116*(p.chilled>t?.55:1)*(1+.08*p.talents[0]+(p.relic===0 ? .12 : 0))*trailSpeed(p))
-   if(p.profession===2&&skillActive(p,t)&&(p.skillEnd-t)%20===19){
+   const pulse=skillActive(p,t)&&(p.skillEnd-t)%20===19
+   if(p.profession===3&&pulse){
+    let from=p
+    const struck=new Set()
+    for(let jump=0;jump<3;jump++){
+     const target=nearest(from,foes.filter(u=>u.kind!=='Camp'&&!struck.has(u)),(jump?3:abilityRange(p))+.0001)
+     if(!target)break
+     struck.add(target)
+     s.fx.push({x:from.x,y:from.y,X:target.x,Y:target.y,t:8,style:'lightning'})
+     hit(p,target,18+4*mastery(p),0,false)
+     from=target
+    }
+   }
+   if(p.profession===2&&pulse){
     for(const ally of [...s.players,...guards]){
      if(!ally.hp||ally.hp>=ally.max||dist(p,ally)>4)continue
-     ally.hp=Math.min(ally.max,ally.hp+8)
+     ally.hp=Math.min(ally.max,ally.hp+8+3*mastery(p))
      s.fx.push({x:p.x,y:p.y,X:ally.x,Y:ally.y,t:6,heal:true})
     }
    }

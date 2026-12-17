@@ -59,17 +59,18 @@ function moonSprite(c,k,level,x,y,w,h){
  return true
 }
 // Cache small silhouettes so projecting a shadow costs one transformed blit.
-function shadowMask(k,lv){
- const key=k+Math.min(3,lv||1)
+function shadowMask(k,lv,profession){
+ const key=k==='Hero'?'hero-'+profession:k+Math.min(3,lv||1)
  if(materials.has(key))return materials.get(key)
  let a=document.createElement('canvas');a.width=a.height=96
  let ctx=a.getContext('2d')
  ctx.setTransform(96,0,0,96,48,76)
- if(!moonSprite(ctx,k,lv,-.5,-.8,1,1))sprite(ctx,k,-.5,-.8,1,1)
+ if(k==='Hero'&&heroSheetImage.naturalWidth)heroSprite(ctx,profession,0,-.5,-.8,1,1)
+ else if(!moonSprite(ctx,k,lv,-.5,-.8,1,1))sprite(ctx,k,-.5,-.8,1,1)
  ctx.setTransform(1,0,0,1,0,0)
  ctx.globalCompositeOperation='source-in'
  ctx.fillStyle='#040d29';ctx.fillRect(0,0,96,96)
- if([atlas,frontier,...moonSheets].every(a=>a.complete&&a.naturalWidth))materials.set(key,a)
+ if((k!=='Hero'||heroSheetImage.naturalWidth)&&[atlas,frontier,...moonSheets].every(a=>a.complete&&a.naturalWidth))materials.set(key,a)
  return a
 }
 function groundLight(c,x,y,width,length,direction,cold,flicker){
@@ -127,7 +128,7 @@ function darkGround(c,targets,T,ms,w,h,amount){
   c.globalAlpha*=unit?.6:k=='Wall'?.27:.38
   const len=T*height*(unit?.55:k=='Wall'?.48:.66)
   c.transform(T*width/96,0,-len*.83/96,-len*.53/96,0,0)
-  c.drawImage(shadowMask(k,o.lv),-48,-96)
+  c.drawImage(shadowMask(k,o.lv,o.profession),-48,-96)
   c.restore()
  }
  c.save();c.globalCompositeOperation='screen'

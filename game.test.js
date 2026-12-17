@@ -662,3 +662,74 @@ test('room members receive the same terrain even when requesting different sizes
   for(const req of requests)req.emit('close')
  }
 })
+
+test('Stormcaller chains once per second to three distinct foes, keeps trophy charge and respects cooldowns',()=>{
+ const {m,s,advance}=workCamp(),p=s.players[0]
+ for(const b of s.build)if(b.kind==='Tower')b.cd=1000
+ Object.assign(p,{auto:false,points:9,trophy:1,charge:4,relic:2})
+ m.input(1,{a:'Profession',index:3})
+ for(const talent of [3,4,5])for(let i=0;i<4;i++)m.input(1,{a:'Talent',talent})
+ assert.deepEqual(p.talents,[0,0,0,3,3,3])
+ assert.equal(p.points,0)
+ const foes=[4,6,8,10].map((x,i)=>({id:9900+i,x,y:2,hp:800,max:800,enemy:true,kind:'Imp',frozenUntil:999}))
+ s.units=foes.slice()
+ m.input(1,{a:'Skill'})
+ assert.equal(p.skillEnd,180)
+ assert.equal(p.skillAt,240)
+ advance(20)
+ assert.deepEqual(foes.map(f=>f.hp),[770,770,770,800])
+ advance(1)
+ assert.equal(s.fx.filter(f=>f.style==='lightning').length,3)
+ assert.equal(p.charge,4)
+ m.input(1,{a:'Skill'})
+ m.input(1,{a:'ResetTalents'})
+ m.input(1,{a:'Profession',index:0})
+ assert.equal(p.skillAt,240)
+ assert.equal(p.points,0)
+ assert.equal(p.profession,3)
+ advance(219)
+ assert.deepEqual(foes.map(f=>f.hp),[530,530,530,800])
+ m.input(1,{a:'ResetTalents'})
+ m.input(1,{a:'ResetTalents'})
+ assert.equal(p.points,9)
+ assert.equal(p.talents.reduce((a,b)=>a+b),0)
+})
+test('mastery follows class, boosts Bloom and Quickdraw, and refunds only at the keep',()=>{
+ const {m,s,advance}=workCamp(),p=s.players[0]
+ for(const b of s.build)if(b.kind==='Tower')b.cd=1000
+ Object.assign(p,{points:1,hp:50,auto:false})
+ m.input(1,{a:'Talent',talent:3})
+ m.input(1,{a:'Profession',index:2})
+ m.input(1,{a:'Skill'})
+ advance(1)
+ assert.equal(p.hp,61)
+ p.skillAt=p.skillEnd=0
+ m.input(1,{a:'Profession',index:1})
+ m.input(1,{a:'Skill'})
+ const foe={id:9950,kind:'Imp',enemy:true,x:1,y:2,hp:100,max:100,frozenUntil:999}
+ s.units=[foe]
+ m.input(1,{fire:true,x1:1,y1:2});advance(1)
+ assert.equal(foe.hp,63)
+ p.x=10;p.skillAt=p.skillEnd=0
+ m.input(1,{a:'ResetTalents'})
+ assert.equal(p.points,0)
+ const loaded=match(Math.random,m.save())
+ assert.equal(loaded.s.players[0].talents[3],1)
+})
+test('level milestones award the team once, including late arrivals and migrated saves',()=>{
+ const {m,s,advance}=workCamp(),p=s.players[0]
+ for(const b of s.build)if(b.kind==='Tower')b.cd=1000
+ s.treasures=[{x:p.x,y:p.y,region:0}]
+ m.input(1,{e:true});advance(1)
+ assert.equal(s.heroLevel,2)
+ assert.equal(p.points,1)
+ const legacy=JSON.parse(m.save())
+ delete legacy.state.heroTraining
+ legacy.state.players[0].talents=[1,0,0]
+ legacy.state.players[0].points=0
+ const migrated=match(Math.random,JSON.stringify(legacy))
+ assert.deepEqual(migrated.s.players[0].talents,[1,0,0,0,0,0])
+ assert.equal(match(Math.random,migrated.save()).s.players[0].points,1)
+ m.join(2)
+ assert.equal(s.players[1].points,1)
+})

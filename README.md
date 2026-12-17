@@ -1,5 +1,7 @@
 # Pinewatch
 
+Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI** to switch back. Each browser remembers its own choice, including in multiplayer rooms.
+
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to eight players.
 
 ## Run locally
@@ -88,6 +90,21 @@ Stand beside water and hold **E** to fish. Nearby chests and resource nodes take
 | G / M | Rally to a raid / open map |
 | H / I / L | Hero / equipment / economy |
 | N / P / F2 | Weather / solo pause / developer controls |
+
+## Hero training
+
+Press **H** within three tiles of the keep to change class once your ability is ready. Press **Z** to activate your class skill. It lasts six seconds and recharges in 20 seconds by default.
+
+| Class | Skill | Mastery bonus per rank |
+| --- | --- | --- |
+| Warden | Sanctuary halves damage to nearby allies and buildings | +1 tile of protection |
+| Ranger | Quickdraw speeds attacks and extends ranged reach | +5 damage during Quickdraw |
+| Druid | Bloom restores 8 HP per second to nearby allies | +3 HP per pulse |
+| Stormcaller | Chain Storm strikes up to three different foes each second | +4 damage per strike |
+
+Lightning starts within five tiles and jumps up to three tiles per link. It leaves normal attacks and trophy charges available.
+
+Each player earns a point at team levels 2, 5 and 8 and for each captured banner, up to 12 points. Open **H → Hero talents** to spend points. Each talent has three ranks. Endurance adds one second of active time per rank. Focus reduces cooldown by one second per rank and stacks with Moonstone. Mastery adapts to the selected class. Refund all points for free at the keep when your skill is ready.
 
 ## Project layout
 

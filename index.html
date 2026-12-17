@@ -1,4 +1,4 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 26 • Eight Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 26 • Eight Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -139,11 +139,22 @@ dialog:has(#heroSheet){width:min(724px,96vw);background:linear-gradient(135deg,#
 .heroLabel{display:flex;align-items:center;justify-content:space-between;margin:12px 0 6px;color:#ffdf9a;font:700 18px Georgia}
 .heroLabel span{font:600 12px 'Trebuchet MS',sans-serif;color:#bedcd7}
 #classes,#relics,#trophies,dialog:has(#heroSheet) #actions{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+@media(min-width:641px){#classes,#relics{grid-template-columns:repeat(4,1fr)}}
+#talentStatus{color:#ffdf9a;line-height:1.5}
+#refundRule{display:block;margin-top:10px;color:#c5dfdf}
 #heroSheet button{flex-direction:column;gap:3px;padding:10px;margin:0;background:#15363c}
 #heroSheet button:hover:enabled{background:#23555a}
 #heroSheet button.equipped{opacity:1;background:#1c534e;border-color:#9beac0}
 #heroSheet button:disabled{cursor:default}
 #heroSheet canvas{width:56px}#relics canvas{width:34px}
+#heroSheet #classes canvas{width:min(100%,98px);height:auto;filter:drop-shadow(0 4px 3px #051c23a8)}
+#heroSheet #classes button{background:radial-gradient(ellipse at 50% 20%,color-mix(in srgb,var(--classColor) 20%,#17353d),#112d33 65%);border-top:3px solid var(--classColor)}
+#heroSheet #classes button.equipped{box-shadow:inset 0 0 0 2px var(--classColor)}
+#heroSheet #classes button:hover:enabled{border-color:var(--classColor)}
+#classes button span{color:var(--classColor);font-size:12px}
+#setPreview:not([hidden]){display:flex;align-items:center;gap:14px;padding:10px 16px;background:#102f37;border-radius:14px;margin-bottom:10px}
+#setPreview canvas{width:78px;height:78px}
+#setPreview small{display:block}
 #heroSheet b{font:700 17px Georgia}
 #heroSheet small{flex:1;color:#c5dfdf;font-size:12px;line-height:1.4}
 #heroSheet em{font-style:normal;font-size:13px;color:#ffdb90}
@@ -221,6 +232,9 @@ dialog:has(#councilBody){width:min(735px,96vw);max-height:90vh;overflow:auto;bac
 .perks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .perks span{background:#295256;border-radius:8px;padding:4px 8px;font-size:13px}
 @media(max-width:580px){#ballot{grid-template-columns:1fr}}
+#language{color:#ffd892}
+html:lang(vi) #bar button{font-size:12px;padding-inline:7px;white-space:nowrap}
+html:lang(vi) #hint{width:max-content;max-width:75vw;white-space:normal;text-align:center}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -229,8 +243,8 @@ dialog:has(#councilBody){width:min(735px,96vw);max-height:90vh;overflow:auto;bac
 <button class=float id=trade hidden><span><span id=tradeName>Caravans</span><small id=tradeDetail>Sightings · V</small><progress id=wagonHP max=200 hidden></progress></span></button>
 <button id=council class=float>✦ Fortress council · K</button><div id=danger class="float box"></div>
 <button id=campaign class=float><span><span id=campaignTitle>The Last Beacon</span><small id=campaignState>Objectives · J</small></span></button>
-<div id=team class=float><button id=pause title="Pause and save (P)" aria-label="Pause and save">Ⅱ</button><button id=party>Party 1/8</button><button id=sound aria-label="Sound settings">♫</button><button id=dev hidden title="Developer controls (F2)">Dev</button><button id=help title="Controls">?</button></div>
+<div id=team class=float><button id=pause title="Pause and save (P)" aria-label="Pause and save">Ⅱ</button><button id=party>Party 1/8</button><button id=sound aria-label="Sound settings">♫</button><button id=dev hidden title="Developer controls (F2)">Dev</button><button id=language translate=no type=button>EN</button><button id=help title="Controls">?</button></div>
 <div id=life class="float box"></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=game.js?v=27.0></script><script src=art.js?v=27.1></script><script src=night.js?v=27.0></script><script src=sync.js?v=26.4></script><script src=nature.js?v=27.0></script><script src=client.js?v=27.0></script></html>
+<script src=vi.js?v=1></script><script src=i18n.js?v=1></script><script src=game.js?v=27.3></script><script src=art.js?v=27.3></script><script src=night.js?v=27.3></script><script src=sync.js?v=26.4></script><script src=nature.js?v=27.0></script><script src=client.js?v=28.0></script></html>

@@ -22,6 +22,7 @@ function join(name,link,key,size){
   // A second tab with the same key takes over; the first is told not to reconnect and closes itself.
   if(old.link){const prev=old.link;prev.send('{"replaced":true}');setTimeout(prev.close,1000).unref()}
   Object.assign(old,{link,seen:Date.now(),sentState:null,queue:[]})
+  old.room.game.connection(old.id,true)
   link.send(JSON.stringify({key,id:old.id,seq:Math.max(old.seq,old.nameSeq||0)}))
   return old
  }
@@ -41,7 +42,8 @@ function join(name,link,key,size){
 }
 function detach(user,link){
  if(!user||user.link!==link)return
- user.link=null;user.sentState=null;user.gone=Date.now()
+ user.link=null;user.sentState=null;user.gone=Date.now();user.queue=[]
+ user.room.game.connection(user.id,false)
 }
 function leave(user){
  if(!user||!users.delete(user.key))return
@@ -69,6 +71,7 @@ function receive(u,body){
     for(const c of u.room.clients.values()){
      c.queue=[];c.sentState=null
      g.join(c.id)
+     if(!c.link)g.connection(c.id,false)
      g.input(c.id,{a:'Rename',name:old.find(p=>p.id===c.id)?.displayName})
     }
    }else{

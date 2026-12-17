@@ -1,4 +1,5 @@
 const vietnamese = {
+ "Flanking raider": "Lính đánh thọc sườn",
  "Teal marks allies. Red dashed lines show warbands approaching a capital.": "Màu xanh ngọc đánh dấu đồng minh. Đường đứt nét màu đỏ chỉ quân đang tiến đánh kinh thành.",
  "World events": "Sự kiện thế giới",
  "World event": "Chọn sự kiện",
@@ -1393,5 +1394,18 @@ const vietnamese = {
  "Enter to challenge": "Nhấn Enter để thách đấu",
  "Dodge the spell!": "Né phép!",
  "Seek a shrine in each region, 24–42 tiles from the center.": "Mỗi vùng có một đền cổ, cách tâm thành 24–42 ô.",
- "Defeated": "Đã hạ"
+ "Defeated": "Đã hạ",
+ "Offline": "Mất kết nối",
+ "Third front": "Mũi tiến công thứ ba",
+ "Flank attack": "Đánh thọc sườn",
+ "Flank attack in 6s": "Địch đánh thọc sườn sau 6 giây",
+ "Night 3 onward · Split up to defend exposed gates. Watch for a six-second flank warning.": "Từ đêm 3 · Chia quân giữ các cổng sơ hở. Bạn có 6 giây để ứng phó khi địch đánh thọc sườn.",
+ "Duplicate class": "Trùng lớp nhân vật",
+ "Ally must strike": "Cần đồng đội đánh trúng",
+ "Strike now to break shield": "Đánh ngay để phá khiên",
+ "Shield −60% · Two heroes must hit within 5s": "Khiên giảm 60% sát thương · Hai tướng phải đánh trúng trong 5 giây",
+ "Shield broken · Double damage for 5s": "Khiên đã vỡ · Sát thương gấp đôi trong 5 giây",
+ "Double damage": "Sát thương gấp đôi",
+ "Heroes": "Anh hùng",
+ "Team strength": "Sức mạnh đội"
 }

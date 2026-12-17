@@ -4,6 +4,18 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to eight players.
 
+## V40 · Adaptive multiplayer raids
+
+From night 3, two or more connected heroes face simultaneous attacks on two approaches. Every fifth night still brings two fronts for solo players. Teams of five or more face three fronts on those major nights. Open **M** during the scouting countdown to see directions and rally the army to a chosen gate.
+
+Between 8 and 20 seconds after dark, raiders look for an unguarded side if at least 60% of the party is away or concentrated on the threatened approaches. You get six seconds of warning. Defeat the captain before the squad arrives to cancel it.
+
+Night bosses, legendary hunts and shrine guardians scale with connected heroes. Team level, technology, weapons and trained specialists add up to 30% extra boss health in multiplayer. Party changes preserve the fraction of boss health remaining. Upcoming waves and reserves adapt without removing enemies already on the battlefield.
+
+At half health, a shield reduces damage by 60%. Two different heroes must hit the boss within five seconds to break it and earn five seconds of double damage. The shield drops when fewer than two heroes are alive and connected. For shrine guardians, only heroes within 12 tiles count.
+
+Open **H** near the keep to compare classes. Each additional connected teammate in your class adds two seconds to your next **Z** cooldown, up to six seconds. Basic attacks are unaffected.
+
 ## V38 · Multiplayer networking
 
 The server sends combat and player updates at 20 Hz. Wildlife more than 12 tiles from every living player can reuse its previous position for up to three ticks. Entering or leaving team sight still takes effect immediately. During short network stalls the local hero predicts movement for 150–450 ms based on recent input latency and jitter. Larger corrections ease back toward the server position, with immediate resets for teleports or corrections over eight tiles.

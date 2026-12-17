@@ -347,7 +347,9 @@ const talents=[
 ]
 const mastery=p=>p.talents[3]||0
 const abilitySeconds=p=>6+(p.empowered?2:0)+(p.talents[4]||0)
-const abilityCooldown=p=>(p.relic===2?15:20)-(p.talents[5]||0)
+const partyCount=s=>Math.max(1,s.players.reduce((n,p)=>n+!p.offline,0))
+const classDelay=(s,p,job=p.profession)=>Math.min(6,2*s.players.filter(q=>q.id!==p.id&&!q.offline&&q.profession===job).length)
+const abilityCooldown=(p,s)=>(p.relic===2?15:20)-(p.talents[5]||0)+(s?classDelay(s,p):0)
 const abilityRange=p=>[4+mastery(p),p.gun?8:1.35,4,5][p.profession]
 const talentCap=12,talentLevels=[2,5,8]
 const spentTalents=p=>p.talents.reduce((sum,n)=>sum+n,0)
@@ -362,12 +364,13 @@ function threatLevel(day){
  if(day<=8)return day
  return 8+Math.round(12*(day-8)/(day+8))
 }
-const escortCount=(s,pressure,major)=>Math.min(14,2*s.players.length+Math.floor(threatLevel(s.day)/3)+pressure+(major?2:0))
+const escortCount=(s,pressure,major)=>Math.min(14,2*partyCount(s)+Math.floor(threatLevel(s.day)/3)+pressure+(major?2:0))
 const reserveDelay=28*20
 const reserveSize=r=>r.cleared?Math.floor(r.reserves/2):r.reserves
+const raidLanes=r=>[r,r.flank,r.third,r.ambush].filter(Boolean)
 const raidVisible=s=>s.rules?.waves!==0&&s.raid&&s.tick>=s.raid.start-600&&(!s.raid.cleared||
- !!s.raid.reserves||(s.raid.major||s.raid.sent)&&s.units.some(u=>u.hp&&u.escort===s.raid.leader))
-const raidRoles={shield:'Shield guard',mender:'Spirit mender',breaker:'Siege brute'}
+ !!s.raid.reserves||(s.raid.major||s.raid.flank||s.raid.sent)&&s.units.some(u=>u.hp&&u.escort===s.raid.leader))
+const raidRoles={shield:'Shield guard',mender:'Spirit mender',breaker:'Siege brute',raider:'Flanking raider'}
 function raidPoint(raid,depth){
  const {x,y}=raidSides[raid.side],offset=raid.offset||0
  return {x:x*depth+y*offset,y:y*depth+x*offset}
@@ -799,26 +802,75 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const main=s.day===1?{side:r.side,offset:0}:lanes[0]
   const pattern=major?'Grand invasion':s.day===1?'Vanguard':['Shield march','Spirit march','Siege column'][(s.day-2)%3]
   const roles=major?['breaker','shield','mender']:pattern==='Shield march'?['shield']:pattern==='Spirit march'?['shield','mender']:pattern==='Siege column'?['breaker','shield']:[]
-  const count=s.rules?.escortCount||escortCount(s,pressure,major)
-  if(s.day>=9&&clockAt(s).night>=reserveDelay+400){
-   r.reserves=Math.min(12,2+Math.floor(threatLevel(s.day)/4)+Math.floor(s.players.length/2)+Math.floor(pressure/2)+(major?1:0))
-  }
+  // Remember the scouted alternatives so a roster change never rerolls a lane.
+  r.options=[]
+  for(const lane of lanes)if(lane.side!==main.side&&!r.options.some(o=>o.side===lane.side))
+   r.options.push({side:lane.side,offset:lane.offset})
+  Object.assign(r,{side:main.side,offset:main.offset,pattern,pressure,roles,major})
   r.beasts=trophies.map(t=>t.beast).slice(0,Math.floor(s.day/2))
-  Object.assign(r,{side:main.side,offset:main.offset,pattern,pressure,roles,count,major})
-  if(major){
-   const flank=lanes.find(l=>l.side!==r.side)
-   r.flank={side:flank.side,offset:flank.offset,count:2+s.players.length+Math.floor(pressure/2)}
+  sizeRaid()
+ }
+ function sizeRaid(){
+  const r=s.raid,n=partyCount(s),{pressure,major}=r
+  if(!r.options)return
+  if(r.sent==null&&s.day>=9&&clockAt(s).night>=reserveDelay+400){
+   r.reserves=Math.min(12,2+Math.floor(threatLevel(s.day)/4)+Math.floor(n/2)+Math.floor(pressure/2)+(major?1:0))
   }
+  if(r.leader)return
+  r.count=s.rules?.escortCount||escortCount(s,pressure,major)
+  delete r.flank;delete r.third
+  if(major||n>=2&&s.day>=3){
+   // Split ordinary assaults across two sides, keeping early raids manageable.
+   const count=major?2+n+Math.floor(pressure/2):Math.max(2,Math.floor(r.count*.4))
+   if(!major&&!s.rules?.escortCount)r.count=Math.max(2,r.count-count+1)
+   r.flank={...r.options[0],count}
+   if(major&&n>=5){
+    r.third={...r.options[1],count:Math.floor(count/2)}
+    r.flank.count-=r.third.count
+   }
+  }
+ }
+ function checkAmbush(r,t){
+  const n=partyCount(s),elapsed=t-r.start
+  if(s.day<3||!r.leader||!r.options||r.ambush?.sent)return
+  if(n<2||r.cleared){delete r.ambush;return}
+  if(r.ambush){
+   if(t<r.ambush.at)return
+   const a=r.ambush
+   a.sent=true
+   a.count=Math.min(a.count,n+1)
+   sendEscorts(a,a.count)
+   announce('Flank attack'+' · '+raidSides[a.side].name)
+   return
+  }
+  if(elapsed<160||elapsed>400||t%20||s.left<=10)return
+  const heroes=s.players.filter(p=>!p.offline&&p.hp)
+  const guards=s.units.filter(u=>u.hp&&isSoldier(u))
+  // Exploit expeditions and heroes concentrating on a single approach.
+  const lanes=raidLanes(r)
+  const distracted=heroes.filter(p=>dist(p,home)>12||lanes.some(l=>dist(p,rallyPoint(l))<3))
+  if(distracted.length<Math.ceil(n*.6))return
+  const options=r.options.filter(o=>!lanes.some(l=>l.side===o.side))
+  let choice,best=Infinity
+  for(const lane of options){
+   const gate=rallyPoint(lane)
+   if(nearest(gate,heroes,5))continue
+   const score=guards.filter(g=>dist(g,gate)<5).length
+   if(score<best){best=score;choice=lane}
+  }
+  if(!choice)return
+  r.ambush={...choice,count:Math.min(5,n+1),at:t+120}
+  announce('Flank attack in 6s'+' · '+raidSides[choice.side].name)
  }
  function launchRaid(){
   scoutRaid()
   const r=s.raid,{name}=raidSides[r.side]
-  const hp=190+35*threatLevel(s.day)+95*Math.max(0,s.players.length-1)+25*r.pressure
+  const hp=190+35*threatLevel(s.day)+95*(partyCount(s)-1)+25*r.pressure
   const start=raidPoint(r,edge)
   const captain={...make('Ogre',start.x,start.y,hp),enemy:true,captain:true,lane:s.day>1?rallyPoint(r):null}
   s.units.push(captain)
   r.leader=captain.id
-  for(const lane of [r,r.flank].filter(Boolean)){
+  for(const lane of raidLanes(r)){
    sendEscorts(lane,lane.count)
   }
   for(const [i,beast] of (r.beasts||[]).entries()){
@@ -829,16 +881,16 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   announce(name+' · '+r.pattern+(r.flank?' + '+raidSides[r.flank.side].name+' flank':' · Defeat the captain'))
  }
  function sendEscorts(lane,count){
-  const r=s.raid,d=raidSides[lane.side],origin=raidPoint(lane,edge)
+  const r=s.raid,d=raidSides[lane.side],ambush=lane===r.ambush,origin=raidPoint(lane,ambush?18:edge)
   for(let i=0;i<count;i++){
    const offset=(1+Math.floor(i/2))*(i%2?1:-1)
-   const role=r.roles[i%4]
+   const role=ambush?'raider':r.roles[i%4]
    const kind=role==='breaker'?'Ogre':role?'Imp':i%2?'Imp':'Slime'
    const health=role==='breaker'?145:role==='shield'?95:role==='mender'?55:50
-   const faction=i%2===0?r.faction:undefined
+   const faction=!ambush&&i%2===0?r.faction:undefined
    const hp=health+8*threatLevel(s.day)
    const escort=make(kind,origin.x+d.y*offset,origin.y+d.x*offset,Math.round(hp*(['goblin','wing','burrow','undead'].includes(faction)?.7:1)))
-   s.units.push({...escort,enemy:true,faction,escort:r.leader,role,lane:s.day>1?rallyPoint(lane):null,flank:lane!==r})
+   s.units.push({...escort,enemy:true,faction,escort:r.leader,role,ambush:ambush||undefined,lane:s.day>1?rallyPoint(lane):null,flank:lane!==r})
   }
  }
  function pick(list){return list[Math.floor(random()*list.length)]}
@@ -921,10 +973,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(s.units.some(u=>u.kind==='King'&&u.hp))return
    const boss=pick(['warlord','spider','lich'].filter(k=>k!==s.lastLegend))
    s.lastLegend=boss
-   const hp=Math.round((550+65*threatLevel(s.day))*(1+.5*(s.players.length-1)))
-   s.units.push({...make('King',d.x*22,d.y*22,hp),enemy:true,boss,mod:pick(bossMods),legendary:true,encounter:e.id,roar:t+100,powerAt:t+100})
+   spawnBoss('King',d.x*22,d.y*22,550+65*threatLevel(s.day),{boss,mod:pick(bossMods),legendary:true,encounter:e.id,roar:t+100,powerAt:t+100})
   }else{
-   for(const sign of [-1,1])for(let i=0;i<3+s.players.length&&s.units.length<200;i++){
+   for(const sign of [-1,1])for(let i=0;i<3+partyCount(s)&&s.units.length<200;i++){
     const off=2*i-4
     const u=make(i?'Imp':'Ogre',sign*d.x*20+d.y*off,sign*d.y*20+d.x*off,(i?42:125)+5*threatLevel(s.day))
     s.units.push({...u,enemy:true,encounter:e.id,faction:sign===1?'orc':'goblin'})
@@ -1137,7 +1188,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   reveal(home,11)
   for(const c of s.camps)if(c.scoutingUntil>s.tick)reveal(c,19)
-  for(const hero of s.players)if(hero.hp)reveal(hero,9+(ageOf(s)>=2?2:0))
+  for(const hero of s.players)if(hero.hp&&!hero.offline)reveal(hero,9+(ageOf(s)>=2?2:0))
   for(const u of s.units)if((!u.enemy||u.allied)&&u.hp)reveal(u,5)
   for(const b of s.build)if(b.hp&&b!==home)reveal(b,b.kind==='Watchtower'?watchSight(b):b.kind==='Outpost'?9:['Tower','Frost'].includes(b.kind)?6:2)
   let visibilityChanged=!s.sight,explored=false
@@ -1810,6 +1861,54 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const pos=freeSpot(index%2?2:-2,-1,taken)||{x:0,y:0}
   s.units.push({...make('Villager',pos.x,pos.y,65),post:pos})
  }
+ // Team equipment and progression are sampled once per encounter. Switching
+ // loadouts or losing troops mid-fight cannot shrink an active boss.
+ function spawnBoss(kind,x,y,base,traits){
+  const heroes=s.players.filter(p=>!p.offline)
+  const gear=heroes.reduce((sum,p)=>sum+Math.max(0,p.blade-1)+Math.max(worn(p,0),worn(p,1)),0)
+  const training=s.units.filter(u=>u.hp&&isSoldier(u)&&u.specialty).length
+  const power=Math.min(30,Math.floor((s.heroLevel-1)*1.5+2*ageOf(s)+gear/partyCount(s)+training/2))
+  const boss={...make(kind,x,y,base),...traits,enemy:true,base,power}
+  scaleBoss(boss)
+  s.units.push(boss)
+ }
+ function scaleBoss(b){
+  const n=partyCount(s)
+  if(!b.base||!b.hp||b.party===n)return
+  // Carry the unrounded health share across repeated reconnects.
+  if(b.hp!==b.scaledHP)b.share=b.hp/b.max
+  b.party=n
+  b.max=Math.round(b.base*(1+.5*(n-1))*(1+(n>1?b.power:0)/100))
+  b.hp=b.scaledHP=Math.max(1,Math.round(b.max*b.share))
+ }
+ function wardEligible(b){
+  let live=0
+  for(const p of s.players)if(!p.offline&&p.hp&&(b.kind!=='Guardian'||dist(p,b)<12)&&++live>=2)return true
+  return false
+ }
+ function updateWard(b){
+  if(!b.hp||!b.base||b.wardDone||!b.ward&&b.hp>b.max/2)return
+  if(!wardEligible(b)){
+   delete b.ward
+   return
+  }
+  b.ward??={}
+  if(b.ward.until<=s.tick||b.ward.first&&!s.players.some(p=>p.id===b.ward.first&&p.hp&&!p.offline))b.ward={}
+ }
+ function rosterChanged(){
+  sizeRaid()
+  if(partyCount(s)<2&&s.raid.ambush&&!s.raid.ambush.sent)delete s.raid.ambush
+  for(const u of s.units)if(u.boss&&u.base){scaleBoss(u);updateWard(u)}
+ }
+ function connection(id,online){
+  const p=s.players.find(p=>p.id===id)
+  if(!p||online===!p.offline)return
+  if(online)delete p.offline
+  else{
+   p.offline=true;p.input={};p.gather=null;p.repair=null;p.skillEnd=0
+  }
+  rosterChanged()
+ }
  // Grant starter guards only when the party reaches a new peak.
  let peakPlayers=s.players.length
  function join(id){
@@ -1831,6 +1930,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
   }
   peakPlayers=Math.max(peakPlayers,s.players.length)
+  rosterChanged()
   if(!s.settled){
    s.settled=true
    spawnVillager(0);spawnVillager(1)
@@ -1852,11 +1952,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
   }
   for(let b of s.build)if(b.owner==id)b.owner=s.players[0]?.id
+  rosterChanged()
   if(s.players.length)survey()
  }
  function nearest(p,list,range){
   let target
-  for(let b of list)if((b.hp===undefined||b.hp>0)&&dist(b,p)<range){target=b;range=dist(b,p)}
+  for(let b of list)if(!b.offline&&(b.hp===undefined||b.hp>0)&&dist(b,p)<range){target=b;range=dist(b,p)}
   return target
  }
  function note(p,msg){p.msg=msg;p.until=s.tick+40}
@@ -1971,7 +2072,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   // Preserve the scouted lane when the host changes only the escort count.
   if(!s.night&&changes.escortCount!=null&&s.raid.pattern){
-   s.raid.count=v.escortCount||escortCount(s,s.raid.pressure,s.raid.major)
+   sizeRaid()
   }
   if(!s.night&&s.rules.waves&&s.left<=30&&!s.raid.pattern)scoutRaid()
   survey()
@@ -1982,7 +2083,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  }
  function input(id,data){
   let p=s.players.find(p=>p.id==id)
-  if(!p||!data||typeof data!='object'||s.over)return
+  if(!p||p.offline||!data||typeof data!='object'||s.over)return
   if(data.a==='Vote'||data.a==='Event'){councilAction(p,data);return}
   if(data.a==='Dev'){if(allowDev&&id===s.devHost)configure(p,data.changes);return}
   if(data.a==='Rename'){
@@ -2000,8 +2101,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const site=nearest(p,s.shrines,3)
    if(!site?.found||site.active||site.cleared||s.rules?.boss===0)return
    site.active=true
-   const hp=Math.round((510+35*threatLevel(s.day))*(1+.5*(s.players.length-1)))
-   s.units.push({...make('Guardian',site.x,site.y,hp),enemy:true,legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
+   spawnBoss('Guardian',site.x,site.y,510+35*threatLevel(s.day),{legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
    announce(bosses[site.boss][0]+' · '+bosses[site.boss][1])
    return
   }
@@ -2081,7 +2181,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(a==='Skill'){
    if(p.skillAt>s.tick)return
    p.skillEnd=s.tick+20*abilitySeconds(p)
-   p.skillAt=s.tick+20*abilityCooldown(p)
+   p.skillAt=s.tick+20*abilityCooldown(p,s)
    if(p.profession===1)p.cd=0
    note(p,heroClasses[p.profession].skill+' · '+abilitySeconds(p)+'s')
    return
@@ -2171,7 +2271,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if(a==='Rally'){
    if(!raidVisible(s))return
-   const lane=data.flank&&s.raid.flank||s.raid
+   const lane=data.front==='ambush'&&s.raid.ambush||data.front==='third'&&s.raid.third||data.flank&&s.raid.flank||s.raid
    const dest=rallyPoint(lane)
    a='Move';x=dest.x;y=dest.y
    const troops=s.units.filter(isSoldier)
@@ -2603,7 +2703,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
  }
  function hit(a,b,damage,cd,direct=true){
-  if(peaceful(b)&&!a.enemy||peaceful(a)&&!b.enemy||(direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
+  if(b.offline||peaceful(b)&&!a.enemy||peaceful(a)&&!b.enemy||(direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
   if(direct&&a.kind==='Hero'&&b.enemy&&a.runes?.[+!!a.gun]&&worn(a,+!!a.gun)){
    if(a.gun)b.slow=Math.max(b.slow||0,s.tick+30)
    else b.ignited=s.tick+60
@@ -2613,7 +2713,18 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    a.charge=((a.charge||0)+1)%5
    if(!a.charge&&a.trophy===1)damage+=40
   }
-  if((b.kind==='King'||b.kind==='Guardian')&&b.exposedUntil>s.tick)damage*=2
+  if(b.boss&&b.base){
+   updateWard(b)
+   if(b.ward&&a.kind==='Hero'&&!a.offline&&a.hp&&damage>0&&s.rules?.damage!==0){
+    if(!b.ward.first)b.ward={first:a.id,until:s.tick+100}
+    else if(b.ward.first!==a.id){
+     delete b.ward;b.wardDone=true;b.vulnerable=s.tick+100
+     announce('Shield broken · Double damage for 5s')
+    }
+   }
+   if(b.ward)damage=Math.ceil(damage*.4)
+  }
+  if((b.kind==='King'||b.kind==='Guardian')&&(b.exposedUntil>s.tick||b.vulnerable>s.tick))damage*=2
   if(a.enemy){
    if(hasEvent(s,'moon')||a.mod==='Fury')damage=boosted(damage,15)
    if(a.faction==='ice'&&(b.kind==='Hero'||isSoldier(b)||isVillager(b)))b.chilled=s.tick+40
@@ -2880,7 +2991,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const clearance=o=>walls.reduce((d,b)=>Math.min(d,dist(o,b)),dist(o,home))
   for(const p of s.players){
    const outside=Math.max(Math.abs(p.x),Math.abs(p.y))>edge+.5||exterior[routeIndex(cell(p.x,p.y))]===2
-   const d=p.hp&&outside?clearance(p):0
+   const d=!p.offline&&p.hp&&outside?clearance(p):0
    p.danger=d>=12?3:d>=8?2:d>=4?1:0
    if(!p.danger){p.exposure=0;continue}
    p.exposure=(p.exposure||0)+1
@@ -2976,7 +3087,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const wave=s.beacon.wave++
   // Attacks enter at the map edge, beyond the buildable area.
   for(const {x,y} of raidSides){
-   const count=Math.min(5,s.players.length+(wave>0?1:0))
+   const count=Math.min(5,partyCount(s)+(wave>0?1:0))
    for(let i=0;i<count;i++){
     const offset=[0,2,-2,4,-4][i]
     const kind=i===0&&wave>=2?'Ogre':i===1&&wave===3?'Flare':'Imp'
@@ -3159,6 +3270,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const t=++s.tick,{phase,daylight,cycle,day}=clockAt(s)
   if(s.rules?.limit&&day>s.rules.limit){s.completed=s.over=true;return}
   s.day=day;s.night=phase>=daylight;s.left=Math.ceil(((s.night?cycle:daylight)-phase)/20)
+  for(const u of s.units)if(u.base&&u.boss)updateWard(u)
   if(t%10===0&&s.rules?.boss!==0)for(const site of s.shrines){
    if(site.found)continue
    for(const p of s.players){
@@ -3213,6 +3325,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(s.rules?.waves!==0&&phase>=daylight-600&&phase<=daylight&&!s.raid.pattern)scoutRaid()
   if(s.rules?.waves!==0&&phase===daylight)launchRaid()
   const raid=s.raid
+  if(s.night&&s.rules?.waves!==0)checkAmbush(raid,t)
   if(s.night&&raid.reserves&&raid.leader&&s.rules?.waves!==0&&t-raid.start>=reserveDelay){
    const lane=raid.flank||raid
    raid.sent=reserveSize(raid)
@@ -3224,9 +3337,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const boss=s.worldEvent?.key==='legend'?null:bossFor(s.day)
   if(s.rules?.boss!==0&&phase===daylight+360&&boss&&!s.units.some(u=>u.kind==='King'&&u.hp)){
    const side=s.day%4===1?1:-1
-   const hp=(430+threatLevel(s.day)*80)*(s.players.length+1)/2
    const mod=s.day>100&&s.day%5===0?pick(bossMods):undefined
-   s.units.push({...make('King',0,side*edge,hp),enemy:true,boss,mod,roar:t+100,powerAt:t+100})
+   spawnBoss('King',0,side*edge,430+threatLevel(s.day)*80,{boss,mod,roar:t+100,powerAt:t+100})
    announce(bosses[boss][0]+' approaching from the '+(side>0?'south':'north'))
   }
   for(let camp of s.camps){
@@ -3332,7 +3444,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    // Fractional batches alternate sizes so a second hero increases pressure
    // without doubling it. Leave the last eight seconds for cleanup.
    const extraHero=Math.max(.65,1-.07*Math.max(0,s.day-8))
-   const size=s.night?1+extraHero*(s.players.length-1):1
+   const size=s.night?1+extraHero*(partyCount(s)-1):1
    const batch=s.night?Math.floor(elapsed/interval):0
    const count=Math.floor((batch+1)*size)-Math.floor(batch*size)
    const room=160-s.units.filter(u=>u.enemy).length
@@ -3365,6 +3477,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   advanceCaravan()
   let foes=[...s.units.filter(u=>u.enemy&&!peaceful(u)),...s.camps.filter(c=>!peaceful(c)&&!c.defenders&&(c.vault==null||c.room===3))],guards=s.units.filter(u=>!u.enemy)
   for(let p of s.players){
+   if(p.offline)continue
    if(p.recalling)recall(p,t)
    if(!p.hp){p.gather=null;if(t>=p.back)Object.assign(p,{hp:p.max,x:0,y:2});continue}
    let i=p.input;p.cd--;p.work=''
@@ -3843,7 +3956,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    announce('The beacon shines · Pinewatch is safe')
   }
  }
- return {s,join,leave,input,step,save,arriveCaravan,survey,publicView,configure}
+ return {s,join,leave,connection,input,step,save,arriveCaravan,survey,publicView,configure}
 }
 match.partySize=partySize
 match.landscape=landscape

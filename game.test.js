@@ -195,9 +195,9 @@ test('world events rotate and one-time trades spend shared goods only once',()=>
     assert.equal(s.materials[0],before+15)
    }
   }
-  if(events.size===8)break
+  if(events.size===11)break
  }
- assert.equal(events.size,8)
+ assert.equal(events.size,11)
 })
 test('raid escorts use the forecast faction on consecutive nights',()=>{
  const m=setup(),s=m.s,seen=new Set()
@@ -732,4 +732,146 @@ test('level milestones award the team once, including late arrivals and migrated
  assert.equal(match(Math.random,migrated.save()).s.players[0].points,1)
  m.join(2)
  assert.equal(s.players[1].points,1)
+})
+
+test('V32 expedition saves return to the surface with earned equipment',()=>{
+ const m=setup()
+ m.input(1,{start:true})
+ m.step()
+ const save=JSON.parse(m.save()),hero=save.state.players[0]
+ save.state.ruins=[{index:0,floor:{time:10}}]
+ hero.depth={index:0,x:5,y:6}
+ hero.inventory=[4,0,0,0]
+ const restored=match(Math.random,JSON.stringify(save))
+ const p=restored.s.players[0]
+ assert.deepEqual([p.x,p.y],[hero.x,hero.y])
+ assert.equal(p.inventory[0],4)
+ assert.equal(p.depth,undefined)
+ assert.equal(restored.s.ruins,undefined)
+ restored.step()
+ assert.equal(restored.s.tick,save.state.tick+1)
+})
+
+test('visitors share escort progress, survive reload and pay out once across players',()=>{
+ for(const day of [2,4]){
+  let m=setup()
+  m.configure(m.s.players[0],{day,patrols:0})
+  for(let i=0;i<120;i++){
+   const w=m.s.worldEvent.wagon
+   Object.assign(m.s.players[0],{x:w.x,y:w.y})
+   m.step()
+   if(i===60)m=match(Math.random,m.save())
+  }
+  m.join(2)
+  const s=m.s,e=s.worldEvent
+  assert.ok(e.wagon.escort>=5)
+  const villagers=()=>s.units.filter(u=>u.kind==='Villager').length
+  const materials=(s.materials||[0,0,0]).slice()
+  const before=villagers(),k=day===2?1:4
+  s.bag[k]=100
+  for(const id of [2,1])m.input(id,{a:'Event',target:e.id})
+  assert.equal(s.bag[k],day===2?75:88)
+  if(day===2)assert.deepEqual(s.materials.map((n,i)=>n-materials[i]),[25,25,10])
+  else assert.equal(villagers(),before+3)
+ }
+})
+test('quake telegraphs three strikes and spares the keep',()=>{
+ const m=setup(),s=m.s,p=s.players[0],home=s.build[0]
+ m.configure(p,{day:3,patrols:0})
+ const e=s.worldEvent
+ assert.equal(e.key,'quake')
+ const hp=p.hp
+ for(let i=0;i<99;i++)m.step()
+ assert.equal(p.hp,hp)
+ m.step()
+ assert.ok(p.hp<hp)
+ assert.equal(e.marks,undefined)
+ while(s.tick<700)m.step()
+ assert.equal(e.round,3)
+ assert.ok(e.done)
+ assert.equal(home.hp,home.max)
+})
+test('two-front invasion is marked through fog and awards shared silver only once',()=>{
+ const m=setup(),s=m.s
+ m.configure(s.players[0],{day:6,patrols:0})
+ for(let i=0;i<200;i++)m.step()
+ const e=s.worldEvent,army=m.publicView().units.filter(u=>u.encounter===e.id)
+ assert.equal(army.length,8)
+ assert.equal(new Set(army.map(u=>u.faction)).size,2)
+ const silver=s.bag[2]
+ for(const u of s.units)if(u.encounter===e.id)u.hp=0
+ m.step();m.step()
+ assert.ok(e.done)
+ assert.equal(s.bag[2],silver+30)
+})
+test('legendary hunt uses one modified boss and grants the larger bounty',()=>{
+ const m=setup(),s=m.s,p=s.players[0]
+ m.configure(p,{day:9,patrols:0})
+ for(let i=0;i<200;i++)m.step()
+ const king=s.units.find(u=>u.legendary)
+ assert.ok(king.mod)
+ const silver=s.bag[2]
+ Object.assign(king,{hp:1,x:p.x,y:p.y+.5})
+ p.cd=0
+ m.step();m.step()
+ assert.ok(s.worldEvent.done)
+ assert.equal(s.bag[2],silver+30)
+ m.configure(p,{night:1,left:43,waves:0})
+ for(let i=0;i<20;i++)m.step()
+ assert.ok(!s.units.some(o=>o.kind==='King'))
+})
+
+test('host event selection works across map sizes without advancing the day',()=>{
+ const keys=['quake','invasion','legend','moon','meteor','merchant','refugees','wolves','fire','bandits','fallen']
+ for(const size of [87,129,181,257]){
+  let seed=987
+  const m=match(()=>((seed=seed*16807%2147483647)/2147483647),null,true,size)
+  m.join(1);m.join(2)
+  const activate=(id,scenario)=>m.input(id,{a:'Dev',changes:{scenario}})
+  activate(2,1);activate(1,keys.length+1)
+  assert.equal(m.s.worldEvent,undefined)
+  assert.equal(m.s.width,size)
+  for(const [i,key] of keys.entries()){
+   activate(1,i+1)
+   m.step()
+   const e=m.publicView().worldEvent
+   assert.equal(e.key,key)
+   assert.equal(m.s.day,1)
+   if(key==='merchant'||key==='refugees')assert.ok(e.wagon.route.length)
+   if(key==='quake')assert.equal(e.marks.length,2)
+  }
+ }
+})
+test('applying a calendar change and event together starts only the selected event',()=>{
+ const m=setup(true),s=m.s
+ m.input(1,{a:'Dev',changes:{day:3,scenario:6}})
+ assert.equal(s.worldEvent.key,'merchant')
+ const id=s.worldEvent.id
+ m.input(1,{a:'Dev',changes:{waves:0}})
+ m.input(1,{a:'Dev',changes:{scenario:2}})
+ assert.equal(s.worldEvent.id,id)
+ m.input(1,{a:'Dev',changes:{day:4}})
+ assert.equal(s.worldEvent.key,'refugees')
+})
+
+test('profession skill improves harvest time and survives switching jobs',()=>{
+ const {s,workers,assign,advance,m}=workCamp(),u=workers[0]
+ s.players[0].auto=false
+ m.configure(s.players[0],{gather:10})
+ const node={x:u.x,y:u.y,k:0,ready:0}
+ s.nodes=[node]
+ assign(0,[u])
+ for(let i=0;i<4;i++){
+  node.ready=0
+  advance(20)
+  assert.equal(u.experience[0],i+1)
+ }
+ assign(1,[u]);assign(0,[u])
+ node.ready=0
+ advance(17)
+ assert.equal(u.job.total,0)
+ advance(1)
+ assert.equal(u.job.total,9)
+ const loaded=match(Math.random,m.save())
+ assert.equal(loaded.s.units.find(o=>o.id===u.id).experience[0],5)
 })

@@ -14,6 +14,46 @@ function regionAt({x,y}){
  if(Math.max(Math.abs(x),Math.abs(y))<19)return -1
  return Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0)
 }
+// Each pair follows the same compass order as the terrain and resource bonuses.
+const wildKinds=[
+ ['Glacier lynx','Ice trail · Step sideways.','#80eaff',4,22,16],
+ ['Snow owl','Freezing rain · Leave the frost before it slows you.','#aed5ff',5,26,10],
+ ['Ember scarab','Fire cross · Dodge diagonally.','#ff864c',4,28,18],
+ ['Amber tortoise','Stone shockwave · Stay inside the hollow center or retreat.','#ffc45a',2.8,28,23],
+ ['Bog toad','Poison pool · Three pulses. Keep moving.','#badd54',4.5,22,7],
+ ['Marsh leech','Life drain · Dodge to deny healing.','#ff7597',3.6,22,16],
+ ['Briar stag','Thorn volley · Move between the three trails.','#ffb479',4,26,15],
+ ['Grove spirit','Healing bloom · Restores nearby enemies. Focus the caster.','#59f5ad',4,30,0],
+ ["Rime bat","Twin frost bolts · Dodge sideways.","#98faff",5,23,14],
+ ["Sun scorpion","Burning sting · Two pulses.","#ffad49",4,25,13],
+ ["Tide crab","Pincer ring · Stay in the center.","#55efff",4,27,21],
+ ["Thorn moth","Leeching petals · Dodge to prevent healing.","#e693ff",5,28,17]
+]
+function wildSpell(f,target,t){
+ const n=f.species,[,,,reach,delay]=wildKinds[n]
+ const angle=Math.atan2(target.y-f.y,target.x-f.x)
+ const marks=[]
+ const spot=(x,y,radius,inner=0)=>marks.push({x,y,radius,inner})
+ if(n===0||n===6){
+  for(const offset of n===0?[0]:[-.55,0,.55]){
+   for(let r=.6;r<=reach+.5;r+=.65)spot(f.x+Math.cos(angle+offset)*r,f.y+Math.sin(angle+offset)*r,n===0?.56:.43)
+  }
+ }else if(n===2){
+  spot(target.x,target.y,.64)
+  for(const d of [-1.48,-.74,.74,1.48]){
+   spot(target.x+d,target.y,.56);spot(target.x,target.y+d,.56)
+  }
+ }else if(n===3)spot(f.x,f.y,3,1.05)
+ else if(n===8){
+  for(const r of [0,1.5])spot(target.x+r*Math.cos(angle),target.y+r*Math.sin(angle),.93)
+ }else if(n===10)spot(target.x,target.y,2.45,.65)
+ else if(n===11){
+  for(const d of [-1,1])spot(target.x+d*.75,target.y,1.15)
+ }else if(n===7)spot(f.x,f.y,4)
+ else spot(target.x,target.y,n===1?1.65:n===4?1.35:1)
+ f.angle=angle
+ f.cast={start:t,end:t+delay,marks}
+}
 const nodeYield=n=>yields[n.k]+(regions[regionAt(n)]?.k===n.k?1:0)
 const chartDimensions=new Map([43,64,90,128].map(edge=>{
  const chartWords=Math.ceil((2*edge+1)/32)
@@ -27,7 +67,9 @@ function surveyed(rows,o){
 }
 const animalFood={Rabbit:4,Deer:8,Hen:2}
 const animalRange=(p,a)=>a.kind==='Hen'?2:p.gun?6:1.5
-const revealed=(s,o)=>o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):o.enemy&&o.kind!=='Camp'?!!o.captain||o.kind==='King'||surveyed(s.sight,o):
+const peaceful=o=>o.allied||o.peace
+const relation=c=>c.allied?'Allied':!c.peace?'Hostile':c.trust?'Friendly':'Neutral'
+const revealed=(s,o)=>o.peace&&o.kind==='Camp'?true:o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):o.enemy&&o.kind!=='Camp'?!!o.encounter||!!o.captain||o.kind==='King'||surveyed(s.sight,o):
  o.kind==='Deposit'||o.k!=null||o.kind==='Camp'||o.kind==='Chest'?surveyed(s.chart,o):true
 const gatherTicks=16,regrowTicks=2000,mealTicks=600
 const trainingSeconds={Barracks:30,Lodge:35,Chapel:40}
@@ -87,6 +129,9 @@ const blessingCap=k=>['armor','shelter'].includes(k)?35:60
 const boon=(s,k)=>s.blessings?.[k]||0
 const boosted=(n,percent)=>Math.round(n*(100+percent)/100)
 const worldEvents={
+ quake:['Earthquake','Three tremors hit marked areas. Leave the circles or dash on impact. Repair damaged buildings with R.'],
+ invasion:['Two-front invasion','Defend opposite approaches. Eliminate the marked raiders for 30 silver and 60 XP.'],
+ legend:['Legendary hunt','A legendary boss approaches. Defeat it for 80 gold and 30 silver.'],
  moon:['Blood moon','Enemies deal 15% more damage. Kills give double gold and crafting materials.'],
  meteor:['Meteor shower','Gather gold or silver for 3 extra iron and 1 essence per harvest.'],
  merchant:['Wandering merchant','Exchange 25 team gold for 15 iron, 15 leather and 5 essence.','Trade · 25 gold'],
@@ -96,7 +141,23 @@ const worldEvents={
  bandits:['Bandit raid','Raiders take up to 30 gold. Defeat the marked thieves to recover it.'],
  fallen:['Fallen army','Fallen soldiers return as shades. Keep healers near the front.']
 }
+const eventKeys=Object.keys(worldEvents)
+const eventApproaches=e=>{
+ if(!e||e.done||e.spawned||!['legend','invasion'].includes(e.key))return []
+ const d=raidSides[e.side]
+ return (e.key==='legend'?[22]:[20,-20]).map(r=>({x:d.x*r,y:d.y*r}))
+}
 const hasEvent=(s,key)=>s.worldEvent?.key===key&&!s.worldEvent.done
+// Court identities apply to permanent kingdoms and their troops only.
+// Night raids keep the independent combat faction rules.
+const courts={
+ goblin:{name:'Copperfox League',folk:'Fox merchants',color:'#75c799',fur:'#d86d31',sigil:'◆',gift:'Receive 4 silver'},
+ orc:{name:'Stonebrook Hold',folk:'Badger builders',color:'#e0b26b',fur:'#72655e',sigil:'⚒',gift:'Receive 20 wood'},
+ undead:{name:'Moonfeather Court',folk:'Owl scouts',color:'#bb9ef8',fur:'#8f7595',sigil:'☾',gift:'Reveal nearby terrain'},
+ demon:{name:'Emberleaf Vale',folk:'Red panda cooks',color:'#fc8b69',fur:'#b34429',sigil:'✦',gift:'Receive 10 food'},
+ ice:{name:'Snowbell Haven',folk:'Hare healers',color:'#86dbf3',fur:'#e4e6df',sigil:'❄',gift:'Restore 50 HP to nearby heroes'}
+}
+const courtKey=o=>o.aid?o.banner:(o.kind==='Camp'||o.camp||o.origin)?o.faction:null
 const houses=['goblin','orc','undead','demon','ice']
 const factions={
  goblin:['Goblin clans','Quick, fragile escorts. Slow them with frost.','#bce867'],
@@ -116,16 +177,28 @@ const bosses={
  dragon:['Cinder Dragon','Flies over walls and scorches marked buildings.','#ff8046'],
  titan:['Mountain Titan','Cracks clusters of walls. Repair between slams.','#8cb9d1'],
  shadow:['Shadow Emperor','Summons hostile copies of nearby heroes.','#aa84ff'],
- devourer:['World Devourer','Calls minions, then webs, then fire as its health falls.','#fe5d92']
+ devourer:['World Devourer','Calls minions, then webs, then fire as its health falls.','#fe5d92'],
+ aurora:["Aurora Matriarch","Sidestep the ice beam, then leave the frost ring.","#91faff"],
+ sun:["Sun Pharaoh","Dodge the solar cross, then the burning core.","#ffb341"],
+ tide:["Tide Oracle","Stand in the eye, then evade the twin tides.","#4fead8"],
+ bloom:["Briar Empress","Blood petals and thorn volleys heal her on hit.","#ff8bc7"],
+ forge:["Forge Colossus","Escape the hammer blast and parallel fire lanes.","#ff8040"],
+ storm:["Storm Roc","Spread out for lightning, then dodge the beam.","#86dfff"],
+ eclipse:["Eclipse Knight","Dodge the fan, then hide in the eye.","#bf95ff"],
+ wyrm:["Void Serpent","Escape the void ring and draining petals.","#ef779d"],
+ nova:["Starbreaker","Alternates lightning, solar crosses and a starburst.","#ffdf79"]
 }
-const crownGifts={bear:'armor',warlord:'steel',spider:'swift',lich:'grace',dragon:'volley',titan:'shelter',shadow:'valor',devourer:'harvest'}
-const milestones={5:'bear',10:'warlord',15:'spider',20:'lich',30:'dragon',50:'titan',75:'shadow',100:'devourer'}
-const bossFor=day=>milestones[day]||(day>100&&day%5===0?Object.keys(bosses)[(day/5-21)%8]:day%2?'bear':null)
+const bossPatterns={"aurora":["beam","ring"],"sun":["cross","core"],"tide":["eye","rails"],"bloom":["flower","fan"],"forge":["core","rails"],"storm":["storm","beam"],"eclipse":["fan","eye"],"wyrm":["ring","flower"],"nova":["storm","cross","flower"]}
+const shrineBosses=["aurora","sun","tide","bloom"]
+const crownGifts={bear:'armor',warlord:'steel',spider:'swift',lich:'grace',dragon:'volley',titan:'shelter',shadow:'valor',devourer:'harvest',"aurora":"swift","sun":"steel","tide":"grace","bloom":"harvest","forge":"armor","storm":"volley","eclipse":"shelter","wyrm":"valor","nova":"steel"}
+const milestones={5:'bear',10:'warlord',15:'spider',20:'lich',30:'dragon',50:'titan',75:'shadow',100:'devourer',25:'forge',40:'storm',60:'eclipse',90:'wyrm',125:'nova'}
+const endlessBosses=Object.keys(bosses).filter(key=>!shrineBosses.includes(key))
+const bossFor=day=>milestones[day]||(day>100&&day%5===0?endlessBosses[(day/5-21)%endlessBosses.length]:day%2?'bear':null)
 const bossMods=['Haste','Armored','Fury']
 const countVotes=vote=>vote.cards.map((_,i)=>Object.values(vote.votes).filter(v=>v===i).length)
 
 const studies=[
- {name:'Stonework',icon:'Wall',cost:[30,10],effect:'Repair 45 HP per wood instead of 30.'},
+ {name:'Stonework',icon:'Wall',cost:[30,10],effect:'Repair 45 HP per action instead of 30.'},
  {name:'Night watch',icon:'Gate',cost:[50,25,5],goal:'banners',need:'Capture a raid banner',effect:'Each dawn restores 60 HP to every wall and gate.'},
  {name:'Hot meals',icon:'Food',cost:[15,10,0,2],effect:'Fed troops regain 4 strength per second instead of 2.'},
  {name:'Irrigation',icon:'Farm',cost:[30,20,3,6],goal:'caches',need:'Loot a camp cache',effect:'Each farm produces 1 extra food per harvest.'},
@@ -159,7 +232,9 @@ const isVillager=u=>u.kind==='Villager'
 const villagers=s=>s.units.filter(u=>isVillager(u)&&u.hp)
 const hasMarket=s=>s.build.some(b=>b.kind==='Market'&&b.hp)
 const recallLead=s=>Math.min(20,Math.floor((s.rules?.daySeconds??90)/4))
-const workerGatherTime=s=>2*gatherTime(s)
+const trades=['Woodcutter','Gold miner','Silver miner','Water carrier','Forager']
+const tradeRank=u=>Math.min(3,Math.floor((u?.experience?.[u.job?.k]||0)/4))
+const workerGatherTime=(s,u)=>Math.max(1,Math.ceil(2*gatherTime(s)*(1-.1*tradeRank(u))))
 const workRadius=2
 const workSpeed=b=>1+(b.helpers||0)*.25
 const hireCost=[0,12,0,0,4]
@@ -254,7 +329,7 @@ const worn=(p,i)=>p.equipped?.[i]||0
 const heroStyle=p=>p.gun?(worn(p,1)?'arrow':'shot'):'cut'
 const unitBonus=(s,g)=>1+.1*(s.armory?.[troopKinds.indexOf(g.kind)]||0)
 function lootFor(b){
- if(b.kind==='King')return [8,8,4]
+ if(b.kind==='King'||b.kind==='Guardian')return [8,8,4]
  if(b.captain)return [5,3,2]
  if(b.beast)return [3,3,1]
  if(b.kind==='Ogre'||b.role)return [2,1,0]
@@ -460,7 +535,7 @@ const mineYield=(b,count=mineTypes[b.ore][1])=>{
 function claimLock(s,p,m){
  if(!ageOf(s))return 'Requires Bronze Age · U'
  if(dist(p,m)>3)return 'Move within 3 tiles'
- if(m.guarded||s.units.some(u=>u.enemy&&u.hp&&(u.mineGuard===m.id||dist(u,m)<5)))return 'Clear nearby enemies'
+ if(m.guarded||s.units.some(u=>u.enemy&&u.hp&&(u.mineGuard===m.id||!peaceful(u)&&dist(u,m)<5)))return 'Clear nearby enemies'
  return ''
 }
 const plans=new Map([
@@ -481,6 +556,7 @@ function blueprintLock(s,a){
 }
 function placementError(s,p,a,{x,y}){
  const edge=(s.width-1)/2
+ if(s.shrines?.some(o=>!o.cleared&&o.x===x&&o.y===y))return 'Ancient shrine'
  const lock=blueprintLock(s,a)
  if(lock)return lock
  if(plans.has(a)&&s.build[0].lv<plans.get(a)[1])return 'Requires Keep Lv '+plans.get(a)[1]
@@ -503,7 +579,7 @@ function placementError(s,p,a,{x,y}){
  if(s.cart&&here(s.cart))return 'Caravan on tile'
  if(s.treasures?.some(o=>!o.restored&&here(o)))return 'Abandoned village'
  if(s.chests.some(here)||s.camps.some(here))return 'Chest or camp here'
- if(s.units.some(u=>u.enemy&&u.hp&&here(u)))return 'Enemy on tile'
+ if(s.units.some(u=>u.enemy&&!peaceful(u)&&u.hp&&here(u)))return 'Enemy on tile'
  const cost=costs[a],i=cost.findIndex((v,i)=>v>s.bag[i])
  return i<0?'':'Need '+(cost[i]-s.bag[i])+' more '+goods[i]
 }
@@ -547,6 +623,7 @@ const gatherTime=s=>Math.max(1,Math.round((s.rules?.gather??gatherTicks)/(1+boon
 function devFields(s,p){
  const clock=clockAt(s)
  return {
+  scenario:['World event',0,['Keep schedule',...eventKeys.map(k=>worldEvents[k][0])]],
   day:['Current day',s.day,1,9999],
   night:['Phase',+s.night,['Daylight','Night']],
   left:['Seconds left',s.left,1,3600],
@@ -640,7 +717,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
  // Camps launch raiders until the squad clears them. Each drops a shared cache.
  function expedition(){
   for(let [x,y] of [[0,10],[-14,-8],[14,-8]]){
-   const pos=freeSpot(x,y,new Set(s.chests.map(o=>cell(o.x,o.y))))
+   const pos=freeSpot(x,y,new Set([...s.chests,...(s.provinces||[])].map(o=>cell(o.x,o.y))))
    if(!pos)continue
    s.nodes=s.nodes.filter(n=>dist(n,pos)>2.3)
    let camp={...make('Camp',pos.x,pos.y,150+30*threatLevel(s.day)),enemy:true,next:s.tick+1200,dispatchDay:s.day,defenders:0}
@@ -736,9 +813,102 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
  }
  function pick(list){return list[Math.floor(random()*list.length)]}
- function startDay(){
+ // Give the first expeditions a predictable introduction. Later encounters
+ // draw without replacement from the eligible events in this match.
+ function chooseEvent(){
+  const intro={2:'merchant',3:'quake',4:'refugees',6:'invasion',9:'legend'}
+  const allowed=k=>k!==s.lastEvent&&
+   (k!=='invasion'||s.rules?.waves!==0&&!beaconActive(s))&&
+   (k!=='legend'||s.rules?.boss!==0&&!beaconActive(s)&&!milestones[s.day]&&s.day%5!==0&&!s.units.some(u=>u.kind==='King'&&u.hp))
+  if(intro[s.day]&&allowed(intro[s.day]))return intro[s.day]
+  if(!s.eventDeck?.some(allowed))s.eventDeck=Object.keys(worldEvents)
+  const key=pick(s.eventDeck.filter(allowed))
+  s.eventDeck.splice(s.eventDeck.indexOf(key),1)
+  return key
+ }
+ function prepareEvent(e){
+  const side=Math.floor(random()*4)
+  e.side=side
+  if(e.key==='merchant'||e.key==='refugees'){
+   for(let i=0;i<4;i++){
+    const d=raidSides[(side+i)%4],pos=freeSpot(d.x*19,d.y*19,new Set())
+    if(!pos)continue
+    const route=pathTo(pos,home)
+    if(!route.length)continue
+    e.side=(side+i)%4
+    e.wagon={...make('Wagon',pos.x,pos.y,100),visitor:e.key,route,travel:0,escort:0}
+    break
+   }
+  }
+  if(e.key==='quake'){
+   e.round=0;e.next=s.tick+100
+   markQuake(e)
+  }
+  if(e.key==='invasion'||e.key==='legend')e.next=s.tick+200
+ }
+ function markQuake(e){
+  const target=pick(s.build.filter(b=>b.hp&&b!==home))||home
+  const hero=pick(s.players.filter(p=>p.hp))||home
+  e.marks=[target,hero].map(({x,y})=>({x,y}))
+ }
+ function advanceEvent(t){
+  const e=s.worldEvent
+  if(!e||e.done)return
+  const w=e.wagon
+  if(w&&!w.arrived){
+   if(dist(w,home)<=2){w.arrived=true;w.route=[];return}
+   if(!w.route.length||!pass(w.route[0].x,w.route[0].y)){
+    if(w.retry>t)return
+    w.route=pathTo(w,home);w.retry=t+20
+    if(!w.route.length)return
+   }
+   const n=w.route[0],step=Math.min(.046,dist(w,n))
+   if(nearest(w,s.players,3.01))w.escort+=step
+   move(w,n.x-w.x,n.y-w.y,step)
+   w.travel+=step
+   if(dist(w,n)<.001)w.route.shift()
+  }
+  if(e.key==='quake'){
+   if(!e.marks&&t>=e.next-100)markQuake(e)
+   if(t<e.next)return
+   for(const o of [...s.players,...s.build]){
+    if(o!==home&&o.hp&&e.marks.some(m=>dist(m,o)<=2))hit({enemy:true},o,o.kind==='Hero'?18:32,0,false)
+   }
+   delete e.marks
+   e.done=++e.round===3;e.next=t+300
+   if(e.done)announce('Earthquake over')
+  }
+  if(!['invasion','legend'].includes(e.key))return
+  if(e.spawned){
+   if(!s.units.some(u=>u.encounter===e.id&&u.hp)){
+    e.done=true
+    if(e.key==='invasion'){transact(2,30);awardXP(60);announce('Invasion repelled · +30 silver · +60 XP')}
+   }
+   return
+  }
+  if(t<e.next)return
+  const d=raidSides[e.side]
+  if(e.key==='legend'){
+   if(s.units.some(u=>u.kind==='King'&&u.hp))return
+   const boss=pick(['warlord','spider','lich'].filter(k=>k!==s.lastLegend))
+   s.lastLegend=boss
+   const hp=Math.round((550+65*threatLevel(s.day))*(1+.5*(s.players.length-1)))
+   s.units.push({...make('King',d.x*22,d.y*22,hp),enemy:true,boss,mod:pick(bossMods),legendary:true,encounter:e.id,roar:t+100,powerAt:t+100})
+  }else{
+   for(const sign of [-1,1])for(let i=0;i<3+s.players.length&&s.units.length<200;i++){
+    const off=2*i-4
+    const u=make(i?'Imp':'Ogre',sign*d.x*20+d.y*off,sign*d.y*20+d.x*off,(i?42:125)+5*threatLevel(s.day))
+    s.units.push({...u,enemy:true,encounter:e.id,faction:sign===1?'orc':'goblin'})
+   }
+   if(!s.units.some(u=>u.encounter===e.id))return
+  }
+  e.spawned=true
+  announce(worldEvents[e.key][0]+' · M for map')
+ }
+ function startDay(skipEvent=false){
   if(s.calendarDay===s.day)return
   if(s.ballot)settleVote()
+  if(s.calendarDay!=null&&s.calendarDay<s.day)royalIncome()
   s.calendarDay=s.day
   delete s.worldEvent
   if(s.day%5===0){
@@ -755,21 +925,22 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    s.ballot={id:++seq,cards,votes:{},end:s.tick+Math.min(1200,clockAt(s).daylight)}
    announce('Council vote · Press K to choose a blessing')
   }
-  if(s.day%3===0){
-   const key=pick(Object.keys(worldEvents).filter(k=>k!==s.lastEvent))
-   s.lastEvent=key
-   s.worldEvent={key,id:++seq,next:s.tick+300}
-   if(key==='wolves'||key==='bandits'){
-    const count=3+Math.min(3,s.players.length)
-    const loot=key==='bandits'?Math.min(30,s.bag[1]):0
-    transact(1,-loot)
-    for(let i=0;i<count;i++){
-     const u=make('Imp',key==='wolves'?18:-18,i-2,40+4*threatLevel(s.day))
-     s.units.push({...u,enemy:true,wolf:key==='wolves',bandit:key==='bandits',loot:Math.floor(loot/count)+(i<loot%count?1:0)})
-    }
+  if(!skipEvent&&(s.day===2||s.day===4||s.day%3===0))beginEvent(chooseEvent())
+ }
+ function beginEvent(key){
+  s.lastEvent=key
+  s.worldEvent={key,id:++seq,next:s.tick+300}
+  prepareEvent(s.worldEvent)
+  if(key==='wolves'||key==='bandits'){
+   const count=3+Math.min(3,s.players.length)
+   const loot=key==='bandits'?Math.min(30,s.bag[1]):0
+   transact(1,-loot)
+   for(let i=0;i<count;i++){
+    const u=make('Imp',key==='wolves'?18:-18,i-2,40+4*threatLevel(s.day))
+    s.units.push({...u,enemy:true,wolf:key==='wolves',bandit:key==='bandits',loot:Math.floor(loot/count)+(i<loot%count?1:0)})
    }
-   announce(worldEvents[key][0]+' · Press K for details')
   }
+  announce(worldEvents[key][0]+' · Press K for details')
  }
  function settleVote(){
   const vote=s.ballot,counts=countVotes(vote)
@@ -795,13 +966,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   const e=s.worldEvent
   if(!e||e.id!==data.target||e.done||!p.hp)return
+  const bonus=e.wagon?.escort>=5
   if(e.key==='merchant'&&pay(p,[0,25])){
    s.materials??=[0,0,0]
-   const crate=[15,15,5]
+   const crate=bonus?[25,25,10]:[15,15,5]
    crate.forEach((n,i)=>s.materials[i]+=n)
   }else if(e.key==='refugees'&&pay(p,[0,0,0,0,12])){
    s.extraBeds=(s.extraBeds||0)+2
    spawnVillager(0);spawnVillager(1)
+   if(bonus){s.extraBeds++;spawnVillager(2)}
   }else if(e.key==='fire'&&pay(p,[0,0,0,5])){
    for(const b of s.build)delete b.burning
   }else return
@@ -848,6 +1021,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
      state.players?.length!==1||state.players[0].id!==1||state.build?.[0]?.kind!=='Keep'||
      !state.build[0].hp||!state.raid||!Number.isSafeInteger(state.tick)||
      !['units','nodes','chests','camps','bag','pings','fx'].every(k=>Array.isArray(state[k])))throw Error('Invalid solo save')
+  // V32 kept the surface return coordinates on the hero during expeditions.
+  delete state.ruins
+  delete state.players[0].depth
   Object.assign(s,state);seq=data.seq;home=s.build[0]
   flooded=closedWater(s)
   if(data.version<27){
@@ -931,8 +1107,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    }
   }
   reveal(home,11)
+  for(const c of s.camps)if(c.scoutingUntil>s.tick)reveal(c,19)
   for(const hero of s.players)if(hero.hp)reveal(hero,9+(ageOf(s)>=2?2:0))
-  for(const u of s.units)if(!u.enemy&&u.hp)reveal(u,5)
+  for(const u of s.units)if((!u.enemy||u.allied)&&u.hp)reveal(u,5)
   for(const b of s.build)if(b.hp&&b!==home)reveal(b,b.kind==='Watchtower'?watchSight(b):b.kind==='Outpost'?9:['Tower','Frost'].includes(b.kind)?6:2)
   s.sight=sight
   for(let i=0;i<sight.length;i++)s.chart[i]|=sight[i]
@@ -1225,9 +1402,176 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   for(const b of s.build)if(b.kind==='Mine'&&b.hp)dispatch(b)
  }
+ // Contact with distant rulers reveals their capital, not the surrounding terrain.
+ if(!s.diplomacy){
+  s.diplomacy=true
+  const capitals=s.camps.filter(c=>c.faction&&!peaceful(c)&&!c.trust&&c.defenders)
+  for(const [i,c] of capitals.slice(-2).entries()){
+   c.peace=true
+   c.trust=i===0?1:0
+   for(const u of s.units)if(u.origin===c.id||u.camp===c.id)u.peace=true
+   offerTerms(c)
+  }
+ }
+ function offerTerms(c){
+  delete c.offer
+  if(!c.peace||c.allied||!c.defenders)return
+  const alliance=c.trust>=2
+  if(!alliance&&c.traded===s.day)return
+  c.offer={id:++seq,type:alliance?'Alliance':'RealmTrade',day:s.day}
+ }
+ function sendAid(c){
+  if(!c.allied||c.aidDay===s.day||c.retryAid>s.tick)return
+  const squad=s.units.filter(u=>u.aid===c.id&&u.hp)
+  if(squad.length>=2)return
+  const gates=s.build.filter(b=>b.kind==='Gate'&&b.hp).sort((a,b)=>dist(c,a)-dist(c,b))
+  let gate,route
+  for(gate of gates.length?gates:[home]){
+   route=pathTo(c,gate)
+   if(route.length)break
+  }
+  if(!route.length){c.retryAid=s.tick+200;return}
+  c.aidDay=s.day
+  for(const kind of ['Guard','Archer']){
+   if(squad.some(u=>u.kind===kind))continue
+   const u=make(kind,c.x,c.y,kind==='Guard'?145:105)
+   const post={x:gate.x,y:gate.y}
+   if(kind==='Archer'){post.x-=Math.sign(post.x);post.y-=Math.sign(post.y)}
+   s.units.push({...u,aid:c.id,banner:c.faction,depart:s.tick+(kind==='Archer'?13:0),post,path:route.slice(),marching:true})
+  }
+  announce(courts[c.faction].name+' · Reinforcements dispatched')
+ }
+ s.provinces??=[]
+ // Treaties belong to a capital, never to unrelated wave units of the same faction.
+ function business(p,a,id,offer){
+  if(a==='Resettle'){
+   const site=s.provinces.find(o=>o.id===id)
+   if(!site||!surveyed(s.chart,site)||blocks.has(cell(site.x,site.y))||s.camps.some(c=>dist(c,site)<1))return
+   if(!pay(p,[20,10]))return
+   const b=build('Outpost',site.x,site.y,600)
+   b.gatherAt=s.tick+postInterval(1);b.village=id
+   site.post=b.id
+   return announce('Village founded · +6 food each dawn')
+  }
+  const c=s.camps.find(o=>o.id===id&&o.faction&&o.hp&&o.defenders&&revealed(s,o))
+  if(!c)return
+  const invited=a==='AcceptOffer'
+  if(invited){
+   if(!c.offer||c.offer.id!==offer||c.offer.day!==s.day)return
+   a=c.offer.type
+  }
+  if(a==='RealmTrade'){
+   if(c.traded===s.day||!pay(p,[0,0,invited?5:8]))return
+   c.traded=s.day;c.trust=(c.trust||0)+1
+   transact(0,c.allied?30:20);transact(4,c.allied?15:10)
+   offerTerms(c)
+   return announce(c.offer?'Alliance offered · O':'Trade completed')
+  }
+  if(c.allied||!(c.trust>=2)||!pay(p,[0,invited?15:25]))return
+  c.allied=true;delete c.offer;delete c.peace
+  for(const u of s.units){
+   if(u.assault===id||u.assault&&s.units.some(b=>b.bastion&&b.origin===id&&b.id===u.assault)){
+    delete u.assault;u.path=[];u.post={x:u.x,y:u.y}
+   }
+   if(u.origin!==id&&u.camp!==id)continue
+   u.allied=true;delete u.peace
+   if(!u.bastion&&!u.camp&&!u.mineGuard){
+    u.camp=id;c.defenders++;u.post={x:c.x,y:c.y}
+    u.x=c.x;u.y=c.y
+    delete u.conquest;delete u.relief;delete u.war;delete u.trail
+   }
+  }
+  announce('Alliance signed · +5 silver each dawn')
+  sendAid(c)
+ }
+ function royalIncome(){
+  for(const c of s.camps){
+   if(c.allied&&c.hp)transact(2,5)
+   if(c.peace)offerTerms(c)
+  }
+  for(const b of s.build)if(b.hp&&(b.village||b.restoredVillage))transact(4,6)
+ }
+ function sendWarband(c,day){
+  if(day%3||c.warDay===day||!c.defenders||s.units.length>=174)return
+  c.warDay=day
+  if(s.units.some(u=>u.origin===c.id&&u.war))return
+  const rival=nearest(c,s.camps.filter(o=>o.faction&&o.faction!==c.faction&&!peaceful(o)&&o.defenders),Infinity)
+  if(!rival)return
+  const trail=pathTo(c,rival)
+  if(!trail.length)return
+  for(let i=0;i<2+Math.min(2,c.holdings);i++)
+   realmUnit(c,i?'Imp':'Ogre',c,{war:rival.id,trail:trail.slice()})
+ }
+ function warStep(f){
+  const c=s.camps.find(o=>o.id===f.origin&&o.hp)
+  const site=s.camps.find(o=>o.id===f.war&&o.hp)
+  if(!c||!site||site.allied||site.faction===c.faction){
+   if(!c){f.hp=0;return}
+   f.relief=true;f.post={x:c.x,y:c.y};f.trail=pathTo(f,c)
+   delete f.war;return
+  }
+  f.cd--
+  const rival=nearest(f,s.units.filter(u=>u.hp&&(u.camp===site.id||
+   u.origin===site.id&&(u.war||u.bastion))),dist(f,site)<1.4?8:4)
+  if(rival){
+   if(dist(f,rival)<=1.2)hit(f,rival,f.kind==='Ogre'?26:15,18)
+   else move(f,rival.x-f.x,rival.y-f.y,.085)
+   return
+  }
+  if(dist(f,site)<1.4&&!site.defenders){
+   // A captured capital changes banners, preserving its buildings and mines.
+   site.faction=c.faction;site.trust=0;site.overlord=c.id
+   delete site.peace;delete site.offer
+   for(const o of [...s.units,...s.mines])if(o.origin===site.id||o.domain===site.id){o.faction=c.faction;delete o.peace}
+   f.camp=site.id;f.origin=site.id;f.post={x:site.x,y:site.y};site.defenders++
+   delete f.war;delete f.trail
+   if(revealed(s,site))announce(courts[c.faction].name+' · Capital captured')
+   return
+  }
+  const n=f.trail[0]||site
+  if(!pass(n.x,n.y)){f.trail=pathTo(f,site);if(!f.trail.length)f.war=-1;return}
+  if(dist(f,n)<.12)f.trail.shift()
+  else move(f,n.x-f.x,n.y-f.y,.09)
+ }
+ function welcomeVisitors(c){
+  if(!c.defenders||(!c.allied&&!c.trust)||c.visitDay===s.day)return
+  const guests=s.players.filter(p=>p.hp&&dist(c,p)<=3)
+  if(!guests.length)return
+  const key=c.faction
+  if(key==='ice'){
+   if(!guests.some(p=>p.hp<p.max))return
+   for(const p of guests)p.hp=Math.min(p.max,p.hp+50)
+  }else if(key==='undead')c.scoutingUntil=s.tick+200
+  else if(key==='goblin')transact(2,4)
+  else if(key==='orc')transact(0,20)
+  else if(key==='demon')transact(4,10)
+  c.visitDay=s.day;c.welcomeAt=s.tick
+  for(const p of guests)s.fx.push({x:c.x,y:c.y,X:p.x,Y:p.y,t:14,heal:true})
+  announce(courts[key].name+' · '+courts[key].gift)
+ }
+ function allyStep(u,foes){
+  u.cd--
+  const target=nearest(u,foes.filter(f=>f.kind!=='Camp'&&(!u.peace||f.war===u.camp)),u.bastion?5:4)
+  if(target&&(u.bastion||dist(u,target)<1.3)){hit(u,target,18,20);return}
+  if(u.bastion)return
+  const capital=u.camp&&s.camps.find(c=>c.id===u.camp)
+  let dest=target||u.post
+  if(capital&&!target){
+   // Walk the perimeter by day and stand watch at night. Leave visitors room.
+   const visitor=nearest(u,s.players,1.25)
+   const phase=(u.id%8)*Math.PI/4+(s.night?0:Math.floor(s.tick/90)*Math.PI/4)
+   const point={x:capital.x+2.6*Math.cos(phase),y:capital.y+2.2*Math.sin(phase)}
+   dest=pass(Math.round(point.x),Math.round(point.y))?point:u.post
+   if(visitor){
+    const angle=dist(u,visitor)<.05?phase:Math.atan2(u.y-visitor.y,u.x-visitor.x)
+    dest={x:u.x+Math.cos(angle),y:u.y+Math.sin(angle)}
+   }
+  }
+  if(dest&&dist(u,dest)>.15)move(u,dest.x-u.x,dest.y-u.y,target?.075:.043)
+ }
  function realmUnit(c,kind,pos,extra={}){
   const hp=(kind==='Ogre'?100:42)+c.level*9+6*(c.holdings||0)
-  const u={...make(kind,pos.x,pos.y,hp),enemy:true,faction:c.faction,origin:c.id,...extra}
+  const u={...make(kind,pos.x,pos.y,hp),enemy:true,allied:c.allied,faction:c.faction,origin:c.id,...extra}
   s.units.push(u)
   return u
  }
@@ -1239,6 +1583,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    if(post){
     realmUnit(c,'Tower',post,{bastion:true,hp:180,max:180})
     c.bastionBuilt=true
+   }
+  }
+  // A second fortified post extends the settlement to a held mine.
+  if(c.holdings>=2&&!c.borderPost&&c.level>=3){
+   const mine=s.mines.find(m=>m.domain===c.id)
+   const pos=freeSpot(mine.x+1,mine.y,new Set([...s.nodes,...s.mines,...s.camps,...s.units].map(o=>cell(o.x,o.y))))
+   if(pos){
+    const tower=realmUnit(c,'Tower',pos,{bastion:true,hp:140,max:140,border:mine.id})
+    c.borderPost=tower.id
    }
   }
   if(c.level===3&&day>=7&&c.holdings){
@@ -1258,6 +1611,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
  }
  function kingdomTurn(c,t,day){
   c.holdings=s.mines.filter(m=>m.domain===c.id).length
+  if(peaceful(c))welcomeVisitors(c)
+  if(c.allied){sendAid(c);return}
+  if(c.peace){c.dispatchDay=day;return}
+  sendWarband(c,day)
   expand(c,day)
   if(!c.defenders||s.units.length>=180)return
   const bastion=s.units.find(u=>u.origin===c.id&&u.bastion&&u.hp)
@@ -1281,6 +1638,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
  function territoryAI(f,speed,allies){
   const c=s.camps.find(o=>o.id===f.origin&&o.hp)
   if(!c){delete f.conquest;delete f.relief;delete f.trail;return false}
+  if(f.border&&!s.mines.some(m=>m.id===f.border&&m.domain===c.id)){f.hp=0;delete c.borderPost;return true}
   const site=f.conquest&&(s.mines.find(m=>m.id===f.conquest)||s.build.find(b=>b.kind==='Mine'&&b.id===f.conquest&&b.hp))
   if(f.conquest&&!site){
    // A player mine destroyed in battle becomes a guarded deposit with a fresh ID.
@@ -1316,16 +1674,35 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   if(defender){move(f,defender.x-f.x,defender.y-f.y,.065*speed);return true}
   if(site.domain!==c.id){
    site.domain=c.id;site.faction=c.faction
-   if(surveyed(s.chart,site))announce(factions[c.faction][0]+' · '+mineTypes[site.ore][0]+' · Occupied')
+   if(surveyed(s.chart,site))announce(courts[c.faction].name+' · '+mineTypes[site.ore][0]+' · Occupied')
   }
   f.mineGuard=site.id;f.post={x:site.x,y:site.y}
   delete f.conquest;delete f.trail
   return true
  }
+ // Independent seed keeps patrol and resource rolls stable across save migrations.
+ if(!s.shrines){
+  s.shrines=[]
+  let seed=(s.townSeed||731)>>>0
+  const roll=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed*n/4294967296)}
+  const occupied=new Set(s.nodes.map(o=>cell(o.x,o.y)))
+  const landmarks=[...s.camps,...s.mines,...s.treasures]
+  for(const [index,d] of raidSides.entries()){
+   for(let attempt=0;attempt<100;attempt++){
+    const r=24+roll(Math.min(edge-3,43)-24),l=roll(35)-17
+    const x=d.x*r+d.y*l,y=d.y*r+d.x*l
+    if(!pass(x,y)||blocks.has(cell(x,y))||occupied.has(cell(x,y))||nearest({x,y},landmarks,4))continue
+    if(!pathTo({x,y},home).length)continue
+    s.shrines.push({index,x,y,boss:shrineBosses[index]})
+    break
+   }
+  }
+ }
  survey()
  function publicView(){
-  const view={...s}
+  const view={...s,shrines:s.shrines.filter(o=>o.found),provinces:s.provinces.filter(o=>surveyed(s.chart,o))}
   for(const key of ['nodes','mines','camps','units','chests','treasures','wildlife'])view[key]=s[key].filter(o=>revealed(s,o))
+  view.contacts=s.camps.filter(c=>c.faction&&!revealed(s,c)).map(({id,faction})=>({id,faction}))
   view.units=view.units.map(u=>{if(!u.trail)return u;const {trail,...visible}=u;return visible})
   view.fx=s.fx.filter(f=>surveyed(s.sight,f))
   return view
@@ -1455,6 +1832,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    if(Array.isArray(min)?value<0||value>=min.length:value<min||value>max)return
   }
   const v=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,changes[k]??f[1]]))
+  const scenario=eventKeys[v.scenario-1]
+  if(scenario==='legend'&&(!v.boss||s.units.some(u=>u.hp&&u.kind==='King'))||
+     scenario==='invasion'&&!v.waves)return note(p,'Check boss and wave settings')
   const duration=v.night?v.nightSeconds:v.daySeconds
   if(v.limit&&v.limit<v.day||changes.left!=null&&v.left>duration)return note(p,'Check the final day and time remaining')
   const before=clockAt(s)
@@ -1516,7 +1896,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    s.origin=s.tick-((v.day-1)*cycle+phase)
    s.day=v.day;s.night=!!v.night;s.left=Math.ceil(remaining/20)
    if(newPhase){
-    startDay()
+    startDay(!!v.scenario)
     for(const u of s.units)delete u.captain
     if(enterForecast)s.raid.start=s.tick+daylight-phase
     else planRaid()
@@ -1530,7 +1910,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   if(!s.night&&s.rules.waves&&s.left<=30&&!s.raid.pattern)scoutRaid()
   survey()
-  announce('Developer settings applied')
+  if(v.scenario){
+   if(s.calendarDay!==s.day)startDay(true)
+   beginEvent(eventKeys[v.scenario-1])
+  }else announce('Developer settings applied')
  }
  function input(id,data){
   let p=s.players.find(p=>p.id==id)
@@ -1548,6 +1931,16 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   if(data.start||data.a||data.x||data.y||data.e||data.r||data.fire)s.started=true
   let {a,x1:x,y1:y}=data
   if(!a)return
+  if(a==='Challenge'){
+   const site=nearest(p,s.shrines,3)
+   if(!site?.found||site.active||site.cleared||s.rules?.boss===0)return
+   site.active=true
+   const hp=Math.round((510+35*threatLevel(s.day))*(1+.5*(s.players.length-1)))
+   s.units.push({...make('Guardian',site.x,site.y,hp),enemy:true,legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
+   announce(bosses[site.boss][0]+' · '+bosses[site.boss][1])
+   return
+  }
+  if(['RealmTrade','Alliance','Resettle','AcceptOffer'].includes(a))return business(p,a,data.target,data.offer)
   if(a==='Formation'){
    if(formations.includes(data.shape)){p.formation=data.shape;note(p,data.shape+' formation')}
    return
@@ -1587,7 +1980,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    const i=p.trophy,item=trophies[i]
    if(!item||!s.trophies?.includes(i)||!(p.energy?.[i]>=surgeCost))return
    const targets=(i===1?s.build:s.units).filter(o=>o.hp&&dist(o,p)<=surgeRadius&&
-    (i===1?['Wall','Gate'].includes(o.kind)&&o.hp<o.max:o.enemy&&o.kind!=='Camp'&&(i!==2||o.kind!=='King'&&!(o.frozenUntil>s.tick))))
+    (i===1?['Wall','Gate'].includes(o.kind)&&o.hp<o.max:o.enemy&&!peaceful(o)&&o.kind!=='Camp'&&(i!==2||o.kind!=='King'&&!(o.frozenUntil>s.tick))))
    if(!targets.length)return note(p,i===1?'No damaged walls or gates within 5 tiles':'No eligible enemies within 5 tiles')
    p.energy[i]=0
    p.surge={x:p.x,y:p.y,start:s.tick,index:i}
@@ -1635,6 +2028,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    if(!pay(p,[20,10]))return
    const post=build('Outpost',site.x,site.y,600)
    post.gatherAt=s.tick+postInterval(1)
+   post.restoredVillage=true
    site.restored=true
    announce(regions[site.region].name+' village restored · Outpost ready')
    return
@@ -1701,7 +2095,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    return
   }
   if(a==='Assault'){
-   const site=[...s.camps,...s.units.filter(u=>u.bastion)].find(o=>o.id===data.target&&o.hp&&o.vault==null&&revealed(s,o))
+   const site=[...s.camps,...s.units.filter(u=>u.bastion)].find(o=>o.id===data.target&&o.hp&&!peaceful(o)&&o.vault==null&&revealed(s,o))
    if(!site||!Array.isArray(data.ids))return
    for(const u of s.units)if(isSoldier(u)&&data.ids.includes(u.id)){
     delete u.convoy
@@ -1748,6 +2142,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    const preferred=s.nodes.find(n=>n.k===k&&n.x===data.nodeX&&n.y===data.nodeY&&surveyed(s.chart,n))
    for(const u of villagers(s)){
     if(!data.ids.includes(u.id)||u.job?.k===k&&!preferred)continue
+    delete u.manualPost;delete u.routine;delete u.station
     delete u.fix;delete u.autoFix;delete u.returnPost;delete u.workSite
     u.follow=false;u.hold=false;u.marching=false;u.path=[];u.post={x:u.x,y:u.y}
     if(k===-1)delete u.job
@@ -1773,6 +2168,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     g.hold=a=='Hold';g.follow=a=='Follow';g.path=[];g.marching=false
     g.post={x:g.x,y:g.y}
     if(isVillager(g)){
+     g.manualPost=true;delete g.routine;delete g.station
      delete g.job;delete g.autoFix;delete g.returnPost;delete g.workSite
      delete g.fix
      const site=a==='Move'&&s.build.find(b=>b.id===data.target&&b.hp&&b.x===x&&b.y===y)
@@ -2073,7 +2469,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   return d
  }
  function hit(a,b,damage,cd,direct=true){
-  if((direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
+  if(peaceful(b)&&!a.enemy||peaceful(a)&&!b.enemy||(direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
   if(direct&&a.kind==='Hero'&&b.enemy&&a.runes?.[+!!a.gun]&&worn(a,+!!a.gun)){
    if(a.gun)b.slow=Math.max(b.slow||0,s.tick+30)
    else b.ignited=s.tick+60
@@ -2083,7 +2479,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    a.charge=((a.charge||0)+1)%5
    if(!a.charge&&a.trophy===1)damage+=40
   }
-  if(b.kind==='King'&&b.exposedUntil>s.tick)damage*=2
+  if((b.kind==='King'||b.kind==='Guardian')&&b.exposedUntil>s.tick)damage*=2
   if(a.enemy){
    if(hasEvent(s,'moon')||a.mod==='Fury')damage=boosted(damage,15)
    if(a.faction==='ice'&&(b.kind==='Hero'||isSoldier(b)||isVillager(b)))b.chilled=s.tick+40
@@ -2152,11 +2548,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
      delete m.domain;delete m.faction
      for(const g of s.units)if(g.mineGuard===m.id)g.hp=0
     }
+    if(b.faction&&!s.provinces.some(o=>o.x===b.x&&o.y===b.y))s.provinces.push({id:b.id,x:b.x,y:b.y})
     s.cleared++;s.chests.push({kind:'Chest',x:b.x,y:b.y,id:++seq})
     announce('Camp cleared · Hold E beside the chest')
    }else if(b.enemy){
     if(a.enemy)return
-    if(!b.shade&&b.kind!=='King'){
+    if(!b.shade&&b.kind!=='King'&&b.kind!=='Guardian'){
      const lich=s.units.find(u=>u.boss==='lich'&&u.hp&&dist(u,b)<10)
      if(lich){
       lich.graves??=[]
@@ -2186,7 +2583,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
       announce(trophies[i].name+' unlocked · H to equip at the Keep')
      }
     }
-    awardXP(b.kind==='King'?40:b.captain?20:5)
+    awardXP(b.kind==='King'||b.kind==='Guardian'?40:b.captain?20:5)
     if(a.kind==='Hero')a.hp=Math.min(a.max,a.hp+4*a.talents[2])
     if(b.captain&&s.raid.leader===b.id&&!s.raid.cleared){
      s.raid.cleared=true;s.banners++
@@ -2195,8 +2592,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
      }
      announce('Banner captured · Hero talents available with H')
     }
-    if(b.kind=='King'){
-     s.crowns++;transact(1,40);transact(2,10)
+    if(b.kind=='King'||b.kind==='Guardian'){
+     if(b.kind==='Guardian'){
+      const site=s.shrines.find(o=>o.index===b.shrine)
+      site.active=false;site.cleared=true
+     }else s.crowns++
+     transact(1,b.legendary?80:40);transact(2,b.legendary?30:10)
      const key=b.boss||'bear'
      s.relicsWon??=[]
      if(!s.relicsWon.includes(key)){
@@ -2205,7 +2606,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
       s.blessings??={}
       s.blessings[gift]=Math.min(blessingCap(gift),boon(s,gift)+5)
      }
-     announce(bosses[key][0]+' defeated · +40 gold and +10 silver')
+     announce(b.legendary?'Legendary victory · +80 gold · +30 silver':bosses[key][0]+' defeated · +40 gold and +10 silver')
     }
    }
    if(blocks.get(cell(b.x,b.y))===b){
@@ -2220,7 +2621,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    }
   }
   if(charged&&!a.charge){
-   const nearby=s.units.filter(u=>u.enemy&&u.hp&&dist(u,b)<=3)
+   const nearby=s.units.filter(u=>u.enemy&&!peaceful(u)&&u.hp&&dist(u,b)<=3)
    const burst=(o,style)=>s.fx.push({x:o.x,y:o.y,X:o.x,Y:o.y,t:7,style})
    if(a.trophy===0){
     burst(b,'splash')
@@ -2253,6 +2654,93 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   return seen
  }
+ function patternAttack(f,t,guards){
+  const anchored=f.shrine!=null
+  if(f.exposedUntil>t)return true
+  if(t<f.powerAt)return anchored
+  const targets=[...s.players,...guards,...s.build]
+  if(!f.cast){
+   const target=nearest(f,s.players,9)||nearest(f,targets,8)
+   if(!target)return anchored
+   const cycle=bossPatterns[f.boss],spell=cycle[(f.turn||0)%cycle.length]
+   f.turn=(f.turn||0)+1
+   const marks=[],{x,y}=target
+   const spot=(x,y,radius,inner=0)=>marks.push({x,y,radius,inner})
+   const a=f.angle=Math.atan2(y-f.y,x-f.x)
+   const ray=(angle,offset=0)=>{
+    for(let r=.5;r<=10;r+=.85)spot(f.x+r*Math.cos(angle)-offset*Math.sin(angle),f.y+r*Math.sin(angle)+offset*Math.cos(angle),.77)
+   }
+   switch(spell){
+    case 'beam':ray(a);break
+    case 'rails':for(const d of [-2,0,2])ray(a,d);break
+    case 'fan':for(const d of [-.54,0,.54])ray(a+d);break
+    case 'core':spot(x,y,2.65);break
+    case 'eye':spot(x,y,4,.95);break
+    case 'ring':spot(f.x,f.y,dist(f,target)+1.4,Math.max(0,dist(f,target)-1.4));break
+    case 'cross':
+     for(let i=-4;i<=4;i++){spot(x+i,y,.86);if(i)spot(x,y+i,.86)}
+     break
+    case 'storm':
+     spot(x,y,1.65)
+     for(const u of targets)if(u!==target&&u.hp&&dist(f,u)<9&&marks.length<7)spot(u.x,u.y,1.65)
+     break
+    case 'flower':
+     spot(x,y,1.35)
+     for(let i=0;i<6;i++)spot(x+3*Math.cos(i*Math.PI/3),y+3*Math.sin(i*Math.PI/3),1.18)
+   }
+   f.cast={spell,start:t,end:t+(f.hp<f.max/2?29:38),marks}
+  }
+  if(t<f.cast.end)return true
+  for(const u of targets){
+   if(!u.hp||u.dash?.end>=t||!f.cast.marks.some(m=>dist(m,u)>=m.inner&&dist(m,u)<m.radius))continue
+   const before=u.hp
+   hit(f,u,anchored?27:34+Math.min(24,Math.floor(s.day/5)),0,false)
+   if(before===u.hp)continue
+   if(f.boss==='aurora'&&u.kind==='Hero')u.chilled=t+45
+   if(f.boss==='bloom'||f.cast.spell==='flower')f.hp=Math.min(f.max,f.hp+12)
+   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:'lightning',red:true})
+  }
+  delete f.cast
+  f.exposedUntil=t+26
+  f.powerAt=t+(f.hp<f.max/2?37:54)
+  return true
+ }
+ function wildAttack(f,t,guards){
+  const n=f.species,[,,,reach,,damage]=wildKinds[n]
+  if(!f.cast){
+   if(f.cd>0)return false
+   const target=n===7?nearest(f,s.units.filter(u=>u!==f&&u.enemy&&!peaceful(u)&&!u.bastion&&u.hp<u.max),reach):
+    nearest(f,[...s.players,...guards],reach)
+   if(!target)return false
+   wildSpell(f,target,t)
+  }
+  const cast=f.cast
+  if(t<cast.end)return true
+  // A target standing on overlapping segments only takes one hit per pulse.
+  if(n===7){
+   for(const u of s.units)if(u!==f&&u.enemy&&!peaceful(u)&&u.hp&&!u.bastion&&dist(f,u)<reach&&u.hp<u.max){
+    u.hp=Math.min(u.max,u.hp+20)
+    s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:10,heal:true})
+   }
+  }else for(const u of [...s.players,...guards]){
+   if(!u.hp||u.dash?.end>=t||!cast.marks.some(m=>{
+    const r=dist(m,u)
+    return r>=m.inner&&r<m.radius
+   }))continue
+   const before=u.hp
+   hit(f,u,damage,0,false)
+   if((n===1||n===8)&&u.hp)u.chilled=t+48
+   if(n===5||n===11)f.hp=Math.min(f.max,f.hp+before-u.hp)
+   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:7,style:['freeze','freeze','smash','smash','splash','lightning','arrow'][n],red:true})
+  }
+  f.attack=t
+  if((n===4||n===9)&&(cast.pulse||0)<(n===4?2:1)){
+   cast.pulse=(cast.pulse||0)+1;cast.start=t;cast.end=t+14
+  }else{
+   delete f.cast;f.cd=n===7?110:58
+  }
+  return true
+ }
  function wilderness(){
   exterior??=exposedTiles()
   const walls=s.build.filter(b=>b.kind==='Wall'||b.kind==='Gate')
@@ -2275,11 +2763,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
      const k=cell(x,y)
      if(Math.abs(x)>edge||Math.abs(y)>edge||!exterior.has(k)||blocks.has(k)||occupied.has(k))continue
      if(clearance({x,y})<3||s.players.some(h=>dist(h,{x,y})<4))continue
-     const kind=p.danger===3&&i===0?'Ogre':random()<.6?'Imp':'Slime'
-     s.units.push({...make(kind,x,y,(kind==='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true,hunt:p.id})
+     const region=regionAt({x,y})
+     const species=region>=0&&i<2?p.patrolTurn&&i===0?8+region:region*2+(i+(p.patrolTurn||0))%2:undefined
+     const kind=species!=null?([0,3,6].includes(species)?'Ogre':'Imp'):p.danger===3&&i===0?'Ogre':random()<.6?'Imp':'Slime'
+     s.units.push({...make(kind,x,y,(kind==='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true,hunt:p.id,species})
      occupied.add(k);break
     }
    }
+   p.patrolTurn=1-(p.patrolTurn||0)
   }
  }
  function arriveCaravan(){
@@ -2386,8 +2877,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   note(p,'Recalled · '+(group.length-1)+' troops returned')
  }
- function mend(site,t){
-  transact(0,-1)
+ function mend(site,t,paid=false){
+  if(paid)transact(0,-1)
   const amount=Math.min(site.max-site.hp,repairPower(s))
   site.hp+=amount
   site.healed=amount+(site.repaired===t?site.healed:0)
@@ -2407,13 +2898,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   if(!assigned.length)return
   const nodes=new Map(s.nodes.map(n=>[cell(n.x,n.y),n]))
   const claimed=new Set(assigned.map(u=>u.job.target))
-  const threats=s.units.filter(u=>u.enemy&&u.hp&&surveyed(s.sight,u))
+  const threats=s.units.filter(u=>u.enemy&&!peaceful(u)&&u.hp&&surveyed(s.sight,u))
   const unsafe=point=>threats.some(f=>dist(f,point)<3.5)
   const shelterSpots=new Set(workers.map(u=>cell(u.post?.x??u.x,u.post?.y??u.y)))
   const rest=s.recallWorkers?'Recalled':s.night||s.left<=recallLead(s)?'Sheltering':''
   const levels=warehouseLevels(s)
   for(const u of assigned){
    const job=u.job,k=job.k
+   if(s.night&&t%20===0&&dist(u,home)<=3)u.hp=Math.min(u.max,u.hp+4)
    if(!rest&&unsafe(u))job.fleeUntil=t+160
    const reason=rest||(job.fleeUntil>t?'Danger nearby':s.bag[k]>=storageLimit(s,k,levels)?'Storage full':'')
    let node=nodes.get(job.target)
@@ -2463,17 +2955,41 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    }
    if(u.marching){job.state='Travelling';continue}
    job.state='Gathering'
-   if(++job.progress<workerGatherTime(s))continue
+   if(++job.progress<workerGatherTime(s,u))continue
    const amount=takeHarvest(s,node,levels)
    transact(k,amount)
+   if(amount>0){u.experience??=goods.map(()=>0);u.experience[k]++}
    job.total+=amount
    job.progress=0
    delete job.target
    job.state='Searching'
   }
  }
+ // Local duty fills vacant production spots. Direct orders and repairs take priority.
+ function localShifts(workers,t){
+  const rest=s.night||s.left<=recallLead(s)||s.recallWorkers
+  const sites=s.build.filter(b=>b.hp&&b.harvest&&dist(b,home)<=9)
+  const taken=new Set(workers.map(u=>cell(u.post?.x??u.x,u.post?.y??u.y)))
+  for(const u of workers){
+   if(u.job||u.hold||u.follow||u.fix||u.workSite||u.manualPost)continue
+   if(rest&&dist(u,home)<=3&&s.night)u.hp=Math.min(u.max,u.hp+4)
+   const shift=rest?'Resting':s.left>clockAt(s).daylight/40?'Morning shift':'Afternoon shift'
+   if(u.routine===shift&&(rest||sites.some(b=>b.id===u.station)))continue
+   const available=sites.filter(b=>workers.filter(v=>v.station===b.id||v.workSite===b.id).length<2)
+   const site=!rest&&available[0]
+   if(!site&&!rest){
+    delete u.routine;delete u.station
+    continue
+   }
+   const route=pathTo(u,site||home,taken)
+   if(!route)continue
+   u.routine=shift;u.station=site?.id
+   u.path=route;u.marching=!!route.length
+   u.post=route.at(-1)||{x:u.x,y:u.y}
+   taken.add(cell(u.post.x,u.post.y))
+  }
+ }
  function dispatchRepairs(workers){
-  if(s.bag[0]<=woodReserve)return
   const claimed=new Set(workers.map(u=>u.fix))
   const sites=s.build.filter(b=>b.hp&&b.hp<b.max&&['Wall','Gate'].includes(b.kind)&&!claimed.has(b.id))
   for(const u of workers){
@@ -2500,7 +3016,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     if(!target||b.hp/b.max<target.hp/target.max)target=b
    }
    if(!target)continue
-   mend(target,t)
+   mend(target,t,true)
    shop.serviceAt=t+workshopDelay(shop)
    s.fx.push({x:shop.x,y:shop.y,X:target.x,Y:target.y,t:9,heal:true})
   }
@@ -2510,7 +3026,23 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   const t=++s.tick,{phase,daylight,cycle,day}=clockAt(s)
   if(s.rules?.limit&&day>s.rules.limit){s.completed=s.over=true;return}
   s.day=day;s.night=phase>=daylight;s.left=Math.ceil(((s.night?cycle:daylight)-phase)/20)
+  if(t%10===0&&s.rules?.boss!==0)for(const site of s.shrines){
+   if(site.found)continue
+   for(const p of s.players){
+    if(!p.hp||dist(p,site)>14)continue
+    if(dist(p,site)<6){
+     site.found=true
+     announce('Ancient shrine'+' · '+bosses[site.boss][0])
+     break
+    }
+    if(p.omen!==site.index){
+     p.omen=site.index
+     note(p,'A hidden shrine hums nearby'+' · '+(Math.abs(site.x-p.x)>Math.abs(site.y-p.y)?site.x>p.x?'East':'West':site.y>p.y?'South':'North'))
+    }
+   }
+  }
   if(s.calendarDay!==day)startDay()
+  advanceEvent(t)
   if(s.ballot&&t>=s.ballot.end)settleVote()
   if(hasEvent(s,'fire')&&t>=s.worldEvent.next){
    const sites=s.build.filter(b=>b.hp&&b!==home)
@@ -2534,7 +3066,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    for(const b of s.build)if(b.kind==='Wall'||b.kind==='Gate')b.hp=Math.min(b.max,b.hp+60)
   }
   s.pings=s.pings.filter(o=>o.end>t)
-  if(day%4===0&&phase===daylight-600&&s.rules?.waves!==0&&s.camps.some(c=>c.faction&&c.defenders))announce('Kingdom siege at nightfall')
+  if(day%4===0&&phase===daylight-600&&s.rules?.waves!==0&&s.camps.some(c=>c.faction&&!peaceful(c)&&c.defenders))announce('Kingdom siege at nightfall')
   if(!phase&&!s.camps.some(c=>c.vault==null)&&!s.chests.some(c=>!c.relicCache)){expedition();announce('New camps have appeared')}
   if(!phase){
    if(s.raid.leader&&!s.raid.cleared){
@@ -2555,7 +3087,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    announce(raidSides[lane.side].name+' · '+raid.sent+' reinforcements'+(raid.cleared?' · Banner captured, force halved':''))
   }
   if(beaconActive(s)&&t-s.beacon.start>=surgeTimes[s.beacon.wave])beaconWave()
-  const boss=bossFor(s.day)
+  const boss=s.worldEvent?.key==='legend'?null:bossFor(s.day)
   if(s.rules?.boss!==0&&phase===daylight+360&&boss&&!s.units.some(u=>u.kind==='King'&&u.hp)){
    const side=s.day%4===1?1:-1
    const hp=(430+threatLevel(s.day)*80)*(s.players.length+1)/2
@@ -2583,7 +3115,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    if(day>camp.growthDay&&camp.level<3&&camp.defenders&&s.units.length<180){
     camp.level++;camp.growthDay=day;camp.hp+=75;camp.max+=75
     const post=freeSpot(camp.x+2,camp.y+(camp.level===2?2:-2),new Set())||{x:camp.x,y:camp.y}
-    s.units.push({...make('Ogre',post.x,post.y,135),enemy:true,faction:camp.faction,camp:camp.id,post})
+    s.units.push({...make('Ogre',post.x,post.y,135),enemy:true,allied:camp.allied,peace:camp.peace,faction:camp.faction,camp:camp.id,post})
     camp.defenders++
    }
    if(t%20===0||camp.dispatchDay!==day)kingdomTurn(camp,t,day)
@@ -2592,12 +3124,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   maintain(t)
   const workers=villagers(s)
   scheduleGatherers(workers,t)
-  if(t%20===0)dispatchRepairs(workers)
+  if(t%20===0){dispatchRepairs(workers);localShifts(workers,t)}
   for(const u of workers){
    if(!u.fix)continue
    const site=s.build.find(b=>b.id===u.fix&&b.hp&&b.hp<b.max)
-   if(!site||u.autoFix&&(s.bag[0]<=woodReserve||!u.marching&&dist(u,site)>workRadius)){finishRepair(u);continue}
-   if(dist(u,site)<=workRadius&&t>=(u.fixAt||0)&&s.bag[0]){
+   if(!site||u.autoFix&&!u.marching&&dist(u,site)>workRadius){finishRepair(u);continue}
+   if(dist(u,site)<=workRadius&&t>=(u.fixAt||0)){
     mend(site,t);u.fixAt=t+40
     if(site.hp===site.max)finishRepair(u)
    }
@@ -2675,7 +3207,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     if(blocks.has(cell(axis?a:b,axis?b:a)))continue
     let kind=random()<.18?'Ogre':random()<.5?'Slime':'Imp'
     if(s.night&&(opening?elapsed%400===0:i===0&&elapsed%400<interval))kind='Flare'
-    s.units.push({...make(kind,axis?a:b,axis?b:a,(kind=='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true})
+    const zone=axis?(a>0?1:3):(a>0?2:0)
+    const species=!s.night&&i===0&&random()<.55?[zone*2,zone*2+1,8+zone][Math.floor(random()*3)]:undefined
+    if(species!=null)kind=[0,3,6].includes(species)?'Ogre':'Imp'
+    s.units.push({...make(kind,axis?a:b,axis?b:a,(kind=='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true,species})
    }
   }
   for(const b of s.build)if(b.period&&b.owner&&!b.paused){
@@ -2694,7 +3229,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    else if(!arriveCaravan())s.nextCaravan=t+200
   }
   advanceCaravan()
-  let foes=[...s.units.filter(u=>u.enemy),...s.camps.filter(c=>!c.defenders&&(c.vault==null||c.room===3))],guards=s.units.filter(u=>!u.enemy)
+  let foes=[...s.units.filter(u=>u.enemy&&!peaceful(u)),...s.camps.filter(c=>!peaceful(c)&&!c.defenders&&(c.vault==null||c.room===3))],guards=s.units.filter(u=>!u.enemy)
   for(let p of s.players){
    if(p.recalling)recall(p,t)
    if(!p.hp){p.gather=null;if(t>=p.back)Object.assign(p,{hp:p.max,x:0,y:2});continue}
@@ -2793,8 +3328,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     }
    }else if(i.r||p.repair){
     let b=i.r&&s.cart?.hp&&s.cart.hp<s.cart.max&&dist(p,s.cart)<=2?s.cart:nearest(p,s.build.filter(b=>b.hp<b.max&&(!p.repair||b.id==p.repair)),2.01)
-    if(!b||!s.bag[0])p.repair=null
-    if(b){p.work='Repairing';if(t%8==0&&t-(p.hurt||-20)>10&&pay(p,[1]))b.hp=Math.min(b.max,b.hp+repairPower(s))}
+    if(!b)p.repair=null
+    if(b){p.work='Repairing';if(t%8==0&&t-(p.hurt||-20)>10)mend(b,t)}
     else note(p,'No damage nearby')
    }else if(i.fire||p.auto||p.swing){
     const quick=p.profession===1&&skillActive(p,t)
@@ -2877,6 +3412,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    g.cd--
    if(isSoldier(g)&&g.hp<g.max&&t%20===0&&dist(g,home)<=3)g.hp=Math.min(g.max,g.hp+5)
    if(g.chilled>t&&t%2)continue
+   if(g.depart>t)continue
+   if(g.aid&&!g.arrived&&dist(g,g.post)<1.5){
+    g.arrived=true
+    if(g.kind==='Guard')announce(courts[g.banner].name+' · Allied troops at the gate')
+   }
    if(g.hold)continue
    g.post??={x:g.x,y:g.y}
    const squad=escorts.get(p?.id)
@@ -2891,7 +3431,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    const reach=role?.reach??(healer?4:ranged?5:1.3)
    const structure=o=>o.kind==='Camp'||o.bastion
    const siege=type==='Catapult'
-   const candidates=isVillager(g)?[]:healer?[...s.players,...guards].filter(o=>o.hp>0&&o.hp<o.max):
+   const candidates=g.aid?foes.filter(o=>o.kind!=='Camp'&&!o.bastion):isVillager(g)?[]:healer?[...s.players,...guards].filter(o=>o.hp>0&&o.hp<o.max):
     siege?foes.filter(o=>o.kind!=='Flare'&&o.faction!=='wing'&&o.boss!=='dragon'):foes
    let inReach=nearest(g,candidates,reach)
    if(healer){
@@ -2899,7 +3439,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    }else if(siege)inReach=nearest(g,candidates.filter(structure),reach)||inReach
    else if(type==='Cavalry')inReach=nearest(g,candidates.filter(o=>o.intercept||o.raider||o.role==='mender'),reach)||inReach
    // Siege orders stay active while the garrison protects the objective.
-   const objective=g.assault&&(s.camps.find(c=>c.id===g.assault&&c.hp)||foes.find(o=>o.id===g.assault&&o.hp))
+   const objective=g.assault&&(s.camps.find(c=>c.id===g.assault&&!peaceful(c)&&c.hp)||foes.find(o=>o.id===g.assault&&o.hp))
    if(g.assault&&!objective){
     delete g.assault;g.post={x:g.x,y:g.y};g.path=[];anchor=g.post
    }
@@ -2909,7 +3449,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
    if(type==='Engineer'&&!g.marching&&g.cd<=0&&s.bag[0]>woodReserve){
     const site=nearest(g,s.build.filter(o=>o.hp&&o.hp<o.max),4.01)
     if(site){
-     mend(site,t);g.cd=40;g.attack=t
+     mend(site,t,true);g.cd=40;g.attack=t
      s.fx.push({x:g.x,y:g.y,X:site.x,Y:site.y,t:8,heal:true})
      supportExperience(g)
     }
@@ -2966,9 +3506,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
   }
   if(t%80==0)routes=null
   const attackBonus=Math.min(15,threatLevel(s.day))
+  for(const u of s.units)if(peaceful(u)&&u.hp)allyStep(u,foes)
   const commander=foes.find(f=>f.captain)
   for(let f of foes){
    if(!f.hp||f.kind=='Camp'||f.frozenUntil>t)continue
+   if(bossPatterns[f.boss]&&patternAttack(f,t,guards))continue
+   if(f.war){warStep(f);continue}
+   if(f.species!=null&&wildAttack(f,t,guards))continue
    let speed=(f.slow>t?.42:1)
    // Keep the opening raid and final wave travel times close to the original.
    if((f.beast||f.captain||f.escort||f.siege||f.kind==='King')&&Math.max(Math.abs(f.x),Math.abs(f.y))>19)speed*=1.65
@@ -3031,7 +3575,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     }
     continue
    }
-   if(f.kind=='King'){
+   if(f.kind=='King'&&!bossPatterns[f.boss]){
     if(f.exposedUntil>t)continue
     if(!f.rockfall&&!f.wind)bossPower(f,t,guards)
     if(f.rockfall){
@@ -3094,6 +3638,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87){
     if(base){
      // Defenders intercept even long-range attackers but never join regular raids.
      let target=nearest(base,[...s.players,...guards,...s.build.filter(b=>b.kind=='Tower'||b.kind=='Frost')],6.5)
+     if(f.camp)target=nearest(f,s.units.filter(u=>u.war===f.camp),5)||target
      if(f.mineGuard)target=nearest(f,s.units.filter(u=>u.conquest===base.id&&u.origin!==f.origin),3)||target
      let dest=target||f.post
      let dx=dest.x-f.x,dy=dest.y-f.y,len=Math.hypot(dx,dy)

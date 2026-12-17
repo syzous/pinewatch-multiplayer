@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 31 • Eight Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 36 • Eight Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -208,6 +208,10 @@ dialog:has(#forge){width:min(660px,96vw);background:linear-gradient(150deg,#233e
 #partyMenu small{display:block;color:#a5e3d9;overflow-wrap:anywhere}
 #roster{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #roster span{padding:8px;border-radius:7px;background:#ffffff12;overflow-wrap:anywhere}
+#scenarioInfo:not([hidden]){display:flex;align-items:center;gap:12px;padding:10px;background:#112f36;border-radius:12px}
+#scenarioInfo canvas{width:56px;height:56px}
+#scenarioInfo small{display:block;color:#ffdb91;margin-top:5px}
+#mapEvent[hidden]{display:none}
 dialog:has(#devForm){width:min(760px,95vw);max-height:90vh;overflow:auto;background:linear-gradient(145deg,#204e51,#0c2a32)}
 #devForm fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px;border:1px solid #ffffff29;border-radius:12px;padding:12px;margin:10px 0}
 #devForm legend{font-weight:bold;color:#ffda88;padding:0 6px}
@@ -248,6 +252,8 @@ html:lang(vi) #hint{width:max-content;max-width:75vw;white-space:normal;text-ali
 #upgradePreview .missing{color:#ff9988}
 #upgradePreview button{width:100%;margin:9px 0 0;background:#eeb365;color:#123338;justify-content:center}
 #upgradePreview button:disabled{background:#38545a;color:#ddd;opacity:1;cursor:not-allowed}
+#councilBody .realm button{display:inline-block;padding:7px 10px;margin:4px 4px 0 0;font-size:12px;white-space:normal}
+#councilBody .realm.friendly{border-left:3px solid #6afad1;padding-left:10px}
 #councilBody .realm{border-bottom:1px solid #ffffff20;padding:6px 0}
 dialog:has(#kingdom){width:630px;max-height:90vh;overflow-y:auto}
 #kingdom{font-size:14px}
@@ -291,11 +297,30 @@ dialog:has(#upgradePreview){width:min(510px,95vw)}
 #unlockHelp .guideRow.recommended{grid-column:auto;padding:6px;background:#164347;border-radius:9px;gap:6px}
 #unlockHelp .recommended canvas{width:34px;height:34px}
 #unlockHelp .recommended small{font-size:12px}
+#diplomacy{border-color:#e6bd72;min-width:157px;color:#fff2c6;background:linear-gradient(130deg,#265c55,#103944);padding:6px 12px}
+#diplomacy.proposal{background:#643c60;border-color:#ffd180}
+#envoyBadge{display:block;color:#ffda84;font-size:12px}
+#envoyBadge[hidden]{display:none}
+dialog:has(#embassy){width:min(810px,95vw);max-height:90vh;overflow:auto;background:linear-gradient(140deg,#224c47,#102537);border-color:#d8ad65}
+#embassy{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:12px}
+#embassy article{padding:14px;border-radius:15px;background:#0d2833db;border:1px solid #ffffff24;border-top:3px solid var(--crest)}
+#embassy header{display:flex;align-items:center;gap:11px;color:var(--crest);font-size:16px}
+#embassy canvas{width:62px;height:62px;border-radius:50%;background:#254250;border:2px solid var(--crest)}
+#embassy i{margin-left:auto;align-self:flex-start;clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);color:#213140;background:var(--crest);font:22px serif;text-align:center;padding:6px 7px 18px;min-width:34px}
+#embassy progress{display:block;width:100%;height:9px;margin:10px 0 0;accent-color:var(--crest)}
+#embassy small{display:block;color:#c5e3df;margin-top:5px;font-size:13px;line-height:1.4}
+#embassy button{width:100%;margin-top:9px;background:#285750;font-size:14px;border-color:#d6b874;color:#ffe49d}
+.envoyNote{grid-column:1/-1;color:#ffda87;line-height:1.5}
+#wildGuide{margin:10px 0;padding:9px;border:1px solid #d9a95d77;border-radius:10px;background:#102d32}
+#wildGuide summary{cursor:pointer;color:#ffdb81}
+#wildGuide div{display:flex;align-items:center;gap:6px;font-size:12px;margin:6px 0}
+#wildGuide strong{color:#ffdda3}
+#wildGuide canvas{width:48px;height:48px;flex-shrink:0;background:#274b50;border-radius:50%}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
 <button id=supply class=float title="Team food and soldier strength"><span><span id=strength></span><progress id=readiness max=100></progress><small id=meal></small></span></button>
-<div class=float id=orders><button id=guild hidden></button><button id=economyBtn hidden><span></span></button><button id=recall hidden></button><button id=raid hidden><span></span></button><button id=surge hidden></button><button id=reward hidden></button></div>
+<div class=float id=orders><button id=diplomacy><span>⚑ Diplomacy<small id=envoyBadge role=status hidden></small></span><kbd>O</kbd></button><button id=guild hidden></button><button id=economyBtn hidden><span></span></button><button id=recall hidden></button><button id=raid hidden><span></span></button><button id=surge hidden></button><button id=reward hidden></button></div>
 <button class=float id=trade hidden><span><span id=tradeName>Caravans</span><small id=tradeDetail>Sightings · V</small><progress id=wagonHP max=200 hidden></progress></span></button>
 <button id=council class=float>✦ Fortress council · K</button><div id=danger class="float box"></div>
 <button id=campaign class=float><span><span id=campaignTitle>The Last Beacon</span><small id=campaignState>Objectives · J</small></span></button>
@@ -303,4 +328,4 @@ dialog:has(#upgradePreview){width:min(510px,95vw)}
 <div id=life class="float box"></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=31.1></script><script src=i18n.js?v=1></script><script src=game.js?v=31.0></script><script src=art.js?v=31.0></script><script src=night.js?v=31.0></script><script src=sync.js?v=26.4></script><script src=nature.js?v=27.0></script><script src=guidance.js?v=1></script><script src=client.js?v=31.1></script></html>
+<script src=vi.js?v=36></script><script src=i18n.js?v=1></script><script src=game.js?v=36></script><script src=art.js?v=36></script><script src=night.js?v=31.0></script><script src=sync.js?v=26.4></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=1></script><script src=client.js?v=36></script></html>

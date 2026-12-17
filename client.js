@@ -281,7 +281,7 @@ function updateTrade(){
   }else jobs.textContent='No caravans in sight · '+s.deliveries+' delivered'
  }
  $('escort').disabled=!teamSoldiers().length||!p.hp
- $('contractStatus').textContent=cart?cart.status+' · '+remaining+'s left · '+cart.hp+' / '+cart.max+' HP. Stay within 3 tiles. Hold R nearby to repair with wood.':'Caravans occasionally arrive at the far edge of the wilderness. Watch for a gold route on the map. You have 120 seconds from the sighting to escort the wagon home.'
+ $('contractStatus').textContent=cart?cart.status+' · '+remaining+'s left · '+cart.hp+' / '+cart.max+' HP. Stay within 3 tiles. Hold R nearby to repair for free.':'Caravans occasionally arrive at the far edge of the wilderness. Watch for a gold route on the map. You have 120 seconds from the sighting to escort the wagon home.'
 }
 function jobStatus(b){
  const k=b.kind==='Farm'?4:0
@@ -296,9 +296,10 @@ function villagerStatus(u){
  if(u.job){
   const j=u.job
   if(u.marching&&j.state!=='Travelling')return 'Returning · '+j.state
-  return j.state+(j.progress?' '+Math.floor(j.progress*100/workerGatherTime(s))+'%':'')+' · +'+j.total+' '+goods[j.k]
+  return trades[j.k]+' · Lv '+(tradeRank(u)+1)+' · '+j.state+(j.progress?' '+Math.floor(j.progress*100/workerGatherTime(s,u))+'%':'')+' · +'+j.total+' '+goods[j.k]
  }
  if(u.fix)return 'Repairing'
+ if(u.routine&&!u.marching)return u.routine
  if(!u.marching&&s.build.some(b=>b.kind==='Mine'&&u.workSite===b.id))return 'Mining'
  if(u.follow)return 'Following'
  if(u.hold)return 'Holding'
@@ -330,7 +331,7 @@ function updateWorkforce(workers){
  const recall=$('recallWorkers')
  recall.disabled=!p.hp||!s.recallWorkers&&!workers.some(u=>u.job)
  recall.textContent=s.recallWorkers?'Resume daytime gathering':'Recall gatherers'
- $('shiftRule').textContent='Gatherers search explored areas and return '+recallLead(s)+'s before night. Local duties allow repairs and production help.'
+ $('shiftRule').textContent='Gatherers search explored areas and return '+recallLead(s)+'s before night. Local duties allow repairs and production help. '+uiText('Every four harvests in a profession reduce work time by 10%, up to 30%.')
 }
 const cargoPrice=o=>price([0,...o.cargo])
 function cartMenu(w){
@@ -406,7 +407,7 @@ function economyView(){
     <button id=recallWorkers></button><small id=shiftRule></small>
     <button id=hire>Hire villager · 12 Gold + 4 Food</button>
     <button id=selectWorkers>Select villagers</button><div id=workplaces></div>
-    <small>Select villagers and right-click to move. Right-click a resource to gather its type. Each local villager within 2 tiles adds 25% speed, up to 50%. Right-click a damaged building to repair it for 1 wood every 2s per villager.</small>
+    <small>Select villagers and right-click to move. Right-click a resource to gather its type. Each local villager within 2 tiles adds 25% speed, up to 50%. Right-click a damaged building for free repairs every 2s per villager.</small>
    </article>
    <article><h3>Market</h3><div id=marketStatus></div><button id=planMarket>Build market · ${price('Market')}</button><div id=deals></div>
     <button id=planStore>Build warehouse · ${price('Warehouse')}</button>
@@ -842,7 +843,7 @@ function show(title,body){
  clear();panel.querySelector('section').innerHTML='<h2>'+title+'</h2>'+body;panel.showModal()
 }
 $('close').onclick=()=>panel.close()
-$('help').onclick=()=>show('Pinewatch 31','Q · Army roster. Train specialists at the Barracks, Lodge or Chapel. Wounded troops move slower and heal near the keep.<p>Tab · Kingdom overview. Teal carts take ore to the nearest reachable warehouse or keep. Click a cart to assign escorts. Recover lost cargo within 90 seconds.<p>Click buildings to compare upgrades. Research two projects per age with U. Level limits are 2, 3, 5 and 7. Claim mines from the Bronze Age. Select villagers and right-click a claimed mine. Level 5 towers can choose one permanent specialization.<p>Choose map size with P → New run or when creating a room. Follow dirt roads to crossings. Stand on a riverbank and hold E to fish or use Auto to fill water. Build wooden bridges with B for 30 wood. Enemies can break your bridges.<p>Press U for technology ages and Q for formations. Guarded camps grow at dawn. Seek purple vaults near the four outer edges, clear three rounds and break the entrance for relics.<p>Press K for world events, boss tactics and team votes every fifth day. Press I for equipment. Build a Blacksmith at Keep level 2 and upgrade it to unlock better gear.<p>Press B to browse building groups. Upgrade the Keep to unlock six special buildings. Idle villagers repair walls and gates down to a reserve of 20 wood. Hold stops automatic repairs.<p>Three bursts charge a trophy power. Press Y to use it within five tiles. Each trophy stores its own charge.<p>Defeat Wild Hunt beasts to earn team trophies. Press H at the Keep and equip one to power up every fifth hit.<p>Night 2 introduces acid Spitters, night 4 adds wall-breaking Rams and night 6 brings Frost Moths. Leave the colored circles before impact.<p>At half health the Bear King calls down rocks. Leave the red circles, then attack for double damage during recovery.<p>Press <b>N</b> to check the forecast and protect crops in drought or winter.<p>Press <b>B</b> for watchtowers, workshops and snares. Click a wall or gate to reinforce it. Workshops automatically repair nearby buildings while keeping 20 wood in reserve.<p>Explore four outer regions with your team. Press <b>M</b> for the chart. Find a hidden chest in each region and hold <b>E</b> beside it. Heroes and outposts reveal nine tiles around them.<p>Press <b>H</b> near the keep to choose a class or equip a relic. Use <b>Z</b> for your class ability. Stormcaller chains lightning between three enemies. Open Hero talents to invest points or refund them at the keep. Team XP comes from kills, caches and caravans.<p>Press <b>L</b> to manage villagers, storage and trade. Choose a resource per villager in the workforce list, or select villagers and right-click a resource. Manual orders cancel gathering. Right-click near production to boost speed or on a damaged building to repair it. Build a Market for trade. Build warehouses for more beds.<p>Press <b>U</b> near the keep to research team upgrades. Complete three projects to unlock <b>X</b> for Recall.<p>Press <b>V</b> for caravan sightings, <b>J</b> for the campaign and <b>P</b> to pause solo play. Normal solo games autosave in this browser. Protect the keep through endless nights. Move to begin. The first night starts after 90 seconds.<p><b>Banner raids</b> · Scouts mark the attack route 30 seconds before night. Press M for the enemy lineup. Every fifth night brings two fronts. From night 9, defeat the captain in the first 28 seconds to halve reinforcements. Check M for their approach. Press <b>G</b> to send the team’s soldiers to the threatened section. Defeat the captain before dawn and spend your talent point with <b>H</b>.</p><p><b>WASD</b> Move through buildings and gates. Scroll to zoom. Heal beside the keep.</p><p><b>Click or Space</b> Attack with sword (1.35 tiles) or gun (6 tiles). F switches. <b>T</b> Toggle automatic attacks and idle gathering. Stand within 1.5 tiles of resources with no enemies within 6 tiles. Chests still require E.</p><p>Click a hen within 2 tiles to collect eggs. Click rabbits or deer to hunt for food. Wildlife is ignored by automatic attacks.<p>Stand still and hold <b>E</b> for '+gatherTime(s)/20+'s beside a resource or <b>R</b> beside a damaged building. Repairs cost wood.</p><p><b>B</b> Build within five tiles of your hero or an outpost. Drag to lay walls. Outposts require your hero nearby. They gather and heal within four tiles. Right-click to cancel. <b>Q</b> Everyone can command all soldiers. Follow uses the hero who gave the order. Hold stops movement and attacks. Auto defend resumes local patrol. Drag to select and right-click to move. Click buildings to upgrade. Barracks train guards every 30s and lodges train archers every 35s. Troops eat every 30s. Click the troop meter for supplies. Enemy patrols intensify 4, 8 and 12 tiles from walls and gates.</p>Press <b>M</b> for expeditions and team pings. <b>C</b> dashes in your movement direction. Avoid the Bear King’s red circle. Defeated heroes return in 8 seconds. Losing the keep ends the run.')
+$('help').onclick=()=>show('Pinewatch 36','O · Diplomacy<p>Q · Army roster. Train specialists at the Barracks, Lodge or Chapel. Wounded troops move slower and heal near the keep.<p>Tab · Kingdom overview. Teal carts take ore to the nearest reachable warehouse or keep. Click a cart to assign escorts. Recover lost cargo within 90 seconds.<p>Click buildings to compare upgrades. Research two projects per age with U. Level limits are 2, 3, 5 and 7. Claim mines from the Bronze Age. Select villagers and right-click a claimed mine. Level 5 towers can choose one permanent specialization.<p>Choose map size with P → New run or when creating a room. Follow dirt roads to crossings. Stand on a riverbank and hold E to fish or use Auto to fill water. Build wooden bridges with B for 30 wood. Enemies can break your bridges.<p>Press U for technology ages and Q for formations. Guarded camps grow at dawn. Seek purple vaults near the four outer edges, clear three rounds and break the entrance for relics.<p>Press K for world events, boss tactics and team votes every fifth day. Press I for equipment. Build a Blacksmith at Keep level 2 and upgrade it to unlock better gear.<p>Press B to browse building groups. Upgrade the Keep to unlock six special buildings. Idle villagers repair walls and gates for free. Hold stops automatic repairs.<p>Three bursts charge a trophy power. Press Y to use it within five tiles. Each trophy stores its own charge.<p>Defeat Wild Hunt beasts to earn team trophies. Press H at the Keep and equip one to power up every fifth hit.<p>Night 2 introduces acid Spitters, night 4 adds wall-breaking Rams and night 6 brings Frost Moths. Leave the colored circles before impact.<p>At half health the Bear King calls down rocks. Leave the red circles, then attack for double damage during recovery.<p>Press <b>N</b> to check the forecast and protect crops in drought or winter.<p>Press <b>B</b> for watchtowers, workshops and snares. Click a wall or gate to reinforce it. Workshops automatically repair nearby buildings while keeping 20 wood in reserve.<p>Explore four outer regions with your team. Press <b>M</b> for the chart. Find a hidden chest in each region and hold <b>E</b> beside it. Heroes and outposts reveal nine tiles around them.<p>Press <b>H</b> near the keep to choose a class or equip a relic. Use <b>Z</b> for your class ability. Stormcaller chains lightning between three enemies. Open Hero talents to invest points or refund them at the keep. Team XP comes from kills, caches and caravans.<p>Press <b>L</b> to manage villagers, storage and trade. Choose a resource per villager in the workforce list, or select villagers and right-click a resource. Manual orders cancel gathering. Right-click near production to boost speed or on a damaged building to repair it. Build a Market for trade. Build warehouses for more beds.<p>Press <b>U</b> near the keep to research team upgrades. Complete three projects to unlock <b>X</b> for Recall.<p>Press <b>V</b> for caravan sightings, <b>J</b> for the campaign and <b>P</b> to pause solo play. Normal solo games autosave in this browser. Protect the keep through endless nights. Move to begin. The first night starts after 90 seconds.<p><b>Banner raids</b> · Scouts mark the attack route 30 seconds before night. Press M for the enemy lineup. Every fifth night brings two fronts. From night 9, defeat the captain in the first 28 seconds to halve reinforcements. Check M for their approach. Press <b>G</b> to send the team’s soldiers to the threatened section. Defeat the captain before dawn and spend your talent point with <b>H</b>.</p><p><b>WASD</b> Move through buildings and gates. Scroll to zoom. Heal beside the keep.</p><p><b>Click or Space</b> Attack with sword (1.35 tiles) or gun (6 tiles). F switches. <b>T</b> Toggle automatic attacks and idle gathering. Stand within 1.5 tiles of resources with no enemies within 6 tiles. Chests still require E.</p><p>Click a hen within 2 tiles to collect eggs. Click rabbits or deer to hunt for food. Wildlife is ignored by automatic attacks.<p>Stand still and hold <b>E</b> for '+gatherTime(s)/20+'s beside a resource or <b>R</b> beside a damaged building. Hero and villager repairs are free.</p><p><b>B</b> Build within five tiles of your hero or an outpost. Drag to lay walls. Outposts require your hero nearby. They gather and heal within four tiles. Right-click to cancel. <b>Q</b> Everyone can command all soldiers. Follow uses the hero who gave the order. Hold stops movement and attacks. Auto defend resumes local patrol. Drag to select and right-click to move. Click buildings to upgrade. Barracks train guards every 30s and lodges train archers every 35s. Troops eat every 30s. Click the troop meter for supplies. Enemy patrols intensify 4, 8 and 12 tiles from walls and gates.</p>Press <b>M</b> for expeditions and team pings. <b>C</b> dashes in your movement direction. Avoid the Bear King’s red circle. Defeated heroes return in 8 seconds. Losing the keep ends the run.')
 function updateParty(){
  const roster=$('roster')
  if(!roster||!panel.open)return
@@ -1267,20 +1268,35 @@ $('reward').onclick=talentView
 const settlementName=c=>['','Camp','Village','Citadel','Castle'][c.level||1]
 function territoryReport(){
  const known=s.camps.filter(c=>c.faction&&revealed(s,c))
+ const action=(a,id,label,reason='')=>'<button data-realm="'+a+'" data-site="'+id+'" '+(reason||!p.hp?'disabled':'')+'>'+label+(reason?' · '+reason:'')+'</button>'
  const lines=known.map(c=>{
-  const faction=factions[c.faction]
-  const siege=c.defenders&&s.day%4===0&&!s.night&&s.rules?.waves!==0
-  return '<div class=realm><strong style="color:'+faction[2]+'">'+faction[0]+'</strong> · '+settlementName(c)+
+  const faction=courts[c.faction],trust=c.trust||0
+  const siege=!peaceful(c)&&c.defenders&&s.day%4===0&&!s.night&&s.rules?.waves!==0
+  const trading=c.traded===s.day?'Traded today':s.bag[2]<8?'Need '+(8-s.bag[2])+' Silver':''
+  const treaty=trust<2?'Trade on two different days':s.bag[1]<25?'Need '+(25-s.bag[1])+' Gold':''
+  const war=s.units.some(u=>u.war===c.id&&revealed(s,u))
+  return '<div class="realm'+(c.allied?' friendly':'')+'"><strong style="color:'+faction.color+'">'+faction.name+'</strong> · '+settlementName(c)+
    ' ('+c.x+', '+c.y+')<small>'+c.defenders+' defenders · '+(c.holdings||0)+' occupied mines'+
-   (!c.defenders?' · Exposed':siege?' · Siege tonight':'')+'</small></div>'
+   (c.allied?' · Allied · +5 silver each dawn':war?' · Under siege':!c.defenders?' · Exposed':siege?' · Siege tonight':'')+'</small>'+
+   (c.peace?'<button data-open-diplomacy>Diplomacy · O</button>':c.defenders?action('RealmTrade',c.id,c.allied?'8 silver → 30 wood + 15 food':'8 silver → 20 wood + 10 food',trading)+
+    (c.allied?'':action('Alliance',c.id,'Alliance · 25 gold · '+Math.min(2,trust)+'/2',treaty)):'')+'</div>'
  })
- return '<article><b>Enemy kingdoms</b>'+(lines.join('')||'<small>Explore to locate enemy settlements.</small>')+
-  '<small>Destroy watchposts to stop reinforcements. Defeat mine guards to cut enemy income. Every fourth night, surviving armies march together.</small></article>'
+ const villages=(s.provinces||[]).filter(o=>surveyed(s.chart,o)).map(o=>{
+  const occupied=s.build.find(b=>b.x===o.x&&b.y===o.y)
+  return '<div class=realm>('+o.x+', '+o.y+') '+(occupied?.village?'Village · +6 food each dawn':
+   action('Resettle',o.id,'Found village · 20 wood + 10 gold',occupied?'Tile occupied':s.bag[0]<20||s.bag[1]<10?'Need more supplies':''))+'</div>'
+ })
+ return '<article><b>Living kingdoms</b><small>Trade once per day. Two trades unlock a permanent alliance. Allies stop attacking and send 5 silver each dawn.</small>'+
+  (lines.join('')||'<small>Explore to locate enemy settlements.</small>')+villages.join('')+
+  '<small>Every third day rival armies march on other capitals. Destroy a hostile capital to found a village here.</small></article>'
 }
 function enemyName(o){
- if(o.bastion)return factions[o.faction][0]+' · Watchpost'
- if(o.conquest)return factions[o.faction][0]+' · Expedition'
- if(o.relief)return factions[o.faction][0]+' · Reinforcements'
+ if(o.species!=null)return wildKinds[o.species][0]+' · '+wildKinds[o.species][1]
+ const court=courts[courtKey(o)]
+ if(court){
+  const role=o.aid?'Allied':o.war?'Warband':o.bastion?'Watchpost':o.conquest?'Expedition':o.relief?'Reinforcements':relation(o)
+  return court.name+' · '+role+(o.kind==='Camp'?' · '+o.defenders+' defenders':' · '+court.folk)
+ }
  if(o.boss)return bosses[o.boss][0]
  if(o.wolf)return 'Wolf'
  if(o.intercept)return 'Supply raider'
@@ -1382,7 +1398,7 @@ function upgradePanel(b){
 }
 function mineMenu(m){
  const [name,slots]=mineTypes[m.ore],lock=claimLock(s,p,m)
- options(name+(m.faction?' · '+factions[m.faction][0]:''),price([0,...mineYield(m)])+' / 30s · '+slots+' miners<br>Clear enemies and stand within 3 tiles to claim.<aside id=unlockHelp data-context=mine data-mine="'+m.id+'" hidden></aside>',[
+ options(name+(m.faction?' · '+courts[m.faction].name:''),price([0,...mineYield(m)])+' / 30s · '+slots+' miners<br>Clear enemies and stand within 3 tiles to claim.<aside id=unlockHelp data-context=mine data-mine="'+m.id+'" hidden></aside>',[
   ['','<span id=claimStatus>'+(lock||'Claim mine')+'</span>','Bronze Age · U',()=>send('ClaimMine',{target:m.id})]
  ])
  $('actions').firstChild.disabled=!!lock
@@ -1390,7 +1406,7 @@ function mineMenu(m){
 function inspect(b){
  focus=b.id
  const level=b.lv
- let choices=[['','Repair','1 wood per '+repairPower(s)+' HP',()=>send('Repair',{target:b.id})]]
+ let choices=[['','Repair','Free repair · +'+repairPower(s)+' HP',()=>send('Repair',{target:b.id})]]
  if(b.kind==='Blacksmith'){
   choices.unshift(['','Open inventory · I','Craft and equip gear',inventoryView])
  }
@@ -1433,7 +1449,7 @@ function stats(b){
    const names=[...plans].filter(([,v])=>v[1]===level).map(([name])=>name)
    text+='<br><b>'+(b.lv>=level?'✓ ':'')+'Keep Lv '+level+'</b> · '+names.join(', ')
   }
-  text+='<br>Idle villagers repair walls and gates automatically · 20 wood reserved'
+  text+='<br>Idle villagers repair walls and gates for free.'
  }
  if(b.kind==='Outpost'){
   const nodes=s.nodes.filter(n=>dist(n,b)<=postRadius)
@@ -1452,7 +1468,7 @@ function stats(b){
  if(b.kind=='Frost')text+='<br>Area slow · '+7*b.lv+' damage per pulse'
  if(b.harvest||b.gatherAt)text+='<br>'+jobStatus(b)+' · '+(b.helpers?b.helpers+' nearby · +'+b.helpers*25+'% speed':'Normal speed')
  const fixing=villagers(s).filter(u=>u.fix===b.id).length
- if(fixing)text+='<br>'+fixing+' repairing · '+repairPower(s)+' HP per wood'
+ if(fixing)text+='<br>'+fixing+' repairing · '+repairPower(s)+' HP · Free repair'
  if(b.kind==='Warehouse')text+='<br>Provides '+(2*b.lv)+' beds · Upgrade adds 2 beds and storage'
  if(b.period){
   let count=s.units.filter(u=>u.source==b.id).length
@@ -1514,17 +1530,121 @@ $('Sword').title='Switch weapon (F) · Click the map to attack'
 $('life').onclick=()=>menu('Hero');$('life').style.cursor='pointer';$('life').title='Upgrade hero'
 for(let g of goods){let span=document.createElement('span')
  let label=document.createElement('small');label.textContent=g;span.append(icon(g),label,document.createTextNode('0'));$('bag').append(span)}
+function openDiplomacy(){
+ if(panel.open||s.over)return
+ show('Diplomacy','<div id="embassy"></div>')
+ updateDiplomacy()
+}
+$('diplomacy').onclick=openDiplomacy
+function envoyPortrait(canvas,key){
+ const g=canvas.getContext('2d')
+ g.save();g.translate(64,118);g.scale(101,101)
+ courtCitizen(g,key,0,false,false,false,true)
+ g.restore()
+}
+let lastEnvoys='',envoyUntil=0
+function updateDiplomacy(){
+ const known=s.camps.filter(c=>c.faction&&revealed(s,c))
+ const hidden=s.contacts||s.camps.filter(c=>c.faction&&!revealed(s,c))
+ const offers=known.filter(c=>c.offer&&c.defenders)
+ const proposal=offers.some(c=>c.offer.type==='Alliance')
+ const inbox=offers.map(c=>c.offer.id).join(',')
+ if(inbox!==lastEnvoys){
+  if(offers.some(c=>!lastEnvoys.split(',').includes(String(c.offer.id))))envoyUntil=performance.now()+5000
+  lastEnvoys=inbox
+ }
+ const badge=$('envoyBadge')
+ const status=proposal?'Alliance offered':offers.length?'Trade offers · '+offers.length:''
+ if(badge.textContent!==uiText(status))badge.textContent=status
+ badge.hidden=!status
+ $('diplomacy').classList.toggle('proposal',proposal)
+ const root=$('embassy')
+ if(!panel.open||!root)return
+ const aid=s.units.filter(u=>u.aid&&u.hp)
+ const key=JSON.stringify([s.day,!!p.hp,s.bag[1],s.bag[2],known.map(c=>[c.id,c.faction,c.offer?.id,c.trust,c.traded,c.allied,c.defenders,c.visitDay]),hidden.map(c=>c.id),aid.map(u=>[u.id,u.arrived])])
+ if(root.dataset.key===key)return
+ root.dataset.key=key
+ // Keep rulers in the same slots while trading or accepting a proposal.
+ const cards=[...known,...hidden].sort((a,b)=>Number(!!peaceful(b))-Number(!!peaceful(a))||a.id-b.id)
+ root.innerHTML='<div class="envoyNote">Gold · '+s.bag[1]+' &nbsp; Silver · '+s.bag[2]+'<small>Offers refresh at dawn. Payments use shared supplies.</small></div>'
+ for(const c of cards){
+  const card=document.createElement('article'),{name,color,folk,gift,sigil}=courts[c.faction]
+  const found=known.includes(c),trust=Math.min(2,c.trust||0)
+  card.style.setProperty('--crest',color)
+  card.innerHTML='<header><canvas width="128" height="128"></canvas><div><b>'+name+'</b><small>'+relation(c)+(found?' · ('+c.x+', '+c.y+')':'')+'</small></div><i>'+sigil+'</i></header>'+
+   '<progress aria-label="Trust" max="2" value="'+trust+'"></progress><small>Trust · '+trust+' / 2</small>'
+  const info=text=>{const el=document.createElement('small');el.textContent=text;card.append(el)}
+  function action(type,label,k,cost){
+   const btn=document.createElement('button')
+   btn.textContent=label
+   btn.disabled=!p.hp||s.bag[k]<cost
+   btn.onclick=()=>send(type,{target:c.id,offer:c.offer?.id})
+   card.append(btn)
+   if(s.bag[k]<cost)info('Need '+(cost-s.bag[k])+' more '+goods[k])
+  }
+  info(folk+' · '+gift)
+  if(found&&peaceful(c))info(c.visitDay===s.day?'Visited today':c.trust?'Visit within 3 tiles once per day.':'Trade to unlock visits.')
+  if(!found)info('Explore to establish contact.')
+  else if(!c.defenders&&!c.allied)info('Exposed')
+  else{
+   if(c.allied){
+    const squad=aid.filter(u=>u.aid===c.id)
+    info('Allied · +5 silver each dawn')
+    info('At the gate · '+squad.filter(u=>u.arrived).length+' · On the way · '+squad.filter(u=>!u.arrived).length)
+   }else if(c.offer){
+    if(c.offer.type==='Alliance'){
+     info('Alliance offered · +5 silver each dawn')
+     action('AcceptOffer','Accept alliance · 15 gold',1,15)
+    }else{
+     info('Trade offered')
+     action('AcceptOffer','5 silver → 20 wood + 10 food',2,5)
+    }
+   }else if(trust>=2)action('Alliance','Alliance · 25 gold',1,25)
+   if(!c.offer&&c.defenders){
+    if(c.traded===s.day)info('Traded today')
+    else action('RealmTrade',c.allied?'8 silver → 30 wood + 15 food':'8 silver → 20 wood + 10 food',2,8)
+   }
+   if(!c.allied&&trust<2)info(c.peace?'Peaceful borders. Reach 2 trust for an alliance offer.':'Trading does not stop attacks. Reach 2 trust to sign a treaty.')
+  }
+  root.append(card)
+  envoyPortrait(card.querySelector('canvas'),c.faction)
+ }
+ const footer=document.createElement('div')
+ footer.className='envoyNote'
+ footer.textContent='Allies share vision, send 5 silver each dawn and march a guard and an archer to your gate.'
+ root.append(footer)
+}
 function councilView(){
  if(s.over||panel.open)return
  show('Fortress council','<div id="councilBody"></div>')
  updateCouncil()
 }
 $('council').onclick=councilView
+function eventStatus(e){
+ if(!e)return ''
+ if(e.done)return 'Resolved'
+ const w=e.wagon
+ if(w)return (w.arrived?'At the keep':bearing(w))+' · '+(w.escort>=5?'Escort bonus ready':'Escort '+Math.floor(w.escort)+'/5')
+ const seconds=Math.max(0,Math.ceil((e.next-s.tick)/20))
+ if(e.key==='quake')return (e.round+1)+'/3 · '+seconds+'s'
+ if(e.key==='legend'||e.key==='invasion'){
+  if(e.spawned)return 'Enemies left · '+s.units.filter(u=>u.encounter===e.id&&u.hp).length
+  return raidSides[e.side].name+(e.key==='invasion'?' + '+raidSides[(e.side+2)%4].name:'')+' · '+seconds+'s'
+ }
+ return ''
+}
+function eventDetails(e){
+ if(!e.wagon||e.done)return ''
+ const bonus=e.key==='merchant'?'Bonus · 10 iron, 10 leather and 5 essence':'Bonus · One extra villager and bed'
+ return '<small>Stay within 3 tiles for 5 tiles of travel before accepting the offer. Find the wagon on M.</small><strong>'+bonus+'</strong>'
+}
+const visitorColor=w=>w.visitor==='merchant'?'#b77829':'#677ac0'
 function updateCouncil(){
  const v=s.ballot,e=s.worldEvent,button=$('council')
  const time=v?Math.ceil((v.end-s.tick)/20):0
  const event=e&&worldEvents[e.key]
- const label=v?(v.votes[id]!=null?'Vote recorded':'Choose a blessing')+' · '+time+'s':event?event[0]:'Fortress council'
+ const status=eventStatus(e)
+ const label=v?(v.votes[id]!=null?'Vote recorded':'Choose a blessing')+' · '+time+'s':event?event[0]+(status?' · '+status:''):'Fortress council'
  const text='✦  '+label+'  ·  K'
  if(button.textContent!==uiText(text))button.textContent=text
  button.classList.toggle('voting',!!v)
@@ -1532,13 +1652,14 @@ function updateCouncil(){
  if(!root||!panel.open)return
  const faction=raidVisible(s)&&factions[s.raid.faction]
  const king=s.units.find(u=>u.kind==='King')
- const boss=king?.boss||(s.rules?.boss!==0&&bossFor(s.day))
+ const boss=king?.boss||(e?.key!=='legend'&&s.rules?.boss!==0&&bossFor(s.day))
  const prize={warlord:'Hawkeye Lodge · B',dragon:'Ember Tower · B',shadow:'Veil of dusk · H'}
  const price=e&&event[2]&&({merchant:[1,25],refugees:[4,12],fire:[3,5]})[e.key]
  const available=price&&p.hp&&s.bag[price[0]]>=price[1]
  const report=territoryReport()
  const key=JSON.stringify([report,v,e?.id,e?.done,available,s.day,faction,boss,king?.mod,s.blessings,s.relicsWon])
  if(root.dataset.key===key){
+  if($('eventStatus'))$('eventStatus').textContent=status
   if(v)$('voteTimer').textContent=time+'s'
   return
  }
@@ -1548,7 +1669,7 @@ function updateCouncil(){
  root.innerHTML=(v?
   '<b>Choose one team blessing · <span id=voteTimer>'+time+'s</span></b><div id=ballot></div><small>Most votes wins when everyone votes or time runs out. Ties go to the leftmost tied card. Change your pick until voting ends.</small>':
   '<b>Next vote · Day '+(s.day+next)+'</b><small>One shared choice every five days. Bonuses last until the end of this match.</small>')+
-  (event?'<article><b>'+event[0]+(e.done?' · Resolved':' · Day '+s.day)+'</b><div>'+event[1]+'</div>'+(price&&!e.done?'<button id=resolveEvent '+(available?'':'disabled')+'>'+event[2]+'</button>':'')+'</article>':'')+
+  (event?'<article><b>'+event[0]+(e.done?' · Resolved':' · Day '+s.day)+'</b><div id=eventStatus>'+status+'</div><div>'+event[1]+'</div>'+eventDetails(e)+(price&&!e.done?'<button id=resolveEvent '+(available?'':'disabled')+'>'+event[2]+'</button>':'')+'</article>':'')+
   '<article><b>Night '+s.day+' · Scout report</b><div>'+(faction?'<strong style="color:'+faction[2]+'">'+faction[0]+'</strong> · '+faction[1]:s.rules?.waves===0?'Raids disabled.':'Watch the map in the last 30 seconds of daylight.')+'</div>'+
   (boss?'<div><strong style="color:'+bosses[boss][2]+'">'+(king?.mod?king.mod+' ':'')+bosses[boss][0]+'</strong> · '+bosses[boss][1]+'</div><small>First defeat unlocks '+blessings[crownGifts[boss]][0]+' (+5%). '+(prize[boss]||'')+'</small>':'')+'</article>'+
   report+'<article><b>Team bonuses</b><div class=perks>'+Object.entries(s.blessings||{}).map(([k,n])=>'<span>'+blessings[k][1]+' +'+n+'%</span>').join('')+'</div><small>'+((s.relicsWon||[]).map(k=>bosses[k][0]+(prize[k]?' → '+prize[k]:'')).join(' · ')||'Defeat bosses for permanent bonuses this match.')+'</small></article>'
@@ -1562,6 +1683,8 @@ function updateCouncil(){
   btn.onclick=()=>send('Vote',{target:v.id,choice:i})
   $('ballot').append(btn)
  })
+ for(const btn of root.querySelectorAll('[data-open-diplomacy]'))btn.onclick=()=>{panel.close();openDiplomacy()}
+ for(const btn of root.querySelectorAll('[data-realm]'))btn.onclick=()=>send(btn.dataset.realm,{target:Number(btn.dataset.site)})
  if($('resolveEvent'))$('resolveEvent').onclick=()=>send('Event',{target:e.id})
 }
 function devMenu(){
@@ -1577,6 +1700,8 @@ function devMenu(){
  show('Developer controls',`<form id="devForm">
   <small>${room?'Host controls · The room keeps running. Only changed values apply.':'Simulation paused · Changes are saved with this run.'}</small>
   <div class="devQuick"><button type="button" id="dawn">Next dawn</button><button type="button" id="dusk">Start night</button><button type="button" id="fill">Fill stores</button></div>
+  ${group('World events',['scenario'])}
+  <div id="scenarioInfo" hidden></div>
   ${group('Calendar',['day','night','left','daySeconds','nightSeconds','limit','climate'])}
   <small>Developer grants can exceed storage capacity.</small>
   ${group('Shared supplies',[...goods,'gather','regrow'])}
@@ -1595,9 +1720,26 @@ function devMenu(){
  $('dawn').onclick=()=>{f.day.value=+f.day.value+1;f.night.value=0;resetTime()}
  $('dusk').onclick=()=>{f.night.value=1;resetTime()}
  $('fill').onclick=()=>{goods.forEach((k,i)=>f[k].value=Math.max(+f[k].value,storageLimit(s,i)))}
- form.onreset=()=>{$('devNote').textContent=''}
+ const preview=$('scenarioInfo')
+ f.scenario.onchange=()=>{
+  const k=eventKeys[+f.scenario.value-1]
+  preview.hidden=!k
+  preview.replaceChildren()
+  if(!k)return
+  const art=icon(({merchant:'Market',refugees:'Villager',legend:'King',quake:'Wall',invasion:'Ogre',wolves:'Imp',moon:'King',meteor:'Chest',fire:'Flare',bandits:'Imp',fallen:'Guard'})[k])
+  const info=document.createElement('div')
+  info.textContent=worldEvents[k][1]
+  const warning=document.createElement('small')
+  warning.textContent='Apply replaces the current event in this run. Existing enemies stay until defeated.'
+  info.append(warning)
+  preview.append(art,info)
+ }
+ form.onreset=()=>{$('devNote').textContent='';preview.hidden=true}
  form.onsubmit=e=>{
   e.preventDefault()
+  const scenario=eventKeys[+f.scenario.value-1]
+  if(scenario==='legend'&&(!+f.boss.value||s.units.some(u=>u.hp&&u.kind==='King'))||
+     scenario==='invasion'&&!+f.waves.value)return $('devNote').textContent='Check boss and wave settings'
   if(+f.left.value>duration())return $('devNote').textContent='Time exceeds phase length.'
   if(+f.limit.value&&+f.limit.value<+f.day.value)return $('devNote').textContent='Final day precedes current day.'
   const changes={}
@@ -1632,6 +1774,10 @@ onkeydown=e=>{
  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return
  if(e.key==='`'&&!e.repeat){net.hidden=!net.hidden;return}
  if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&e.target.tagName!=='INPUT'){
+  if(e.key.toLowerCase()==='o'&&!s.over&&(!panel.open||$('embassy'))){
+   if(panel.open)panel.close();else openDiplomacy()
+   return
+  }
   if(e.key.toLowerCase()==='i'&&!s.over&&(!panel.open||$('forge'))){
    if(panel.open)panel.close();else inventoryView()
    return
@@ -1673,7 +1819,8 @@ onkeydown=e=>{
  }
  if(panel.open||e.repeat||e.ctrlKey||e.metaKey)return
  let k=e.key.toLowerCase()
- if(k=='Escape'){place='';selected.clear();cancel()}
+ if(k==='enter'&&!place)send('Challenge')
+ else if(k=='Escape'){place='';selected.clear();cancel()}
  else if(k=='x'&&!$('recall').hidden&&!$('recall').disabled)send('Recall')
  else if(k=='y')send('Surge')
  else if(k=='z')send('Skill')
@@ -1744,6 +1891,8 @@ world.onpointerup=e=>{
  else if(hover?.kind==='Deposit')mineMenu(hover)
  else if(hover?.kind==='Freight')cartMenu(hover)
  else if(hover?.kind==='Cargo')send('RecoverCargo',{target:hover.id})
+ else if(hover?.visitor)councilView()
+ else if(hover&&(peaceful(hover)||hover.aid))openDiplomacy()
  else if(hover?.kind==='Wagon')tradeMenu()
  else if(hover?.looted){
   const site=hover
@@ -1863,13 +2012,15 @@ function draw(ms){
   let v=o.animal||o.kind=='Hero'||o.enemy||(o.owner&&!o.period||isVillager(o))?pose(o,ms):o
   let x=camX+v.x*T,y=camY+v.y*T
   if(x< -2*T||x>w+2*T||y< -T||y>h+3*T)continue
-  let [width,height]=o.specialty?[['Catapult','Cavalry'].includes(o.specialty)?1.45:1,1.46]:o.ore!=null?[1.6,1.55]:o.region!=null?[2,1.6]:size(o.kind||goods[o.k])
+  let [width,height]=o.kind==='Camp'&&o.faction?[2.8,2.35]:o.specialty?[['Catapult','Cavalry'].includes(o.specialty)?1.45:1,1.46]:o.ore!=null?[1.6,1.55]:o.region!=null?[2,1.6]:size(o.kind||goods[o.k])
   targets.push({o,x,y,w:width,h:height,motion:v,moving:ms-v.moved<72})
  }
  for(const o of [...s.freight,...s.crates]){
   const v=o.kind==='Freight'?pose(o,ms):o
   targets.push({o,x:camX+v.x*T,y:camY+v.y*T,w:1.6,h:1.35})
  }
+ const encounter=s.worldEvent?.done?null:s.worldEvent,visitor=encounter?.wagon
+ if(visitor)targets.push({o:visitor,x:camX+visitor.x*T,y:camY+visitor.y*T,w:1.75,h:1.45})
  if(s.cart){
   const v=pose(s.cart,ms)
   targets.push({o:s.cart,x:camX+v.x*T,y:camY+v.y*T,w:1.75,h:1.45})
@@ -1883,6 +2034,22 @@ function draw(ms){
  frontierShade(c,T,w,h)
  drawWaterLife(c,s,camX,camY,T,w,h,ms)
  fog(c,camX,camY,T)
+ for(const site of s.shrines||[])if(site.found)shrineArt(c,camX+site.x*T,camY+site.y*T,T,site,ms)
+ for(const u of s.units){
+  if(!(u.cast||u.wind||u.rockfall)||!revealed(s,u))continue
+  if(u.cast)castEffect(c,u,camX,camY,T)
+  if(u.wind>s.tick)spellGround(c,camX+u.x*T,camY+u.y*T,2.7*T,'#ff5937',1-(u.wind-s.tick)/30)
+  if(u.rockfall)for(const m of u.marks){
+   const color=u.spell==='spider'?'#d792ff':u.spell==='dragon'?'#ff9a33':'#ff5141'
+   spellGround(c,camX+m.x*T,camY+m.y*T,1.6*T,color,1-(u.rockfall-s.tick)/40)
+  }
+ }
+ if(visitor&&!visitor.arrived)rangeRing(c,visitor,3,'#ffe498')
+ for(const m of encounter?.marks||[]){
+  spellGround(c,camX+m.x*T,camY+m.y*T,2*T,'#ff7545',1-(encounter.next-s.tick)/100)
+  const x=camX+m.x*T,y=camY+m.y*T
+  stroke(c,[[x-T,y-T*.3],[x,y+T*.2],[x-T*.2,y+T*.5],[x+T,y+T]],'#6d3024',4)
+ }
  if(s.cart){
   rangeRing(c,s.cart,3,'#ffda78')
   c.save();c.setLineDash([T*.14,T*.17])
@@ -1891,20 +2058,20 @@ function draw(ms){
  }
  for(const hero of s.players)if(skillActive(hero,s.tick)){
   const color=heroClasses[hero.profession].color
-  rangeRing(c,hero,abilityRange(hero),color)
+  spellGround(c,camX+hero.x*T,camY+hero.y*T,T*abilityRange(hero),color,.4+.2*Math.sin(ms/450))
   const x=camX+hero.x*T,y=camY+hero.y*T
   for(let j=0;j<8;j++){
    const angle=ms*.002+j*Math.PI/4
    oval(c,x+Math.cos(angle)*T*.68,y+Math.sin(angle)*T*.3,T*.05,T*.05,color)
   }
  }
- if(p.energy?.[p.trophy]===surgeCost&&$('surge').matches(':hover'))rangeRing(c,p,surgeRadius,trophies[p.trophy].color)
+ if(p.energy?.[p.trophy]===surgeCost&&$('surge').matches(':hover'))spellGround(c,camX+p.x*T,camY+p.y*T,T*surgeRadius,trophies[p.trophy].color,.15)
  for(const hero of s.players){
   const wave=hero.surge
   if(!wave||s.tick-wave.start>=14)continue
   const progress=(s.tick-wave.start+1)/15
   c.save();c.globalAlpha=1-progress
-  rangeRing(c,wave,surgeRadius*Math.sqrt(progress),trophies[wave.index].color)
+  spellGround(c,camX+wave.x*T,camY+wave.y*T,T*surgeRadius*Math.sqrt(progress),trophies[wave.index].color,1-progress)
   c.restore()
  }
  for(const u of villagers(s))if(selected.has(u.id))rangeRing(c,u,workRadius,'#9effcf')
@@ -1958,6 +2125,13 @@ function draw(ms){
    continue
   }
   if(o.kind==='Wagon'||o.kind==='Freight'){
+   if(o.visitor){
+    wagonArt(c,x,y,T,{color:visitorColor(o)},o.travel)
+    c.save();c.textAlign='center';c.font='bold 14px sans-serif';c.lineWidth=4;c.strokeStyle='#192d36';c.fillStyle='#ffe2a0'
+    const name=uiText(worldEvents[o.visitor][0]+' · K')
+    c.strokeText(name,x,y-1.35*T);c.fillText(name,x,y-1.35*T);c.restore()
+    continue
+   }
    wagonArt(c,x,y,T,o.kind==='Freight'?{color:'#228d84'}:contracts[o.job],o.travel)
    const h=y-1.3*T
    stroke(c,[[x-T*.6,h],[x+T*.6,h]],'#2a2b24',7)
@@ -1992,13 +2166,8 @@ function draw(ms){
    c.fillStyle='#a5fffa';c.font='bold .47px serif';c.textAlign='center'
    c.fillText('✦',0,-.5+.05*Math.sin(ms/300));c.restore()
   }else{
-   if(o.level>=2&&o.kind==='Camp')for(let i=1;i<o.level;i++)
-    sprite(c,'Camp',x+(i===1?-1.35:.35)*T,y-1.35*T,T,T)
-   if(o.level===4&&o.kind==='Camp'){
-    sprite(c,'Tower',x-T*1.75,y-1.8*T,T,T*1.35)
-    sprite(c,'Tower',x+T*.75,y-1.8*T,T,T*1.35)
-   }
-   if(o.ore!=null)mineArt(c,o,x,y,T)
+   if(o.kind==='Camp'&&o.faction)courtHall(c,o,x,y,T,ms)
+   else if(o.ore!=null)mineArt(c,o,x,y,T)
    else drawItem(c,o,x,y,o.captain?T*1.26:T,ms,v.moving,v.motion,o.kind==='Wall'&&wallCells.has(cell(o.x,o.y-1)))
   }
   if(isSoldier(o)&&o.assault&&selected.has(o.id)){
@@ -2021,28 +2190,41 @@ function draw(ms){
    c.lineWidth=2;c.strokeStyle='#c1faff';c.stroke()
    c.fillStyle='#efffff';c.font='bold 17px sans-serif';c.fillText('❄',x-7,y-.8*T)
   }
-  if(o.faction&&(o.bastion||o.kind==='Camp'||o.conquest||o.relief)){
+  if(o.banner||o.faction&&(o.bastion||o.conquest||o.relief||o.war)){
    const top=y-v.h*T*.86
    stroke(c,[[x,top],[x,top-.52*T]],'#492e25',3)
-   c.fillStyle=factions[o.faction][2];c.beginPath();c.moveTo(x,top-.52*T)
+   c.fillStyle=courts[o.banner||o.faction].color;c.beginPath();c.moveTo(x,top-.52*T)
    c.lineTo(x+.46*T,top-.38*T);c.lineTo(x,top-.24*T);c.fill()
   }
   if(o.role)raidInsignia(c,o,x,y,T,ms)
+  if(o.village||o.restoredVillage){
+   sprite(c,'Farm',x-.95*T,y-.65*T,.82*T,.7*T)
+   sprite(c,'Lodge',x+.2*T,y-.95*T,.92*T,.98*T)
+  }
   if(o.kind==='Keep'&&s.beacon)drawBeacon(c,x,y,T,ms,s.beacon.wonAt)
-  if(o.hold||o.kind=='Camp'){
-   const label=uiText(o.hold?'HOLD':o.vault!=null?'Vault '+o.room+'/3 · '+(o.defenders?o.defenders+' left':o.room===3?'Exposed':'Approach'):(o.faction?factions[o.faction][0]+' · ':'')+settlementName(o)+' · '+(o.defenders?o.defenders+' defenders':'Exposed'))
+  if(o.kind==='Camp'&&o.faction){
+   const color=o.allied?'#8dffe1':o.peace?(o.trust?'#c3f39a':'#ffe396'):'#ffab95'
+   const label=uiText(relation(o)+' · '+courts[o.faction].name)
+   c.save();c.font='bold 12px sans-serif';c.textAlign='center'
+   const width=Math.min(192,c.measureText(label).width+16)
+   const top=y-T*(2.23+.075*(o.level||1))-14
+   c.fillStyle=peaceful(o)?'#112f35ec':'#482831ed'
+   c.beginPath();c.roundRect(x-width/2,top-11,width,20,9);c.fill()
+   c.fillStyle=color;c.fillText(label,x,top+3,width-12);c.restore()
+  }else if(o.hold||o.kind=='Camp'){
+   const label=uiText(o.hold?'HOLD':o.vault!=null?'Vault '+o.room+'/3 · '+(o.defenders?o.defenders+' left':o.room===3?'Exposed':'Approach'):(peaceful(o)?relation(o)+' · ':'')+(o.faction?factions[o.faction][0]+' · ':'')+settlementName(o)+' · '+(o.defenders?o.defenders+' defenders':'Exposed'))
    c.save();c.font='bold 12px sans-serif';c.textAlign='center'
    const top=y-T*v.h-8,width=c.measureText(label).width+14
-   c.fillStyle=o.hold?'#16373c':'#572e42';c.beginPath();c.roundRect(x-width/2,top-12,width,19,7);c.fill()
+   c.fillStyle=o.hold||peaceful(o)?'#16373c':'#572e42';c.beginPath();c.roundRect(x-width/2,top-12,width,19,7);c.fill()
    c.fillStyle=o.faction?factions[o.faction][2]:'#ffdf9d';c.fillText(label,x,top+2);c.restore()
   }
   if(isVillager(o)&&o.job&&(o.job.progress||selected.has(o.id)||o===hover)){
    const top=y-T*1.12
    c.save();c.textAlign='center';c.font='bold 12px sans-serif'
-   const text=uiText(goods[o.job.k]),width=c.measureText(text).width+16
+   const text=uiText(trades[o.job.k]+' · Lv '+(tradeRank(o)+1)),width=c.measureText(text).width+16
    c.fillStyle='#12333e';c.beginPath();c.roundRect(x-width/2,top-14,width,20,7);c.fill()
    c.fillStyle='#ffe496';c.fillText(text,x,top)
-   if(o.job.progress)stroke(c,[[x-width/2,top+5],[x-width/2+width*o.job.progress/workerGatherTime(s),top+5]],'#9eefbe',3)
+   if(o.job.progress)stroke(c,[[x-width/2,top+5],[x-width/2+width*o.job.progress/workerGatherTime(s,o),top+5]],'#9eefbe',3)
    c.restore()
   }
   if(o===p&&p.gather){
@@ -2069,7 +2251,7 @@ function draw(ms){
    c.fillStyle='#ffdb86';c.fillText(uiText(o.plan),x,y+T*.19+12);c.restore()
   }
   if(o.helpers||o.repaired>s.tick-40||isVillager(o)&&o.fix){
-   const label=uiText(isVillager(o)?(o.autoFix?'Auto repair':o.marching?'Moving':s.bag[0]?'Repairing':'Need wood'):o.repaired>s.tick-40?'+'+o.healed+' HP':'+'+o.helpers*25+'% speed')
+   const label=uiText(isVillager(o)?(o.autoFix?'Auto repair':o.marching?'Moving':'Repairing'):o.repaired>s.tick-40?'+'+o.healed+' HP':'+'+o.helpers*25+'% speed')
    c.save();c.font='bold 12px sans-serif';c.textAlign='center'
    const width=c.measureText(label).width+14,top=y-T*size(o.kind)[1]-6
    c.fillStyle='#103d38';c.beginPath();c.roundRect(x-width/2,top-12,width,19,7);c.fill()
@@ -2079,20 +2261,12 @@ function draw(ms){
    const elapsed=s.tick-o.triggered
    if(elapsed<14){
     const radius=T*defenseRadius.Snare*elapsed/14
-    oval(c,x,y,radius,radius,'#ba72ef40');c.strokeStyle='#ffc8ff';c.lineWidth=2;c.stroke()
+    spellGround(c,x,y,radius,'#ba72ef',elapsed/14)
    }
    c.save();c.font='bold 13px sans-serif';c.textAlign='center'
    oval(c,x,y,14,12,'#282038');c.fillStyle='#ffe0ff';c.fillText(Math.ceil((o.readyAt-s.tick)/20)+'s',x,y+4);c.restore()
   }
-  if(o.wind>0){
-   oval(c,x,y,2.7*T,2.7*T,'#ff361c44')
-   c.lineWidth=3;c.strokeStyle='#ffdf90';c.stroke()
-   oval(c,x,y,T*2.7*Math.min(1,(30-o.wind+s.tick)/30),T*2.7*Math.min(1,(30-o.wind+s.tick)/30),'#ff543655')
-  }
-  if(o.pulse&&s.tick-o.pulse<12){
-   let r=(s.tick-o.pulse)*T/3
-   oval(c,x,y,r,r,'#84f6ff22');c.strokeStyle='#aef7ff';c.lineWidth=3;c.stroke()
-  }
+  if(o.pulse&&s.tick-o.pulse<12)spellGround(c,x,y,(s.tick-o.pulse)*T/3,'#84f6ff',.4)
   if(o.slow>s.tick)oval(c,x,y,T*.45,T*.18,'#81efffaa')
   if(o.kind=='Chest'||o.yieldAt>s.tick-30&&o.yieldAt){
    c.font='bold 14px sans-serif';c.fillStyle=moonlight>.5?'#ecfaff':'#163b3e';c.textAlign='center'
@@ -2116,18 +2290,12 @@ function draw(ms){
  }
  swallows(c,camX,camY,T,ms,moonlight)
  drawWeather(c,w,h,ms)
- for(const u of s.units)if(u.cast&&revealed(s,u))castEffect(c,u,camX,camY,T)
  for(const king of s.units)if(king.rockfall){
   c.save()
   for(const mark of king.marks){
-   const x=camX+mark.x*T,y=camY+mark.y*T,r=T*1.6
+   const x=camX+mark.x*T,y=camY+mark.y*T
    const progress=Math.min(1,Math.max(0,1-(king.rockfall-s.tick)/40))
-   oval(c,x,y,r,r,'#ff302938')
-   c.strokeStyle='#ff6552';c.lineWidth=3;c.stroke()
-   c.beginPath();c.arc(x,y,r,-Math.PI/2,Math.PI*(2*progress-.5))
-   c.strokeStyle='#ffe296';c.lineWidth=5;c.stroke()
-   oval(c,x,y,r*progress,r*progress,'#ff422244')
-   if(progress>.65){
+   if(progress>.65&&king.spell!=='spider'){
     const fall=(progress-.65)/.35
     c.save()
     c.translate(x,y-6*T*(1-fall*fall))
@@ -2180,7 +2348,7 @@ function draw(ms){
  let tip=$('tip')
  if(hover&&!drag&&!place&&!panel.open){
   let o=hover
-  tip.innerHTML=isSoldier(o)?'<span translate=no>'+soldierName(o)+'</span> · '+soldierRole(o)+'<small>'+ranks[rankOf(o)]+' · '+(o.xp||0)+' XP · '+o.hp+' / '+o.max+' HP · Lv '+o.lv+(wounded(o)?' · Wounded':'')+' · Q</small>':o.cargo?cargoPrice(o)+'<small>'+(o.kind==='Freight'?o.status+' · Escort cart':'Recover cargo')+'</small>':o.ore!=null?mineTypes[o.ore][0]+(o.faction?' · '+factions[o.faction][0]:'')+'<small>'+(o.kind==='Mine'?'Click to manage':claimLock(s,p,o)||'Claim mine')+'</small>':o.vault!=null?regions[o.vault].name+' vault<small>Approach within 4 tiles. Clear three chambers, destroy the entrance and hold E for relics.</small>':o.animal?wildlifeTip(o):o.region!=null?regions[o.region].name+' village<small>'+(o.looted?'Click to restore · 20 Wood · 10 Gold':'Hold E nearby to claim treasure')+'</small>':isVillager(o)?'Villager '+o.id+' · '+o.hp+' HP<small>'+villagerStatus(o)+' · L for jobs</small>':o.kind==='Wagon'?contracts[o.job].name+'<small>'+o.hp+' HP · Hold R to repair</small>':(o.beast||enemyName(o)|| (o.captain?'Banner captain':o.role?raidRoles[o.role]:o.kind=='King'?'Bear King':o.plan||o.kind||goods[o.k]))+'<small>'+(o.kind=='Camp'&&o.defenders?'Defeat all '+o.defenders+' defenders first':o.kind=='Chest'?'Hold E nearby to loot':o.k!=null?(villagers(s).some(u=>selected.has(u.id))?'Right-click to gather '+goods[o.k]:harvestAmount(s,o)?'Hold E for '+gatherTime(s)/20+'s · +'+harvestAmount(s,o):goods[o.k]+' storage full'):o.hp+' / '+o.max+' HP'+(s.build.includes(o)?(o.helpers?' · +'+o.helpers*25+'% speed':' · Click to manage'):isSoldier(o)?' · '+ranks[rankOf(o)]+' · '+(o.xp||0)+' XP · Lv '+o.lv+' · '+s.strength+'% strength':''))+'</small>'
+  tip.innerHTML=o.visitor?worldEvents[o.visitor][0]+'<small>'+eventStatus(s.worldEvent)+' · K</small>':isSoldier(o)?'<span translate=no>'+soldierName(o)+'</span> · '+soldierRole(o)+'<small>'+ranks[rankOf(o)]+' · '+(o.xp||0)+' XP · '+o.hp+' / '+o.max+' HP · Lv '+o.lv+(wounded(o)?' · Wounded':'')+' · Q</small>':o.cargo?cargoPrice(o)+'<small>'+(o.kind==='Freight'?o.status+' · Escort cart':'Recover cargo')+'</small>':o.ore!=null?mineTypes[o.ore][0]+(o.faction?' · '+factions[o.faction][0]:'')+'<small>'+(o.kind==='Mine'?'Click to manage':claimLock(s,p,o)||'Claim mine')+'</small>':o.vault!=null?regions[o.vault].name+' vault<small>Approach within 4 tiles. Clear three chambers, destroy the entrance and hold E for relics.</small>':o.animal?wildlifeTip(o):o.region!=null?regions[o.region].name+' village<small>'+(o.looted?'Click to restore · 20 Wood · 10 Gold':'Hold E nearby to claim treasure')+'</small>':isVillager(o)?'Villager '+o.id+' · '+o.hp+' HP<small>'+villagerStatus(o)+' · L for jobs</small>':o.kind==='Wagon'?contracts[o.job].name+'<small>'+o.hp+' HP · Hold R to repair</small>':(o.beast||enemyName(o)|| (o.captain?'Banner captain':o.role?raidRoles[o.role]:o.kind=='King'?'Bear King':o.plan||o.kind||goods[o.k]))+'<small>'+(o.kind=='Camp'&&o.defenders?'Defeat all '+o.defenders+' defenders first':o.kind=='Chest'?'Hold E nearby to loot':o.k!=null?(villagers(s).some(u=>selected.has(u.id))?'Right-click to gather '+goods[o.k]:harvestAmount(s,o)?'Hold E for '+gatherTime(s)/20+'s · +'+harvestAmount(s,o):goods[o.k]+' storage full'):o.hp+' / '+o.max+' HP'+(s.build.includes(o)?(o.helpers?' · +'+o.helpers*25+'% speed':' · Click to manage'):isSoldier(o)?' · '+ranks[rankOf(o)]+' · '+(o.xp||0)+' XP · Lv '+o.lv+' · '+s.strength+'% strength':''))+'</small>'
   Object.assign(tip.style,{display:'block',left:Math.min(w-255,tx+16)+'px',top:Math.min(h-85,ty+14)+'px'})
  }else tip.style.display='none'
  world.style.cursor=hover?'pointer':'crosshair'
@@ -2190,7 +2358,7 @@ let last=-100
 function hud(buildHint){
  soundtrack.update(s,p)
  let home=s.build[0]
- if(!s.over){campaignHud();updateCouncil();updateTrade();updateGuild();updateEconomy();updateKingdom();refreshArmy();updateConstruction()}
+ if(!s.over){campaignHud();updateDiplomacy();updateCouncil();updateTrade();updateGuild();updateEconomy();updateKingdom();refreshArmy();updateConstruction()}
  const pickups=(p.pickups||[]).filter(o=>o.end>s.tick)
  const salvage=s.salvage?.until>s.tick?s.salvage:null
  const key=pickups.map(o=>o.end).join('-')+'|'+(salvage?.items.join(',')||'')
@@ -2231,32 +2399,41 @@ function hud(buildHint){
  $('hint').textContent=!p.hp?'Reviving in '+Math.ceil((p.back-s.tick)/20)+'s':buildHint?buildHint:place?'Place '+place+' · Shift for multiple · Esc to cancel':p.gather?p.work:p.until>s.tick&&p.msg!='Protect the keep'?p.msg:selected.size?selected.size+' selected · Right-click to move · Q for orders':!s.started?'WASD to move · Drag to select troops · Click a building to manage':p.until>s.tick?p.msg:p.work|| (s.night?'Defend the keep!':s.nodes.some(n=>n.ready<=s.tick&&dist(n,p)<1.5&&harvestAmount(s,n)>0)?'Hold E to gather':'Click to attack · F to switch · B to build')
  $('Dash').querySelector('kbd').textContent=p.cool>s.tick?Math.ceil((p.cool-s.tick)/20)+'s':'C'
  $('Dash').disabled=p.cool>s.tick
- $('notice').style.display=s.until>s.tick?'flex':'none'
- $('notice').textContent=s.event||''
+ const notification=lastEnvoys&&performance.now()<envoyUntil&&!s.over?'Diplomacy · O · '+$('envoyBadge').textContent:''
+ const notice=s.until>s.tick?s.event:notification
+ $('notice').style.display=notice?'flex':'none'
+ $('notice').textContent=notice||''
  if(!place&&p.hp&&!p.gather&&onShore(s,p))$('hint').textContent='Hold E to fish · Auto fills water · B to build a bridge'
  if(!place&&villagers(s).some(u=>selected.has(u.id))&&p.hp)$('hint').textContent='Right-click a resource to gather, a damaged building to repair, or ground to move · L for jobs'
  if(!place&&s.cart&&!s.started)$('hint').textContent='Move to begin · M to find the wagon · Follow the gold route'
  if(!place&&hover?.animal&&p.hp&&!(p.until>s.tick&&p.msg!=='Protect the keep'))$('hint').textContent=hover.kind==='Hen'?'Click nearby hens for eggs · 2 food':'Click to hunt · '+animalFood[hover.kind]+' food · Range '+animalRange(p,hover)
  if(!place&&nightStart&&!s.started)$('hint').textContent='Night preview · Move to start the first wave'
- const boss=s.units.find(o=>o.kind=='King')
+ const boss=s.units.find(o=>o.kind==='Guardian'&&revealed(s,o)&&dist(p,o)<12)||s.units.find(o=>o.kind=='King')
  if(s.keepTrial&&!place&&s.tick<180)$('hint').textContent='Click the Keep to upgrade · B for building groups · Watch the south gate'
  if(s.hunt&&!s.started)$('hint').textContent='Wild Hunt · Move to begin · Dodge the colored circles'
  if(p.chilled>s.tick&&!place)$('hint').textContent='Chilled · Movement −45% · '+((p.chilled-s.tick)/20).toFixed(1)+'s'
  if(s.bossPractice&&!s.started)$('hint').textContent='Bear King practice · Move to begin · C to dash'
- const goal=boss||visibleLoot().sort((a,b)=>dist(p,a)-dist(p,b))[0]||s.chests.find(o=>revealed(s,o))||s.camps.filter(o=>revealed(s,o)).sort((a,b)=>dist(p,a)-dist(p,b))[0]
- let k=goal?.kind||'Keep'
+ const goal=boss||visibleLoot().sort((a,b)=>dist(p,a)-dist(p,b))[0]||s.chests.find(o=>revealed(s,o))||s.camps.filter(o=>!peaceful(o)&&revealed(s,o)).sort((a,b)=>dist(p,a)-dist(p,b))[0]
+ let k=goal?.boss?'King':goal?.kind||'Keep'
  if($('quest').dataset.kind!==k){
   $('quest').dataset.kind=k
   $('quest').replaceChildren(icon(k),document.createElement('span'))
  }
- const phase=boss&&(boss.rockfall?(boss.spell==='spider'?'Webs · Move!':boss.spell==='dragon'?'Fire · Move!':'Rockfall · Move!'):boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':(boss.mod?boss.mod+' ':'')+bosses[boss.boss||'bear'][0])
- const deadline=boss&&(boss.rockfall||boss.wind||boss.exposedUntil)
+ const phase=boss&&(boss.cast?'Dodge the spell!':boss.rockfall?(boss.spell==='spider'?'Webs · Move!':boss.spell==='dragon'?'Fire · Move!':'Rockfall · Move!'):boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':(boss.legendary?'Legendary · ':'')+(boss.mod?boss.mod+' ':'')+bosses[boss.boss||'bear'][0])
+ const deadline=boss&&(boss.cast?.end||boss.rockfall||boss.wind||boss.exposedUntil)
  const timer=deadline>s.tick?' '+((deadline-s.tick)/20).toFixed(1)+'s':''
  $('quest').lastChild.innerHTML=goal?(goal.region!=null?'✦ '+regions[goal.region].name:goal===boss?phase+timer+'<br><progress max="'+boss.max+'" value="'+boss.hp+'"></progress>':k=='Chest'?'Recover the cache':goal.vault!=null?'Explore the vault':'Raid a camp')+'<small>'+bearing(goal)+' · M for map</small>':'Explore the frontier<small>'+charted+'% charted · M</small>'
  if(!place&&goal&&goal.kind=='Chest'&&dist(p,goal)<1.6)$('hint').textContent=goal.region!=null?'Hold E to claim treasure · +30 XP':'Hold E to loot the team cache'
+ const altar=s.shrines?.find(o=>o.found&&!o.active&&!o.cleared&&dist(o,p)<3)
+ if(altar&&p.hp&&!place&&s.rules?.boss!==0)$('hint').textContent=bosses[altar.boss][0]+' · Enter to challenge · +80 Gold · +30 Silver'
  paintMap($('mini'))
  if(panel.open&&$('overview')){
   paintMap($('overview'),true)
+  const active=s.worldEvent,mapEvent=$('mapEvent')
+  if(mapEvent){
+   mapEvent.hidden=!active
+   if(active)mapEvent.textContent=[worldEvents[active.key][0],eventStatus(active),'K'].filter(Boolean).join(' · ')
+  }
   if($('expedition'))$('expedition').textContent=charted+'% charted · '+(s.treasures||[]).filter(o=>o.looted).length+'/4 treasures · '+s.vaults+'/4 vaults beyond 30 tiles'
   $('score').textContent=s.banners+' banners · '+s.build.filter(b=>b.kind==='Outpost').length+' outposts · '+s.cleared+' camps cleared · '+s.kills+' kills · '+s.crowns+' kings defeated'
  }
@@ -2297,11 +2474,13 @@ function paintMap(el,big=false){
   c.save()
   for(const city of s.camps){
    if(!city.faction||!revealed(s,city))continue
-   const color=factions[city.faction][2]
+   const color=city.allied?'#6afad1':courts[city.faction].color
    const x=pos(city.x),y=pos(city.y),radius=(3+city.level)*z
    oval(c,x,y,radius,radius,color+'30')
    c.strokeStyle=color;c.lineWidth=1.5;c.stroke()
    c.setLineDash([4,4])
+   const column=s.units.find(u=>u.war===city.id&&revealed(s,u))
+   if(column)stroke(c,[[pos(column.x),pos(column.y)],[x,y]],'#ff8972',2)
    for(const mine of s.mines||[])if(mine.domain===city.id&&revealed(s,mine)){
     stroke(c,[[x,y],[pos(mine.x),pos(mine.y)]],color,2)
    }
@@ -2312,7 +2491,12 @@ function paintMap(el,big=false){
  for(let o of [...(s.mines||[]),...s.nodes,...s.build,...s.units,...s.players,...s.camps,...s.chests,...visibleLoot(true)]){
   if(o.ready>s.tick||!revealed(s,o))continue
   const x=pos(o.x),y=pos(o.y),special=['King','Camp','Chest'].includes(o.kind)
-  if(o.ore!=null){
+  if(o.kind==='Camp'&&o.faction){
+   oval(c,x,y,big?14:4,big?14:4,o.allied?'#6afad1':o.peace?'#ffd580':'#f67f61')
+   if(big)courtHall(c,o,x,y+8,10,0)
+  }else if(peaceful(o)||o.aid){
+   oval(c,x,y,big?4:2,big?4:2,o.peace?'#f5d38d':'#6afad1')
+  }else if(o.ore!=null){
    const r=big?10:3
    oval(c,x,y,r,r,o.kind==='Mine'?'#0f7a64':'#432839')
    c.strokeStyle=o.faction?factions[o.faction][2]:o.ore===4?'#de92ff':o.ore%2?'#cff4ff':'#ffce46';c.lineWidth=2;c.stroke()
@@ -2359,6 +2543,26 @@ function paintMap(el,big=false){
   if(big&&o.kind==='Freight')wagonArt(c,x,y+6,13,{color:'#228d84'})
   else if(big)sprite(c,'Chest',x-9,y-9,18,18)
  }
+ for(const site of s.shrines||[])if(site.found&&!site.cleared)shrineArt(c,pos(site.x),pos(site.y),big?12:5,site,0)
+ const encounter=s.worldEvent?.done?null:s.worldEvent,visitor=encounter?.wagon
+ if(visitor){
+  const x=pos(visitor.x),y=pos(visitor.y)
+  if(big)stroke(c,[visitor,...visitor.route].map(o=>[pos(o.x),pos(o.y)]),'#ffefae',2)
+  oval(c,x,y,big?14:4,big?14:4,'#ffe093')
+  if(big)wagonArt(c,x,y+7,16,{color:visitorColor(visitor)},visitor.travel)
+ }
+ for(const start of eventApproaches(encounter)){
+  const x=pos(start.x),y=pos(start.y),color=encounter.key==='legend'?'#ffce64':'#ff795e'
+  c.save();c.setLineDash([4,4])
+  stroke(c,[[x,y],[pos(start.x*.45),pos(start.y*.45)]],color,2);c.restore()
+  oval(c,x,y,big?13:4,big?13:4,color)
+  if(big)sprite(c,encounter.key==='legend'?'King':'Ogre',x-12,y-12,24,24)
+ }
+ for(const m of encounter?.marks||[])oval(c,pos(m.x),pos(m.y),2*z,2*z,'#ff5338aa')
+ for(const u of s.units)if(u.encounter&&u.hp){
+  oval(c,pos(u.x),pos(u.y),big?10:4,big?10:4,u.legendary?'#ffd362':'#ff604d')
+  if(big)sprite(c,u.kind,pos(u.x)-10,pos(u.y)-10,20,20)
+ }
  if(s.cart){
   const x=pos(s.cart.x),y=pos(s.cart.y)
   c.save();c.setLineDash([z,z*.45])
@@ -2379,14 +2583,36 @@ function paintMap(el,big=false){
 function mapView(){
  show((surroundings[s.setting]||'Frontier map')+' · '+s.width+' × '+s.width,`<div id=score></div><div id=strategy>
   <canvas width=552 height=552 id=overview></canvas>
-  <aside><b id=raidTitle></b><div id=raidInfo></div><button id=rally hidden></button><button id=flank hidden></button>
-  <b>Enemy kingdoms · K</b>Colored lines link occupied mines to enemy settlements.
+  <aside><b id=mapEvent hidden></b><b id=raidTitle></b><div id=raidInfo></div><button id=rally hidden></button><button id=flank hidden></button>
+  ${s.rules?.boss===0?'':'<small>Seek a shrine in each region, 24–42 tiles from the center.</small>'}
+  <details id=wildGuide><summary>Regional enemies</summary></details>
+  <b>Living kingdoms · K</b>Teal marks allies. Red dashed lines show warbands approaching a capital.
   <b>Map orders</b>Click to ping for 7s. Right-click to move ${selected.size?selected.size+' selected troops':'all team troops'}. Teal rings mark outposts.
   <b id=expedition></b>Hold E for treasure and 30 XP. Click the village afterward to restore an outpost. Dim ground is explored.
   <small>Hold E on the bank to fish. Auto fills water. Build bridges with B for 30 wood.</small>
   <small>+1 yield · North silver, east gold, south water, west wood.</small>
   <small>Press K for boss tactics and council votes. Dodge marked areas with C and strike exposed bosses for double damage.</small></aside>
  </div>`)
+ const guide=$('wildGuide')
+ raidSides.forEach((side,i)=>{
+  const site=s.shrines?.find(o=>o.index===i&&o.found)
+  {
+   const title=document.createElement('b')
+   title.textContent=side.name+' · '+regions[i].name+(site?' · '+bosses[site.boss][0]+(site.cleared?' · Defeated':''):'')
+   guide.append(title)
+  }
+  for(const species of [2*i,2*i+1,8+i]){
+   const [name,hint]=wildKinds[species]
+   const row=document.createElement('div'),image=document.createElement('canvas')
+   image.width=image.height=100
+   const ctx=image.getContext('2d')
+   ctx.translate(50,84);ctx.scale(60,60)
+   wildernessArt(ctx,{species},0,false)
+   const text=document.createElement('span')
+   text.innerHTML='<strong>'+name+'</strong><br>'+hint
+   row.append(image,text);guide.append(row)
+  }
+ })
  $('rally').onclick=()=>{panel.close();rally()}
  $('flank').onclick=()=>{panel.close();rally(true)}
  updateRaid()

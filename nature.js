@@ -26,19 +26,19 @@ function meadowLife(c,cx,cy,scale,w,h,ms,light,climate){
  for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
   if(!x||!y||water.has(cell(x,y)))continue
   const hash=Math.imul((x+37)*1237+(y+41)*727,1597334677)>>>0
-  if(hash%5<2)continue
+  if(hash%5<3)continue
   const px=x+(hash%101-50)*.009,py=y+((hash>>>8)%101-50)*.009
   const wild=Math.abs(x)>7||Math.abs(y)>4
-  const size=(wild?.16:.09)+((hash>>>16)%11)*.006
+  const size=(wild?.095:.07)+((hash>>>16)%11)*.005
   const wind=breeze(px,py,t)*(storm?.95:.62)
-  const count=scale<30?3:5
+  const count=scale<30?3:3+(hash>>>17)%3
   for(let i=0;i<count;i++){
-   const blade=blades[i%3],dx=(i-(count-1)*.5)*.054
+   const blade=blades[i%3],dx=(i-(count-1)*.5)*.038
    const height=size*(.65+((hash>>>(i+5))%7)*.067)
    const base=px+dx,tip=base+dx*.9+wind*height
-   blade.moveTo(base-.02,py)
+   blade.moveTo(base-.014,py)
    blade.quadraticCurveTo(base,py-height*.72,tip,py-height)
-   blade.quadraticCurveTo(base+.034,py-height*.38,base+.02,py)
+   blade.quadraticCurveTo(base+.024,py-height*.38,base+.014,py)
   }
   if(hash%13===0&&!snow){
    const fx=px+wind*size,fy=py-size

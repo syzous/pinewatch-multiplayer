@@ -30,7 +30,43 @@ Staffed mines send teal carts to the fastest reachable warehouse or keep. Gold a
 
 From day 2, distant shipments can attract raiders. Select soldiers and click a cart to assign escorts. With no selection, all soldiers are assigned. Other movement orders release escorts. Click dropped cargo within two tiles before it expires after 90 seconds.
 
-## V29 · Enemy kingdoms
+## V36 · Hidden shrines and new bosses
+
+Explore north, east, south and west, 24–42 tiles out along each axis. Watch for a directional clue within 14 tiles. Approach within six tiles to mark the shrine on the team map (**M**). Stand within three tiles and press **Enter** to challenge the guardian. It stays at the shrine while the normal night raids continue. Each victory awards 80 gold and 30 silver on top of normal loot. Shrines reset with the match.
+
+| Region | New patrol enemy | Guardian | Tactic |
+| --- | --- | --- | --- |
+| Frostpine | Rime bat | Aurora Matriarch | Sidestep the beam, then change your distance from the guardian. |
+| Amber Hills | Sun scorpion | Sun Pharaoh | Dodge diagonally and keep moving past the blast. |
+| Reedwater | Tide crab | Tide Oracle | Wait in the center of the ring, then slip between the waves. |
+| Elderwood | Thorn moth | Briar Empress | Avoid the petals and fan of thorns to deny healing. |
+
+## V35.1 · Kingdom visitors
+
+Press **O** for each ruler’s portrait, banner, and hospitality. Friendly and allied guards patrol in daylight, keep watch at night, and make room for visitors. Trade with a neutral ruler to become friendly. Hostile kingdoms still require an alliance for safe visits.
+
+Bring a living hero within three tiles of a guarded friendly or allied capital for a shared daily benefit. Copperfox gives 4 silver, Stonebrook gives 20 wood, Emberleaf gives 10 food, Moonfeather scouts the surrounding area for 10 seconds, and Snowbell restores up to 50 HP to each visiting hero. Snowbell waits until someone needs healing.
+
+## V35 · Regional enemies and free repairs
+
+Hold **R** near a damaged building or caravan, or choose Repair on a building. Heroes and villagers need no wood. Idle villagers automatically repair walls and gates. Select a villager and right-click a damaged structure for a direct order. Workshops and military engineers still consume wood and keep a reserve of 20.
+
+Press **M** and expand **Quái vật theo vùng** for illustrated enemy and dodge tips. Venture at least 19 tiles from the center to encounter regional patrols. Northern lynxes and owls use ice, eastern scarabs and tortoises attack in crosses and rings, southern toads and leeches poison or drain life, and western stags and spirits fire thorns or heal their pack. Some daytime visitors approach the fortress from their native direction. The tinted ground shows where a skill will land. Particles move inward as impact approaches.
+
+## V34.1 · Diplomacy
+
+Press **O** or click **Ngoại giao** above the other orders on the right. A new standard match has one friendly and one neutral contact. The remaining rulers are hostile and must be discovered before trading. Friendly rulers start with one trust point. Neutral rulers start with zero. Both respect peaceful borders.
+
+A trade invitation costs 5 silver for 20 wood and 10 food and grants one trust. At two trust the ruler offers a permanent alliance for 15 gold. Offers renew at dawn. Acceptance spends shared resources once. A guard and archer march from each allied capital to the nearest reachable gate. They defend it independently and missing troops are replaced at dawn. The panel tracks arrivals and troops en route.
+
+## V34 · Living kingdoms
+
+- **L** assigns a profession to each gatherer. Every four successful harvests in the same profession cut the base gathering time by 10%, up to 30%. Experience persists when you switch jobs. Local workers help nearby farms and sawmills during the day, then return to rest. Manual orders take priority.
+- **K** lists discovered capitals. For hostile kingdoms, spend 8 silver once per capital per day for 20 wood and 10 food. After two trading days, spend 25 gold to form an alliance for the rest of the match. Allies stop attacking, grant vision, send 5 silver each dawn and offer 30 wood and 15 food per trade. Trade alone does not end hostilities.
+- Every third day, independent armies target rival capitals. Defenders fight back. The victor takes the capital and its mines. A level-three settlement controlling two mines can build an additional border tower. **M** shows allies in teal and visible invading armies with dashed red lines.
+- Destroy a hostile capital and open **K** to found a village on its ruins for 20 wood and 10 gold. Each surviving village outpost, including restored frontier villages, provides 6 food at dawn.
+
+## Enemy kingdoms
 
 Use **M** to trace colored lines from discovered settlements to their occupied mines. Open **K** to check defenders, territory and siege warnings. Goblins move faster and steal gold that can be recovered on defeat. Orcs break walls, undead revive once, demons burn buildings and the Ice Clan slows troops and heroes.
 
@@ -166,13 +202,20 @@ The benchmark uses stationary heroes with automatic attacks. Upgraded teams rall
 
 ## Fortress council and world events
 
+In solo play or as the room host with developer controls enabled, press **F2** and select **World events** to review an illustrated event description. **Apply** replaces the current event in the live match. Existing enemies remain. Leave **Keep schedule** selected to change other settings without overriding the event. The next dawn resumes the normal schedule.
+
+Press **M** during a warning to see the expected approach of a legendary boss or both invasion fronts. Once the enemies appear, their markers follow their actual positions.
+
 Press **K** to see the active event, vote, review team bonuses and scout the next boss. The game keeps running while the council is open.
 
-- **Every three days** an event runs until the next dawn. Watch for a blood moon, meteor shower, merchant, refugees, wolves, wildfire, bandits or fallen soldiers. Any living player can pay for the merchant, refugees or firefighting once from shared supplies.
+- **V33 event schedule** introduces a merchant on day 2, earthquakes on day 3, refugees on day 4, a two-front invasion on day 6 and a legendary hunt on day 9. From day 12, an event is drawn every third day from a shuffled pool of 11. Offers close at dawn. Disabling waves or bosses also disables the matching invasion or hunt.
+- **Visitors** can be found on M. Click the wagon or open K. One living player can accept the offer for the whole team. Before paying, accompany the wagon within three tiles for five tiles of travel to earn extra materials or a third villager with a bed.
+- **Earthquakes** give five seconds of warning per tremor. Dodge the marked areas and repair damage with R. The keep is immune.
+- **Invasions and hunts** give ten seconds of warning. Clear both fronts before dawn for 30 silver and 60 XP. Legendary bosses are enhanced versions of the Warlord, Spider Queen and Necromancer. They replace the ordinary Bear King that day and drop 80 gold and 30 silver in addition to normal kill loot.
 - **Every five days** choose among three randomly drawn upgrades. Cards range from Common to Mythic. Voting closes once everyone votes or after 60 seconds, whichever comes first. Shorter daylight periods shorten the vote. Plurality wins and ties favor the leftmost tied card, including when nobody votes. Solo choices apply immediately. Damage reduction caps at 35% per category and other bonuses at 60%. Supplies replace exhausted cards.
 - **From night 2** the scout report identifies the faction 30 seconds before nightfall. The seven factions unlock progressively. Marked escorts have faction abilities. Use watchtowers against tunneling miners and keep ranged defenders near the keep for flyers.
 
-Bosses arrive 18 seconds after dark. Bear Kings still appear on ordinary odd nights. A surviving boss prevents a second one from spawning. Each first victory gives the whole team a 5 percentage point bonus up to the category cap. All unlocks reset on a new match.
+Bosses arrive 18 seconds after dark. Bear Kings still appear on ordinary odd nights. A surviving night boss prevents a second one from spawning. Each first victory gives the whole team a 5 percentage point bonus up to the category cap. All unlocks reset on a new match.
 
 | Night | Boss | Counterplay and special unlocks |
 | --- | --- | --- |
@@ -180,10 +223,15 @@ Bosses arrive 18 seconds after dark. Bear Kings still appear on ordinary odd nig
 | 10 | Goblin Warlord | Slow summons. Unlock the Hawkeye Lodge at Keep level 2. |
 | 15 | Spider Queen | Leave web circles before they slow the group. |
 | 20 | Necromancer | Eliminate the summoner before nearby enemies rise as shades. |
+| 25 | Forge Colossus | Evade hammer blasts and parallel fire lanes. |
 | 30 | Cinder Dragon | Protect the inner fortress from flight and fire. Unlock the Ember Tower at Keep level 3. |
+| 40 | Storm Roc | Spread out for lightning and sidestep the beam. |
 | 50 | Mountain Titan | Repair clustered walls after impacts. |
+| 60 | Eclipse Knight | Dodge the fan and take shelter inside the ring. |
 | 75 | Shadow Emperor | Defeat the hero doubles. Equip the Veil of dusk with H near the keep. |
+| 90 | Void Serpent | Change distance for the ring and evade the draining petals. |
 | 100 | World Devourer | Adapt to summons, webs and fire as its health falls. |
+| 125 | Starbreaker | Alternate between spreading out, dodging diagonally and avoiding petals. |
 
 After night 100, every fifth night cycles through the bosses with a random Haste, Armored or Fury modifier.
 

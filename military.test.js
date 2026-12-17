@@ -153,7 +153,7 @@ test('the roster and school panels draw all specialists and send the selected tr
   art.slice(art.indexOf('function oval('),art.indexOf('function paintRegions('))+
   art.slice(art.indexOf('const companyColors'),art.indexOf('function drawItem('))+
   client.slice(client.indexOf('function refreshArmy'),client.indexOf('function menu(k)'))+
-  ';refreshArmy',{s,panel,document:{createElement:element},$:key=>nodes[key],teamSoldiers:()=>s.units,
+  ';refreshArmy',{s,panel,Image:class {complete=true},document:{createElement:element},$:key=>nodes[key],teamSoldiers:()=>s.units,
   icon:element,price:v=>v.join('/'),send:(a,data)=>input(1,{a,...data})})
  let count=0
  for(const b of s.build.filter(o=>o.period)){
@@ -170,4 +170,29 @@ test('the roster and school panels draw all specialists and send the selected tr
  refresh()
  assert.equal(nodes.armyList.children.length,1)
  assert.ok(nodes.armyDetail.children.some(b=>b.innerHTML?.includes('Knight')))
+})
+
+test('advanced recruits keep their company and gain distinct combat roles',()=>{
+ function recruit(kind,plan,range){
+  const m=academy(),{s}=m,b=s.build.find(o=>o.kind===kind)
+  b.plan=plan
+  b.next=1
+  m.step()
+  const g=s.units.find(o=>o.source===b.id)
+  assert.equal(g.company,plan)
+  Object.assign(g,{x:20,y:21,cd:0,post:{x:20,y:21}})
+  const first=foe(s,g,range),second=foe(s,g,range+.5)
+  m.step()
+  s.build=s.build.filter(o=>o!==b)
+  const restored=match(Math.random,m.save())
+  assert.equal(restored.s.units.find(o=>o.id===g.id).company,plan)
+  return [500-first.hp,500-second.hp]
+ }
+ const [primary,secondary]=recruit('Barracks','Veteran Hall',.6)
+ assert.ok(primary>0)
+ assert.equal(secondary,Math.round(primary/2))
+ for(const [kind,plan,range] of [['Barracks','Legion Hall',1.7],['Lodge','Hawkeye Lodge',6]]){
+  assert.equal(recruit(kind,undefined,range)[0],0)
+  assert.ok(recruit(kind,plan,range)[0]>0)
+ }
 })

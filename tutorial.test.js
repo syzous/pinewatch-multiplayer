@@ -2,7 +2,7 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),vm=require('node:vm')
 const read=name=>fs.readFileSync(require.resolve('./'+name),'utf8')
-const api=vm.runInNewContext(read('game.js')+'\n'+read('tutorial.js')+';({lessonPlan,prepareLesson,match,villagers,placementError,lessonResult,lessonMeasure,lessonDelta})',{document:{documentElement:{lang:'vi'}},uiText:x=>x})
+const api=vm.runInNewContext(read('game.js')+'\n'+read('tutorial.js')+';({rehearseLesson,lessonPlan,prepareLesson,match,villagers,placementError,lessonResult,lessonMeasure,lessonDelta})',{document:{documentElement:{lang:'vi'}},uiText:x=>x})
 for(const seed of [1,35,127])test('practice objectives work with supplied resources on seed '+seed,()=>{
  let n=seed
  const game=api.match(()=>((n=n*16807%2147483647)/2147483647)),{s}=game
@@ -21,7 +21,7 @@ for(const seed of [1,35,127])test('practice objectives work with supplied resour
   if(l.move)d.x=1
   if(l.button==='Gather')d.e=true
   if(l.button==='Repair')d.r=true
-  if(l.action==='Strike')Object.assign(d,{x1:l.site.x,y1:l.site.y})
+  if(l.action==='Strike')Object.assign(d,{fire:true,x1:l.site.x,y1:l.site.y})
   if(l.action==='Profession')d.index=seed===1?1:seed===35?2:3
   if(l.action==='Assign')Object.assign(d,{ids:[api.villagers(s)[0].id],resource:1})
   if(l.action==='AcceptOffer')d.offer=s.camps.find(c=>c.id===l.id).offer.id
@@ -57,6 +57,7 @@ for(const seed of [1,35,127])test('practice objectives work with supplied resour
    const {x,y}=p
    l.beforeStep?.()
    game.step()
+   if(l.action==='Strike'&&i===0)assert.ok(l.site.hp>0)
    l.afterStep?.(x,y)
   }
   assert.ok(l.goal(),label+' failed: '+p.msg)
@@ -198,4 +199,15 @@ test('mine walk can be interrupted, resumed and followed by real extraction',()=
  run(200)
  assert.equal(button().textContent,'Finish')
  assert.match(card.querySelector('p').textContent,/6 silver/)
+})
+
+test('direct navigation can prepare every lesson, including late campaign prerequisites',()=>{
+ for(const profession of [1,2,3]){
+  let seed=53+profession
+  const game=api.match(()=>((seed=seed*16807%2147483647)/2147483647))
+  game.join(1)
+  for(const l of api.lessonPlan(game)){
+   assert.ok(api.rehearseLesson(game,l,profession),l.title[0]+' '+game.s.players[0].msg)
+  }
+ }
 })

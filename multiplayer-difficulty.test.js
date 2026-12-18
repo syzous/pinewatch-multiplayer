@@ -69,9 +69,9 @@ function encounter(n,level=1){
  }
  return {...env,b,strike}
 }
-test('boss strength reflects progression and active players without healing on repeated reconnects',()=>{
+test('boss strength ignores hero upgrades and tracks active players without healing on repeated reconnects',()=>{
  const {b,m}=encounter(2,5)
- assert.ok(b.max>encounter(2).b.max)
+ assert.equal(b.max,encounter(2).b.max)
  assert.ok(b.power<=30)
  const max=b.max
  b.hp=Math.floor(max*.7)
@@ -188,4 +188,96 @@ test('16 heroes spawn separately and reusing slot 16 grants no extra guards',()=
  m.leave(16)
  m.join(16)
  check()
+})
+
+function siegeTest(day=1313,count=282){
+ const {m,s,p,advance}=team(1)
+ m.configure(p,{day,night:1,left:43,waves:0,patrols:0})
+ for(let i=0;i<20;i++)m.step()
+ const b=s.units.find(u=>u.kind==='King')
+ s.camps=[];s.units=[b];p.auto=false
+ Object.assign(b,{x:16,y:16})
+ s.studies=[0,1,2,3,4,5]
+ s.armory=[4,4,4]
+ for(let i=0;i<count;i++){
+  const a=i*Math.PI*2/count,r=2.5+(i%10)*.35
+  s.units.push({kind:'Archer',id:9000+i,company:'Hawkeye Lodge',lv:7,veteran:true,x:16+r*Math.cos(a),y:16+r*Math.sin(a),owner:1,cd:0,hp:300,max:300})
+ }
+ return {s,m,b,p,advance}
+}
+test('night 1313 survives a massed Hawkeye opening and still dies to sustained fire',()=>{
+ const {s,b,advance}=siegeTest()
+ assert.ok(b.max>siegeTest(125,0).b.max)
+ assert.equal(b.max,siegeTest(1313,0).b.max)
+ advance(60)
+ assert.ok(b.hp>b.max*.7)
+ assert.ok(s.units.some(u=>u.kind==='Archer'&&u.hp<u.max))
+ advance(360)
+ assert.equal(b.hp,0)
+})
+test('barrage marks fixed positions and exposes the boss after two seconds',()=>{
+ const {s,b,advance}=siegeTest(1313,0)
+ const troops=Array.from({length:4},(_,i)=>({id:9900+i,owner:1,kind:'Guard',lv:1,hp:100,max:100,x:19,y:19,hold:true}))
+ s.units.push(...troops)
+ advance(11)
+ assert.equal(b.cast.spell,'barrage')
+ const delay=b.cast.end-s.tick
+ assert.equal(b.cast.end-b.cast.start,40)
+ troops[0].x=24
+ advance(delay-1)
+ assert.equal(troops[1].hp,100)
+ advance(1)
+ assert.equal(troops[0].hp,100)
+ assert.ok(troops[1].hp<100)
+ assert.equal(b.cast.repeat,true)
+ assert.ok(troops[1].woundedUntil>s.tick)
+ troops[1].x=24
+ advance(32)
+ assert.ok(troops[1].hp>0)
+ assert.equal(troops[2].hp,0)
+ assert.ok(b.exposedUntil>s.tick)
+})
+test('heroes bypass the army limit even after troops exhaust the volley',()=>{
+ const {m,b,p,advance}=siegeTest(1313,0)
+ b.volleyLeft=0;b.volleyTick=m.s.tick
+ Object.assign(p,{x:16,y:17,cd:0,blade:10})
+ const hp=b.hp
+ m.input(1,{fire:true,x1:b.x,y1:b.y})
+ advance(1)
+ assert.ok(hp-b.hp>b.max*.05/20)
+})
+
+test('late raids send larger formations with siege support and stronger regular enemies',()=>{
+ function raid(day){
+  const {s,p,m,advance}=team(1)
+  m.configure(p,{day,night:0,left:1,boss:0,patrols:0})
+  s.camps=[];s.units=[]
+  advance(20)
+  return {s,advance}
+ }
+ const early=raid(13),late=raid(1313)
+ assert.ok(late.s.raid.budget>early.s.raid.budget)
+ const units=late.s.units.filter(u=>u.escort)
+ assert.ok(units.length>early.s.units.filter(u=>u.escort).length)
+ for(const role of ['shield','artillery','mender','breaker'])assert.ok(units.some(u=>u.role===role),role)
+ const captain=late.s.units.find(u=>u.captain)
+ assert.ok(captain.max>early.s.units.find(u=>u.captain).max)
+ const max=captain.max
+ late.advance(20)
+ assert.equal(captain.max,max)
+})
+test('night 1315 threatens a distributed mixed army even with one healer per two fighters',()=>{
+ const {s,p,m,advance}=team(1)
+ m.configure(p,{day:1315,night:0,left:1,waves:0,boss:1,patrols:0})
+ s.camps=[];s.units=[];p.auto=false
+ s.studies=[0,1,2,3,4,5];s.armory=[4,4,4];s.bag.fill(99999)
+ const army=[]
+ for(let i=0;i<282;i++){
+  const a=i*Math.PI*2/282,r=6.5+(i%10)*.48
+  army.push({kind:['Archer','Healer','Guard'][i%3],id:9000+i,company:['Hawkeye Lodge',undefined,'Legion Hall'][i%3],lv:7,veteran:true,x:r*Math.cos(a),y:r*Math.sin(a),owner:1,cd:0,hp:323,max:323})
+ }
+ s.units.push(...army)
+ advance(1219)
+ assert.ok(army.some(u=>!u.hp))
+ assert.ok(army.some(u=>u.hp))
 })

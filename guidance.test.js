@@ -78,3 +78,17 @@ test('higher ages, unfinished prerequisites, range, shortages and storage have a
  assert.deepEqual(rows.map(o=>o.art).join(','),'Warehouse,Wood,Silver')
  assert.match(rows[1].body,/Sawmill/)
 })
+
+test('keep 5 shows the exact storage gap and offers the missing field projects after expansion',()=>{
+ const {s,p,ctx,guideContent,ageAdvice,uiText}=setup()
+ const keep=s.build[0]
+ keep.lv=5;ctx.focus=keep.id;s.studies=[0,1,2,4]
+ s.bag=[160,100,40,40,40]
+ const rows=guideContent('upgrade').rows
+ assert.ok(rows.some(r=>r.title==='Additional Warehouse levels needed · 3'))
+ assert.ok(rows.some(r=>r.title==='Imperial logistics · 0 / 3'))
+ assert.equal(ageAdvice(s,p,3).choices.length,0)
+ for(let id=1;id<=3;id++)s.build.push({id:-id,kind:'Warehouse',lv:1,hp:100})
+ assert.deepEqual([...ageAdvice(s,p,3).choices],[3,5])
+ assert.match(uiText('Additional Warehouse levels needed · 3'),/nhà kho.*3/)
+})

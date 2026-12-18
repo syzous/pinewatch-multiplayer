@@ -6,23 +6,36 @@ function lessonButton(parent,text,click){
  return b
 }
 function addTutorialButton(parent){
- lessonButton(parent,lessonText('Tutorial','Hướng dẫn chơi'),()=>{
+ const t=lessonText
+ lessonButton(parent,t('Tutorial','Tập luyện'),()=>{
+  show(t('Tutorial','Tập luyện'),'<div id="trainingModes" class="choices" translate="no"></div>')
+  const choices=$('trainingModes')
   const url=new URL(location.pathname,location.origin)
   if(online)url.searchParams.set('server','1')
   url.searchParams.set('tutorial','1')
-  location.assign(url)
+  lessonButton(choices,t('Survival campaign · 6 days in one world','Chiến dịch sinh tồn · 6 ngày trong cùng một thế giới'),()=>{
+   url.searchParams.set('survival','1')
+   location.assign(url)
+  })
+  lessonButton(choices,t('Free practice · Choose from 50 lessons','Tập luyện tự do · Chọn trong 50 bài'),()=>location.assign(url))
+  lessonButton(choices,t('Back','Quay lại'),()=>paused?pauseMenu():setupLessons())
  }).id='learn'
 }
 function setupLessons(){
- if(tutorialMode){coach=startLessons();return}
+ if(tutorialMode){
+  if(survivalMode){coach=startSurvival();return}
+  const lessons=lessonPlan(game),start=Number(params.get('lesson'))-1
+  const profession=Number(params.get('class'))
+  coach=startLessons(lessons,Number.isInteger(start)&&lessons[start]?start:0,[1,2,3].includes(profession)?profession:1)
+  return
+ }
  if(saveEnabled&&!restored){
   show('Pinewatch','<div id=startDefense translate=no></div><div id=startChoices class=choices></div>')
-  $('startDefense').append(icon('Keep',2),lessonText('Protect the keep. Learn at your own pace in a separate practice world with supplies and no autosave.','Bảo vệ thành chính. Tập chơi từng bước trong thế giới riêng, có sẵn tài nguyên và không ghi đè bản lưu.'))
+  $('startDefense').append(icon('Keep',2),lessonText('Defend your keep in a live match with optional tips. Practice has its own supplies and never changes your save.','Bảo vệ thành trong trận thật với gợi ý khi cần. Chế độ tập luyện có tài nguyên riêng và không ảnh hưởng bản lưu.'))
+  lessonButton($('startChoices'),lessonText('Play solo','Chơi đơn'),resumeSolo).id='startSolo'
   addTutorialButton($('startChoices'))
-  lessonButton($('startChoices'),lessonText('Play solo','Chơi đơn'),resumeSolo)
   if(online)lessonButton($('startChoices'),lessonText('Multiplayer','Chơi cùng bạn'),()=>{panel.close();$('party').click()})
  }
- if(saveEnabled||room||params.get('caravan')==='1')firstEncounters()
 }
 function lessonPlan(game){
  const {s}=game,p=s.players[0],keep=s.build[0]
@@ -64,11 +77,11 @@ function lessonPlan(game){
  task('Harvest wood','Thu thập gỗ','Stand beside the marked tree. Hold E or the highlighted button until wood enters storage.','Đứng cạnh cây được đánh dấu. Giữ E hoặc nút sáng đến khi nhận được gỗ.',()=>s.bag[0]>80,{button:'Gather',site:tree,enter:home,run:()=>p.input.e})
  task('Repair the keep','Sửa thành chính','A practice raid removed 150 HP. If the keep reaches zero, you lose. Walk within 2 tiles, then hold R to restore 30 HP per repair without wood.','Đợt tập kích giả định khiến thành mất 150 máu. Thành hết máu là thua. Đi tới cách thành tối đa 2 ô, rồi giữ R để hồi 30 máu mỗi lần mà không tốn gỗ.',()=>keep.hp===keep.max,{button:'Repair',site:keep,enter(){keep.hp=keep.max-150},run:()=>p.input.r})
  task('Dodge danger','Né đòn','Press C or click Dash to escape a marked attack. Add a movement key to choose direction.','Nhấn C hoặc nút Lướt để né vùng nguy hiểm. Giữ thêm phím di chuyển để chọn hướng.',()=>p.dash&&s.tick>=p.dash.end,{button:'Dash',action:'Dash',run:()=>!!p.dash})
- task('Fight at range','Đánh tầm xa','Press F to switch from sword to gun. A forged bow replaces the gun.','Nhấn F để đổi kiếm sang súng. Cung đã rèn sẽ thay súng.',()=>p.gun,{button:'Sword',action:'Switch',enter:home})
- const foe={kind:'Imp',enemy:true,id:-44,x:3,y:2,hp:8,max:8,cd:100,frozenUntil:10000}
- task('Defeat the raider','Hạ kẻ đột kích','Click the marked imp or press Space. In a real fight, move out of enemy attacks.','Nhấp vào quái được đánh dấu hoặc nhấn phím cách. Khi chiến đấu hãy di chuyển để né đòn.',()=>!foe.hp,{action:'Strike',site:foe,enter(){s.units.push(foe)},run:()=>p.swing||p.input.fire})
+ task('Fight at range','Đánh tầm xa','Press F to use your class’s ranged attack.','Nhấn F để chuyển sang đòn đánh xa của lớp tướng.',()=>p.gun,{button:'Sword',action:'Switch',enter:home})
+ const foe={kind:'Imp',practiceTarget:true,enemy:true,id:-44,x:3,y:2,hp:100,max:100,cd:100,frozenUntil:10000}
+ task('Defeat the raider','Hạ kẻ đột kích','Hold Space or click the imp repeatedly. Try Z to use your skill. In a real fight, move out of enemy attacks.','Giữ phím cách hoặc nhấp quái nhiều lần. Thử Z để dùng kỹ năng. Khi chiến đấu hãy di chuyển để né đòn.',()=>!foe.hp,{action:'Strike',site:foe,enter(){home();foe.max=foe.hp=5*heroPower(p,s);s.units.push(foe)},run:()=>p.swing||p.input.fire||skillActive(p,s.tick)})
  task('Auto mode','Chế độ tự động','Press T. Auto attacks nearby enemies and gathers resources while you stand still in safety.','Nhấn T. Tướng tự đánh kẻ địch gần đó và thu thập tài nguyên khi đứng yên ở nơi an toàn.',()=>p.auto,{button:'Auto',action:'Auto'})
- task('Choose a class','Chọn lớp tướng','Open H and choose another class. Change near the keep when skills are ready. Classes share forged gear.','Mở H và chọn lớp khác. Đổi lớp gần thành khi kỹ năng đã hồi. Các lớp dùng chung trang bị.',()=>p.profession!==0,{menu:'life',target:'#classes button:not(:disabled)',action:'Profession',enter(){p.auto=false}})
+ task('Choose a class','Chọn lớp tướng','Open H and choose another class. Change near the keep when skills are ready. Classes share forged gear.','Mở H và chọn lớp khác. Đổi lớp gần thành khi kỹ năng đã hồi. Các lớp dùng chung trang bị.',()=>p.profession!==0,{menu:'life',target:'#classes button:not(:disabled)',action:'Profession',enter(){p.auto=false;p.skillEnd=p.skillAt=0}})
  // Let two full seconds of combat play out before freezing the result.
  const drill={elapsed:0,shots:0,targets:[]}
  task('Class ability','Kỹ năng lớp','','',()=>drill.elapsed>=40,{
@@ -117,7 +130,7 @@ function lessonPlan(game){
  study(2,'Reach Bronze','Lên thời Đồ đồng','Open U and research Hot meals. Each pair of completed studies advances the age and unlocks upgrades.','Mở U và nghiên cứu bữa ăn nóng. Mỗi hai nghiên cứu hoàn tất giúp lên thời và mở khóa nâng cấp.')
  task('Upgrade your keep','Nâng cấp thành','Click the central keep, compare both columns, then buy level 2. Costs vary by building and level.','Nhấp thành chính, so sánh hai cột rồi mua cấp 2. Chi phí tùy công trình và cấp.',()=>keep.lv>=2,{site:keep,target:'#upgradePreview button',action:'Upgrade',id:keep.id})
  build('Blacksmith','Crafting','Rèn trang bị','B → Blacksmith. Place it on the gold square to unlock equipment and army gear.','B → Lò rèn. Đặt vào ô vàng để mở trang bị cho tướng và quân lính.',2,-1)
- task('Forge a bow','Rèn cung','Press I or click the guide shortcut. Forge a bow using iron and leather. It equips automatically. Use F to switch.','Nhấn I hoặc mở túi từ hướng dẫn. Dùng nguyên liệu rèn cung. Cung tự trang bị. Nhấn F để đổi vũ khí.',()=>!!worn(p,1),{open:()=>inventoryView(),target:'button[data-item="Bow"]',action:'Forge',index:1})
+ task('Upgrade ranged attacks','Nâng đòn đánh xa','Press I or click the guide shortcut. Upgrade ranged attacks using iron and leather. It equips automatically. Use F to switch.','Nhấn I hoặc mở túi từ hướng dẫn. Dùng sắt và da để nâng ô thứ hai. Nhấn F để đổi tầm đánh.',()=>!!worn(p,1),{open:()=>inventoryView(),target:'button[data-item="Bow"]',action:'Forge',index:1})
  const deposit={id:-45,kind:'Deposit',x:-4,y:-2,ore:1}
  task('Claim the silver mine','Chiếm mỏ bạc','Walk within 3 tiles with WASD or use Walk to mine. Click the mine or Open mine, then claim it for free.','Dùng WASD hoặc chọn Đi tới mỏ để đến cách mỏ tối đa 3 ô. Nhấp mỏ hoặc Mở mỏ, rồi chọn Chiếm mỏ miễn phí.',()=>!!building('Mine')?.lastOre?.[1],{
   mine:()=>building('Mine'),
@@ -160,16 +173,17 @@ function lessonPlan(game){
  task('Return from exploration','Trở về từ vùng xa','Press X. Stand still for three seconds. Movement or damage interrupts Recall. Nearby followers come with you.','Nhấn X và đứng yên ba giây. Di chuyển hoặc bị đánh sẽ hủy lệnh. Quân theo sát sẽ về cùng bạn.',()=>p.recallAt>s.tick,{action:'Recall',button:'recall',enter(){p.x=0;p.y=4},run:()=>!!p.recalling})
  study(4,'Reach Iron','Lên thời Đồ sắt','Open U and research Trail boots. This fourth study unlocks Iron and increases travel speed outside the keep.','Mở U và nghiên cứu giày đi rừng. Nghiên cứu thứ tư mở thời Đồ sắt và tăng tốc ngoài thành.')
  study(5,'Faster wagons','Tăng tốc xe','Open U and research Coachworks. Delivering the wagon unlocked it. Four studies unlock Iron, six unlock Imperial.','Mở U và nghiên cứu nâng cấp xe đã mở nhờ hộ tống. Bốn nghiên cứu lên thời Đồ sắt, sáu lên thời Đế chế.')
- task('Enchant equipment','Phù phép trang bị','Open I. Apply Frost arrows to your forged bow for 10 silver. Hits slow enemies.','Mở I. Dùng 10 bạc gắn tên băng cho cung đã rèn. Đòn đánh làm chậm địch.',()=>p.runes?.[1],{open:()=>inventoryView(),target:'#frostLesson',action:'Enchant',index:1})
+ task('Enchant equipment','Phù phép trang bị','Open I. Apply Frost rune to your ranged slot for 10 silver. Hits slow enemies.','Mở I. Dùng 10 bạc gắn ngọc băng vào ô đánh xa. Đòn đánh làm chậm địch.',()=>p.runes?.[1],{open:()=>inventoryView(),target:'#frostLesson',action:'Enchant',index:1})
  function practiceEnemy(captain){
-  const enemy={kind:captain?'Ogre':'King',id:captain?-50:-51,x:1,y:2,enemy:true,hp:8,max:8,cd:100,frozenUntil:10000,captain}
-  return {site:enemy,action:'Strike',run:()=>p.swing||p.input.fire,enter(){
+  const enemy={kind:captain?'Ogre':'King',id:captain?-50:-51,x:1,y:2,enemy:true,practiceTarget:true,cd:100,frozenUntil:10000,captain}
+  return {site:enemy,action:'Strike',run:()=>p.swing||p.input.fire||skillActive(p,s.tick),enter(){
    home();p.cd=0;p.skillEnd=p.skillAt=0
+   enemy.max=enemy.hp=heroPower(p,s)*(captain?6:9)
    if(captain){s.banners=1;s.raid.leader=enemy.id;s.raid.cleared=false}
    s.units.push(enemy)
   }}
  }
- task('Capture a banner','Thu cờ','Click the weakened captain before dawn. Each captured banner grants a talent point. This is your second practice banner.','Nhấp đội trưởng đã yếu trước bình minh. Mỗi cờ cho một điểm tài năng. Đây là cờ thứ hai trong bài tập.',()=>s.banners===2,practiceEnemy(true))
+ task('Capture a banner','Thu cờ','Hold Space and try Z against the captain before dawn. Each captured banner grants a talent point. This is your second practice banner.','Giữ phím cách và thử Z để hạ đội trưởng trước bình minh. Mỗi cờ cho một điểm tài năng. Đây là cờ thứ hai trong bài tập.',()=>s.banners===2,practiceEnemy(true))
  study(1,'Reach Imperial','Lên thời Đế chế','Open U. The banner unlocked Night watch. This sixth study repairs walls at dawn and opens the final age.','Mở U. Cờ vừa thu mở khóa Gác đêm. Nghiên cứu thứ sáu giúp sửa tường lúc bình minh và mở thời cuối.')
  task('Spend a talent','Dùng điểm tài năng','Open talents below (H → Hero talents) and choose a rank. Mastery improves the current class skill.','Mở tài năng bên dưới (H → Tài năng tướng) và chọn một cấp. Thành thạo tăng sức mạnh kỹ năng lớp hiện tại.',()=>spentTalents(p)>0,{open:()=>talentView(),target:'.talents button:not(:disabled)',action:'Talent'})
  task('Equip a relic','Trang bị cổ vật','Open H near the keep. Equip Wind boots for faster movement. You can wear one relic at a time.','Mở H gần thành. Trang bị giày gió để chạy nhanh hơn. Chỉ có thể đeo một cổ vật.',()=>p.relic===0,{menu:'life',target:'#relics button:first-child',action:'Relic',index:0})
@@ -179,7 +193,7 @@ function lessonPlan(game){
   this.site={...foe,id:-52,x:2,y:2,hp:8,max:8,enemy:true}
   s.units.push(this.site)
  }})
- task('Claim a crown','Giành vương miện','Attack the weakened night boss for a crown. Dodge marked attacks and coordinate with allies in a real encounter.','Tấn công trùm đêm đã yếu để lấy vương miện. Trong trận thật hãy né vùng đánh dấu và phối hợp với đồng đội.',()=>s.crowns>0,practiceEnemy(false))
+ task('Claim a crown','Giành vương miện','Hold Space and try Z against the night boss for a crown. Dodge marked attacks and coordinate with allies in a real encounter.','Giữ phím cách và thử Z để hạ trùm đêm để lấy vương miện. Trong trận thật hãy né vùng đánh dấu và phối hợp với đồng đội.',()=>s.crowns>0,practiceEnemy(false))
  task('The Last Beacon','Hải đăng cuối cùng','Open J. You have three caches, two banners and a crown. Light the beacon. In a real run defend four waves to unlock endless play.','Mở J. Bạn đã có ba rương, hai cờ và một vương miện. Thắp đèn. Trong trận thật, chống bốn đợt tấn công để mở chế độ vô tận.',()=>!!s.beacon,{menu:'campaign',target:'#light',action:'Beacon'})
  return lessons
 }
@@ -215,7 +229,7 @@ function lessonMeasure(l,s,p){
  }
  switch(a){
   case 'Dash':return pair('Dash','Lướt',p.cool>s.tick?t('Cooling down','Đang hồi'):t('Ready','Sẵn sàng'))
-  case 'Switch':return pair('Weapon','Vũ khí',uiText(p.gun?worn(p,1)?'Bow':'Gun':'Sword'))
+  case 'Switch':return pair('Weapon','Vũ khí',uiText(weaponKit(p)[Number(!!p.gun)]))
   case 'Strike':return pair('Enemy HP','Máu địch',l.site.hp+' / '+l.site.max)
   case 'Auto':return pair('Auto','Tự động',flag(p.auto))
   case 'Profession':return pair('Class','Lớp',uiText(heroClasses[p.profession].name))
@@ -228,7 +242,7 @@ function lessonMeasure(l,s,p){
   case 'Assign':return pair('Job','Công việc',uiText(goods[villagers(s)[0]?.job?.k]||'Local duties'))
   case 'Research':return pair('Studies','Nghiên cứu',s.studies.length+' / 6')
   case 'Upgrade':return pair('Keep level','Cấp thành',keep.lv+' · '+keep.max+' HP')
-  case 'Forge':return pair('Bow tier','Cấp cung',worn(p,1))
+  case 'Forge':return pair('Ranged tier','Cấp đánh xa',worn(p,1))
   case 'ClaimMine':return pair('Silver mined','Bạc khai thác',l.mine()?.lastOre?.[1]||0)
   case 'Formation':return pair('Formation','Đội hình',uiText(p.formation||'Line'))
   case 'Promote':return pair('Promoted soldiers','Lính đã thăng cấp',s.units.filter(u=>isSoldier(u)&&rankOf(u)>0).length)
@@ -241,7 +255,7 @@ function lessonMeasure(l,s,p){
   case 'Event':return pair('Iron','Sắt',s.materials[0])
   case 'Vote':return pair('Blessing','Phúc lành',s.lastChoice?uiText(blessings[s.lastChoice.key][0])+' +'+s.lastChoice.value+'%':'—')
   case 'Recall':return pair('Distance to keep','Khoảng cách tới thành',dist(p,keep).toFixed(1))
-  case 'Enchant':return pair('Frost arrows','Tên băng',flag(p.runes?.[1]))
+  case 'Enchant':return pair('Frost rune','Ngọc băng',flag(p.runes?.[1]))
   case 'Talent':return pair('Points left','Điểm còn lại',p.points)
   case 'Relic':return pair('Relic','Cổ vật',relics[p.relic]?uiText(relics[p.relic].name):'—')
   case 'Trophy':return pair('Trophy','Chiến lợi phẩm',trophies[p.trophy]?uiText(trophies[p.trophy].name):'—')
@@ -295,7 +309,7 @@ function lessonResult(l,s,p,before){
  }
  const results={
   Dash:['You dashed. Use it to leave a danger zone before impact.','Bạn đã lướt. Dùng kỹ năng này để thoát vùng nguy hiểm trước khi trúng đòn.'],
-  Switch:['Sword → Gun. Press F again in battle to return to melee.','Kiếm → Súng. Khi chiến đấu, nhấn F lần nữa để trở về cận chiến.'],
+  Switch:['Melee → Ranged. Press F again in battle to return to melee.','Cận chiến → Đánh xa. Khi chiến đấu, nhấn F lần nữa để trở về cận chiến.'],
   Auto:['Auto is on. Standing still near resources starts gathering when the area is safe.','Đã bật tự động. Đứng yên cạnh tài nguyên ở nơi an toàn để tự thu thập.'],
   Profession:['New class equipped','Đã đổi lớp'],
   Blade:['Base attack damage increased by 8.','Sát thương cơ bản tăng 8.'],
@@ -306,7 +320,7 @@ function lessonResult(l,s,p,before){
   Assign:['Your villager will gather gold during the day.','Dân làng sẽ thu thập vàng vào ban ngày.'],
   Upgrade:['Keep level 1 → 2. You can now build a blacksmith.','Thành chính cấp 1 → 2. Bạn đã có thể xây lò rèn.'],
   Blacksmith:['Blacksmith built. Equipment crafting is available in I.','Đã xây lò rèn. Mở I để rèn trang bị.'],
-  Forge:['Bow equipped. It replaces the gun for ranged attacks.','Đã trang bị cung. Cung thay súng khi đánh tầm xa.'],
+  Forge:['Your class now deals more ranged damage.','Đòn đánh xa của tướng đã mạnh hơn.'],
   ClaimMine:['First batch mined · 6 silver. In a match, select a villager and right-click the mine. A cart transports the silver every production cycle.','Đã khai thác 6 bạc. Khi chơi, chọn dân làng rồi nhấp phải vào mỏ. Mỗi 30 giây mỏ tạo 6 bạc để xe chở về thành.'],
   Barracks:['Barracks built. Your first guard will be ready in the next exercise.','Đã xây doanh trại. Lính gác đầu tiên sẽ sẵn sàng ở bài sau.'],
   Formation:['Your soldiers now follow in a wedge formation.','Quân lính giờ theo bạn theo đội hình mũi nhọn.'],
@@ -318,7 +332,7 @@ function lessonResult(l,s,p,before){
   Event:['Merchant paid. You received 15 iron, 15 leather and 5 essence.','Đã giao dịch. Bạn nhận 15 sắt, 15 da và 5 tinh chất.'],
   Vote:['Vote recorded. The winning blessing applies to the whole team.','Đã bỏ phiếu. Phúc lành thắng cuộc áp dụng cho cả đội.'],
   Recall:['You returned to the keep with nearby followers.','Bạn đã về thành cùng quân theo sát.'],
-  Enchant:['Frost arrows equipped. Your bow now slows targets.','Đã gắn tên băng. Cung giờ làm chậm mục tiêu.'],
+  Enchant:['Frost rune equipped. Your ranged attack now slows targets.','Đã gắn ngọc băng. Đòn đánh xa giờ làm chậm mục tiêu.'],
   Talent:['Talent point spent. This bonus lasts for the rest of the match.','Đã dùng điểm tài năng. Hiệu ứng kéo dài đến hết trận.'],
   Relic:['Wind boots equipped. Movement speed increased by 12%.','Đã trang bị giày gió. Tốc độ di chuyển tăng 12%.'],
   Trophy:['Acid Fang equipped. Every fifth hit triggers a burst.','Đã trang bị nanh độc. Mỗi đòn thứ năm kích hoạt hiệu ứng.'],
@@ -348,14 +362,22 @@ function lessonPicture(l,s,p){
  }else if(l.drill){
   image=icon(l.drill.subject.kind)
  }else if(['Switch','Forge','Blade'].includes(l.action)){
-  image=document.createElement('canvas')
-  image.width=image.height=128
-  const c=image.getContext('2d'),bow=worn(p,1)
-  const style=l.action==='Blade'||l.action==='Switch'&&!p.gun?'cut':bow?'arrow':'gun'
-  if(style==='cut'){c.translate(47,99);c.scale(160,160)}
-  else if(style==='arrow'){c.translate(44,64);c.scale(140,140)}
-  else{c.translate(32,64);c.scale(200,200)}
-  actorWeapon(c,style,style==='cut'?worn(p,0):bow,0,0,Infinity)
+  const ranged=l.action==='Forge'||l.action==='Switch'&&p.gun
+  const style=weaponKit(p)[4+Number(ranged)]
+  image=heroPortrait(p.profession)
+  if(l.action==='Switch'&&ranged&&p.profession===0){
+   image=document.createElement('canvas')
+   image.width=image.height=128
+   const c=image.getContext('2d')
+   c.translate(22,64);c.scale(145,145)
+   classProjectile(c,'sunwave',.65,5)
+  }else if(style){
+   image=document.createElement('canvas')
+   image.width=image.height=128
+   const c=image.getContext('2d')
+   c.translate(48,79);c.scale(110,110)
+   actorWeapon(c,style,worn(p,Number(ranged)),0,0,Infinity)
+  }
  }else image=key==='Hero'?heroPortrait(p.profession):icon(key,key==='Keep'?s.build[0].lv:1)
  image.setAttribute('aria-hidden','true')
  return image
@@ -401,32 +423,102 @@ function lessonComparison(l,s,p,before){
  }
  return row
 }
-function startLessons(lessons=lessonPlan(game)){
- const t=lessonText
- const card=document.createElement('aside'),pin=document.createElement('div')
- card.id='coach';card.translate=false;card.setAttribute('aria-live','polite')
- pin.id='lessonPin';pin.hidden=true
- document.body.classList.add('learning')
+// A jump builds prerequisites in the isolated practice match. Use the same
+// commands as a player so building indexes, costs and research stay consistent.
+function rehearseLesson(game,l,profession=1){
+ const {s}=game,p=s.players[0]
+ prepareLesson(game,l)
+ if(l.review||l.route)return true
+ if(l.button==='Gather'&&l.site.k===0)p.y=3.5
+ if(l.button==='Repair')p.y=2
+ const d={x:0,y:0,a:l.action,index:l.index,target:l.id}
+ if(l.move)d.x=1
+ if(l.button==='Gather')d.e=true
+ if(l.button==='Repair')d.r=true
+ if(l.action==='Strike')Object.assign(d,{fire:true,x1:l.site.x,y1:l.site.y})
+ if(l.action==='Profession')d.index=profession
+ if(l.action==='Assign')Object.assign(d,{ids:[villagers(s)[0].id],resource:1})
+ if(l.action==='AcceptOffer')d.offer=s.camps.find(c=>c.id===l.id).offer.id
+ if(l.action==='Upgrade')d.level=1
+ if(l.action==='Forge')d.tier=1
+ if(l.action==='ClaimMine')d.target=l.site.id
+ if(l.action==='Formation')d.shape='Wedge'
+ if(l.action==='Vote')Object.assign(d,{target:s.ballot.id,choice:0})
+ if(l.action==='Talent')d.talent=3
+ if(l.action==='Promote')Object.assign(d,{target:s.units.find(isSoldier).id,rank:0})
+ if(l.action==='Drill')Object.assign(d,{target:s.build.find(b=>b.kind==='Barracks').id,soldier:s.units.find(isSoldier).id,specialty:'Spearman'})
+ if(l.action==='Event')d.target=s.worldEvent.id
+ if(l.build)Object.assign(d,{x1:l.site.x,y1:l.site.y})
+ const range=lessonRange(l,s)
+ if(range)for(let i=0;i<100&&dist(p,range[0])>range[1];i++)game.walkPractice(p,{x:range[0].x-p.x,y:range[0].y-p.y})
+ game.input(1,d)
+ if(l.mine)l.assign()
+ if(s.research)s.research.end=s.tick+20
+ for(let i=0;i<240&&!l.goal()&&(l.move||l.escort||l.run?.());i++){
+  if(l.move&&i===18)game.input(1,{x:-1,y:0})
+  const {x,y}=p
+  l.beforeStep?.()
+  game.step()
+  l.afterStep?.(x,y)
+ }
+ return !!l.goal()
+}
+
+function lessonPointer(){
  const hand=document.createElement('div')
  hand.id='lessonHand';hand.hidden=true;hand.setAttribute('aria-hidden','true')
  hand.innerHTML='<svg viewBox="0 0 48 56" fill="#fff6dd" stroke="#39273a" stroke-width="2.6" stroke-linejoin="round"><path d="M16 45 4 29Q1 22 8 23L16 29V7C16 1 24 1 24 7V21C24 15 31 15 32 21C34 17 39 20 39 24Q46 22 45 32L40 46Z"/><path d="M15 44H41V53H15Z" fill="#f3b442"/><path d="M24 20V26M32 21V27M39 24V29" stroke-linecap="round"/></svg>'
- document.body.append(card,pin)
  function point(container,el){
   hand.hidden=!el||el.disabled
   if(hand.hidden)return
   if(hand.parentNode!==container)container.append(hand)
   const r=el.getBoundingClientRect()
+  if(!r.width){hand.hidden=true;return}
   const up=r.bottom+52<innerHeight
   hand.classList.toggle('down',!up)
   hand.style.left=Math.max(22,Math.min(innerWidth-22,r.left+r.width/2))+'px'
   hand.style.top=(up?r.bottom-6:r.top+6)+'px'
  }
+ return {hand,point}
+}
+function startLessons(lessons=lessonPlan(game),start=0,profession=1){
+ const t=lessonText
+ const card=document.createElement('aside'),pin=document.createElement('div')
+ card.id='coach';card.translate=false;card.setAttribute('aria-live','polite')
+ pin.id='lessonPin';pin.hidden=true
+ document.body.classList.add('learning')
+ const {hand,point}=lessonPointer()
+ document.body.append(card,pin)
  let completed=false,before,approach=false
  let index=-1,current,marked,last='',escorting=false,routeOpened=false
  function exit(){
   const url=new URL(location.href)
-  url.searchParams.delete('tutorial')
+  for(const name of ['tutorial','lesson','class'])url.searchParams.delete(name)
   location.assign(url)
+ }
+ function jump(i){
+  const url=new URL(location.href)
+  url.searchParams.set('lesson',i+1)
+  url.searchParams.set('class',p.profession||profession)
+  location.assign(url)
+ }
+ function navigation(){
+  const nav=document.createElement('nav')
+  const select=document.createElement('select')
+  nav.className='lessonNav'
+  lessonButton(nav,'‹ '+t('Back','Trước'),()=>jump(index-1)).disabled=index===0
+  select.setAttribute('aria-label',t('Choose a lesson','Chọn bài học'))
+  lessons.forEach((item,i)=>{
+   const option=document.createElement('option')
+   option.textContent=(i+1)+' · '+t(...item.title)
+   select.append(option)
+  })
+  select.selectedIndex=index
+  select.onchange=()=>jump(select.selectedIndex)
+  nav.append(select)
+  lessonButton(nav,t('Retry','Làm lại'),()=>jump(index))
+  if(index<lessons.length-1)lessonButton(nav,t('Skip','Bỏ qua')+' ›',()=>jump(index+1))
+  card.querySelector('progress').before(nav)
  }
  function advance(){
   if(panel.open)panel.close()
@@ -449,7 +541,7 @@ function startLessons(lessons=lessonPlan(game)){
   }
   if(d.x||d.y)approach=false
   if(d.a){
-   if(d.a!==current.action&&!(current.action==='Formation'&&d.a==='Follow'))return
+   if(d.a!==current.action&&!(current.action==='Strike'&&d.a==='Skill')&&!(current.action==='Formation'&&d.a==='Follow'))return
    if(current.index!=null&&d.index!==current.index||current.id!=null&&d.target!==current.id)return
    if(current.build&&(d.x1!==current.site.x||d.y1!==current.site.y))return
   }
@@ -480,7 +572,7 @@ function startLessons(lessons=lessonPlan(game)){
    output.textContent=(p.profession===1?d.shots+' '+t('shots','phát')+' · ':'')+u.hp+' / '+u.max+' HP · '+(distance>radius?hint:d.elapsed?Math.ceil((40-d.elapsed)/20)+'s':'Z')
    return
   }
-  const hp=current.button==='Repair'?site.hp+' / '+site.max+' HP · ':''
+  const hp=current.button==='Repair'||current.action==='Strike'?site.hp+' / '+site.max+' HP · ':''
   const text=hp+distance.toFixed(1)+' '+t('tiles','ô')+' · '+hint
   if(output&&output.textContent!==text)output.textContent=text
  }
@@ -536,6 +628,7 @@ function startLessons(lessons=lessonPlan(game)){
   const footer=card.querySelector('footer')
   if(!l){lessonButton(footer,t('Return to start','Về màn hình đầu'),exit);guide();return}
   card.querySelector('header').prepend(lessonPicture(l,s,p))
+  navigation()
   card.classList.toggle('lessonDone',completed)
   if(completed){
    bar.value=index+1
@@ -629,49 +722,11 @@ function startLessons(lessons=lessonPlan(game)){
   }
   refresh()
  }
+ while(index+1<start&&rehearseLesson(game,lessons[index+1],profession))index++
  advance()
  function objectAt(point){
   const site=current?.site
   if(!completed&&!current?.mine?.()&&site?.kind&&site.x===point.x&&site.y===point.y)return site
  }
  return {input,tick,objectAt}
-}
-
-// Non-modal reminders never pause other players or consume shared resources.
-function firstEncounters(){
- const tip=document.createElement('aside'),t=lessonText
- tip.id='fieldTip';tip.hidden=true;tip.translate=false;tip.setAttribute('role','status')
- document.body.append(tip)
- const seen=new Set()
- const key='pinewatch.encounters.v1'
- try{for(const name of JSON.parse(localStorage.getItem(key)||'[]'))seen.add(name)}catch{}
- let current
- function dismiss(){
-  seen.add(current);tip.hidden=true;current=null
-  try{localStorage.setItem(key,JSON.stringify([...seen]))}catch{}
- }
- setInterval(()=>{
-  if(!s.started&&!s.cart||s.over||!p||panel.open||paused){tip.hidden=true;current=null;return}
-  const e=s.worldEvent,items=[]
-  if(s.cart)items.push(['cart',t('Caravan spotted','Đã thấy đoàn xe'),t('Open V, then M for the gold route. Stay within 3 tiles to move the wagon. Defend it against two ambushes. Hold R to repair.','Mở V rồi M để xem đường vàng. Đứng cách xe tối đa 3 ô để xe chạy. Chống hai đợt phục kích. Giữ R để sửa.'),tradeMenu])
-  if(e&&!e.done&&worldEvents[e.key])items.push([e.key,...worldEvents[e.key].slice(0,2).map(x=>uiText(x)),councilView])
-  if(s.ballot)items.push(['vote',t('Council vote','Biểu quyết'),t('Open K and vote for a shared blessing before the timer expires.','Mở K để bỏ phiếu chọn phúc lành chung trước khi hết giờ.'),councilView])
-  if(raidVisible(s))items.push(['raid',t('Raid incoming','Sắp có đột kích'),t('Check the marked gates. Press G to rally defenders. Defeat the captain and collect the banner.','Xem các cổng bị đánh dấu. Nhấn G tập kết quân. Hạ đội trưởng và thu cờ.'),mapView])
-  if(s.camps.some(c=>c.offer?.type==='Alliance'&&revealed(s,c)))items.push(['alliance',t('Alliance offered','Đề nghị liên minh'),t('Open O to review the offer. Allies send soldiers and bring silver at dawn.','Mở O xem đề nghị. Đồng minh gửi quân và tặng bạc lúc bình minh.'),openDiplomacy])
-  if(s.units.some(u=>u.hp&&u.kind==='King'))items.push(['boss',t('Night boss','Trùm đêm'),t('Dodge the marked areas. Defeat the boss for a crown. Check K for its abilities and rewards.','Né vùng được đánh dấu. Hạ trùm để lấy vương miện. Mở K xem kỹ năng và phần thưởng.'),councilView])
-  if(s.shrines?.some(o=>o.found&&!o.cleared&&!o.active&&dist(p,o)<=3))items.push(['shrine',t('Ancient shrine','Đền cổ'),t('Press Enter nearby when ready to challenge its guardian. Check the map for the location before leaving.','Khi sẵn sàng hãy nhấn Enter gần đền để thách đấu hộ vệ. Xem vị trí trên bản đồ trước khi rời đi.'),mapView])
-  if(s.trophies?.length&&!trophies[p.trophy])items.push(['trophy',t('Trophy unlocked','Đã mở chiến lợi phẩm'),t('Return to the keep and equip it in H. Every fifth hit gives a burst. After three bursts press Y.','Về thành và mở H để trang bị. Mỗi đòn thứ năm kích hoạt hiệu ứng. Sau ba lần hãy nhấn Y.'),heroView])
-  if(s.rationTarget<100)items.push(['rations',t('Troops need food','Quân lính thiếu thức ăn'),t('Check army supplies. Build farms with B or assign villagers to food in L to recover strength.','Kiểm tra quân nhu. Xây nông trại bằng B hoặc giao dân thu thập lương thực trong L để hồi sức.'),()=>$('supply').click()])
-  if(s.crates?.length)items.push(['cargo',t('Recover lost cargo','Thu hồi hàng bị mất'),t('Find the cargo on M. Stand within two tiles and click the crate to recover it.','Tìm hàng trên bản đồ M. Đứng trong phạm vi 2 ô rồi nhấp thùng hàng để thu hồi.'),mapView])
-  if(s.freight?.length)items.push(['freight',t('Supply cart','Xe tiếp tế'),t('Select soldiers and click the supply cart to assign escorts. Watch its route on M.','Chọn lính rồi nhấp xe tiếp tế để giao nhiệm vụ hộ tống. Theo dõi đường đi trên M.'),mapView])
-  const next=items.find(([name])=>!seen.has(name))
-  if(!next){tip.hidden=true;current=null;return}
-  if(current===next[0])return
-  const [name,title,body,open]=next
-  current=name;tip.hidden=false
-  tip.innerHTML='<header></header><p></p><footer></footer>'
-  tip.firstChild.textContent=title;tip.children[1].textContent=body
-  lessonButton(tip.lastChild,t('Show me','Xem ngay'),()=>{dismiss();open()})
-  lessonButton(tip.lastChild,t('Got it','Đã hiểu'),dismiss)
- },500)
 }

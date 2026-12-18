@@ -4,7 +4,7 @@ function ageAdvice(state,hero,target){
  const required=2*target
  const candidates=studies.map((study,i)=>i).filter(i=>{
   const item=studies[i]
-  return i!==active&&!state.studies.includes(i)&&(!(i%2)||state.studies.includes(i-1))&&(!item.goal||state[item.goal])
+  return i!==active&&!state.studies.includes(i)&&(!(i%2)||state.studies.includes(i-1))&&studyGoalMet(state,item)
  })
  const affordable=i=>studies[i].cost.every((n,k)=>n<=state.bag[k])
  candidates.sort((a,b)=>Number(affordable(b))-Number(affordable(a))||studyTime(a)-studyTime(b))
@@ -24,8 +24,9 @@ function resourceAdvice(state,cost){
   const missing=amount-state.bag[k]
   if(missing>0)rows.push({art:goods[k],title:'Missing · '+missing+' '+goods[k],body:sources[k]})
  })
- if(cost.some((n,k)=>n>state.bag[k]&&n>storageLimit(state,k)))
-  rows.unshift({art:'Warehouse',title:'Expand storage',body:'Build or upgrade a Warehouse before gathering the full cost.'})
+ const extra=extraStorage(state,cost)
+ if(extra)
+  rows.unshift({art:'Warehouse',title:'Additional Warehouse levels needed · '+extra,body:'Build or upgrade a Warehouse before gathering the full cost.'})
  return rows
 }
 function ageRows(state,hero,target,hall=false){
@@ -36,6 +37,12 @@ function ageRows(state,hero,target,hall=false){
   progress:[a.done,a.required]}]
  rows.push({art:'Hero',title:a.nearby?'✓ Within research range':'Move within 3 tiles of the keep to start research.',
   body:'Complete any two projects per age. Research is shared by the whole team.'})
+ if(target===3&&state.build[0].lv>=5){
+  const levels=warehouseLevels(state)
+  rows.push({art:'Warehouse',title:'Imperial logistics · '+Math.min(3,levels)+' / 3',
+   body:imperialLogistics(state)?'Field requirements waived. Finish the remaining research below.':'Build or upgrade Warehouses to three combined levels to bypass banner, chest and caravan requirements.',
+   progress:[Math.min(3,levels),3]})
+ }
  if(a.active!=null){
   const study=studies[a.active]
   rows.push({art:study.icon,title:'Researching · '+study.name,body:'Wait for the current project to finish.'})
@@ -197,7 +204,7 @@ function studyHint(state,hero,i,reason=studyLock(state,hero,i)){
  if(!reason||state.studies.includes(i)||state.research?.index===i)return ''
  const item=studies[i]
  if(i%2&&!state.studies.includes(i-1))return 'Finish '+studies[i-1].name
- if(item.goal&&!state[item.goal])return {
+ if(!studyGoalMet(state,item))return {
   banners:'Defeat a raid captain before dawn.',
   caches:'Clear an enemy camp and hold E at the chest.',
   deliveries:'Press V and escort a wagon to the keep.'

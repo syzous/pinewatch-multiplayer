@@ -56,6 +56,7 @@ function moonSprite(c,k,level,x,y,w,h){
   x=-.51;y=-.72;w=1.02;h=.9
  }
  c.drawImage(img,sx,sy,sw,sh,x,y,w,h)
+ if(k==='Keep')royalTrim(c,level,x,y,w,h)
  return true
 }
 // Cache small silhouettes so projecting a shadow costs one transformed blit.

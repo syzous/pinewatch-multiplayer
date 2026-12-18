@@ -65,7 +65,8 @@ test('every hero pose keeps the selected weapon at the glove, including after a 
  for(let row=0;row<6;row++){
   const o={equipped:[2,3]}
   for(const [phase,age,col] of [[0,NaN,0],[1.6,NaN,1],[4.8,NaN,2],[1.6,2,3],[0,6,0]]){
-   for(const [gun,bow,expected,tier] of [[false,3,'cut',2],[true,3,'arrow',3],[true,0,'shot',0]]){
+   for(const [gun,bow,tier] of [[false,3,2],[true,3,3],[true,0,0]]){
+    const expected=['cut',gun?'arrow':'dagger','oak','storm'][row]
     o.gun=gun;o.equipped[1]=bow
     assert.ok(actor(c,o,row,phase,age,0,0))
     assert.equal(frame.x,col*256+1)
@@ -76,4 +77,78 @@ test('every hero pose keeps the selected weapon at the glove, including after a 
    }
   }
  }
+})
+
+test('eight distinct attack pairs stay grounded and fall back during loading or recovery',()=>{
+ const sheet={naturalWidth:1254},reduceNature={matches:false}
+ const paint=vm.runInNewContext(art.slice(art.indexOf('const strikeCells='),art.indexOf('function regimentArt('))+';paintStrike',{strikeSheet:sheet,reduceNature})
+ const cells=new Set()
+ const c={drawImage(image,x,y,w,h,dx,dy,dw,dh){
+  assert.equal(image,sheet)
+  assert.ok(x>=0&&y>=0&&x+w<=1254&&y+h<=1254)
+  assert.ok(Math.abs(dy+dh-.1)<1e-6)
+  assert.ok(dx<0&&dx+dw>0)
+  cells.add([x,y].join(','))
+ }}
+ for(let slot=0;slot<8;slot++){
+  for(const age of [NaN,-1,4.2,7])assert.equal(paint(c,slot,age,1),false)
+  for(const age of [0,1,2,4])assert.equal(paint(c,slot,age,1),true)
+ }
+ assert.equal(cells.size,16)
+ reduceNature.matches=true
+ assert.equal(paint(c,0,2,1),false)
+ reduceNature.matches=false
+ sheet.naturalWidth=0
+ assert.equal(paint(c,0,2,1),false)
+})
+
+test('all nine classes keep their signature attacks across range and forge switches',()=>{
+ const expected=[['cut','sunwave'],['thrust','longbow'],['thrust','thorn'],['lightning','stormBolt'],
+  ['cut','axeThrow'],['claw','knifeThrow'],['thrust','radiance'],['soulFire','soulBolt'],['thrust','cogThrow']]
+ const m=require('./game')(()=>.53)
+ m.join(1)
+ const {s}=m,p=s.players[0]
+ s.build[0].lv=7
+ p.rankLevel=10
+ for(const [index,styles] of expected.entries()){
+  m.input(1,{a:'Profession',index,x:0,y:0})
+  assert.equal(p.profession,index)
+  assert.equal(!!p.gun,[1,2,3,6,7].includes(index))
+  for(const tier of [0,3])for(const ranged of [false,true]){
+   p.equipped=[tier,tier]
+   if(!!p.gun!==ranged)m.input(1,{a:'Switch',x:0,y:0})
+   p.cd=0
+   s.fx.length=0
+   m.input(1,{fire:true,x:0,y:0,x1:p.x+3,y1:p.y})
+   m.step()
+   assert.ok(s.fx.some(f=>f.style===styles[+ranged]),index+' ranged='+ranged+' tier='+tier)
+  }
+ }
+})
+
+test('ranged silhouettes differ without color and remain valid in every direction',()=>{
+ const effects=art.slice(art.indexOf('const projectileTint='),art.indexOf('function combatEffect('))
+ const shapes=new Set()
+ let depth=0,trace=[]
+ const record=(...args)=>{
+  const numbers=args.flat(2).filter(x=>typeof x==='number')
+  assert.ok(numbers.every(Number.isFinite))
+  trace.push(numbers)
+ }
+ const ctx={save(){depth++},restore(){depth--},rotate:record,translate:record}
+ const {styles,draw}=vm.runInNewContext(fs.readFileSync(require.resolve('./game.js'),'utf8')+
+  '\n'+effects+';({styles:heroWeapons.map(k=>k[3]),draw:classProjectile})',
+  {stroke:(_,points,color,width)=>record(points,width),oval:(_,x,y,w,h)=>record(x,y,w,h)})
+ for(const style of styles){
+  for(const angle of [0,Math.PI,Math.PI/2,-Math.PI/2]){
+   for(const age of [.5,2.5,5,6.9]){
+    trace=[]
+    draw(ctx,style,6,age,angle)
+    assert.ok(trace.length,style)
+    assert.equal(depth,0)
+    if(!angle&&age===2.5)shapes.add(JSON.stringify(trace))
+   }
+  }
+ }
+ assert.equal(shapes.size,9)
 })

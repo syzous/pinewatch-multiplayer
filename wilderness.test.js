@@ -140,3 +140,67 @@ test('late bosses rotate their own spells and shorten warnings below half health
   }
  }
 })
+
+test('Wild Lords occupy separate hidden corners on every world size',()=>{
+ for(const width of [87,129,181,257]){
+  let seed=width
+  const m=match(()=>((seed=seed*16807%2147483647)/2147483647),null,false,width)
+  m.join(1)
+  assert.deepEqual(m.publicView().lairs,[])
+  assert.equal(m.s.lairs.length,4)
+  for(const [i,o] of m.s.lairs.entries()){
+   assert.equal(o.x>0,!!(i%2))
+   assert.equal(o.y>0,i>=2)
+   assert.ok(Math.min(Math.abs(o.x),Math.abs(o.y))>width*.28)
+  }
+ }
+})
+test('Wild Lords require discovery, use distinct spells and grant one mythical reward per lair',()=>{
+ for(const [i,spell] of ['antlers','fault','plumes','shell'].entries()){
+  const {m,s,p,advance}=setup(),site=s.lairs[i]
+  Object.assign(p,{x:site.x,y:site.y})
+  const challenge=()=>m.input(1,{a:'Challenge'})
+  challenge()
+  assert.ok(!site.active)
+  advance(10)
+  assert.equal(m.publicView().lairs[0].boss,site.boss)
+  challenge();challenge()
+  const f=s.units.find(u=>u.lord)
+  assert.equal(s.units.filter(u=>u.lord).length,1)
+  assert.ok(f.max>=5200)
+  advance(20)
+  assert.equal(f.cast.spell,spell)
+  if(i===2){
+   f.hp=Math.floor(f.max/2)
+   advance(1)
+   assert.ok(f.hp>f.max/2&&f.reborn)
+  }
+  advance(f.cast.end-s.tick)
+  assert.ok(f.exposedUntil>s.tick)
+  f.hp=1;p.auto=true;p.cd=0
+  advance(1)
+  assert.ok(site.cleared)
+  assert.equal(p.hoard.length,1)
+  assert.equal(p.hoard[0].grade,5)
+  assert.equal(p.shards,12)
+  assert.equal(s.blessings[['armor','steel','valor','shelter'][i]],5)
+  assert.ok(match(Math.random,m.save()).s.lairs[i].cleared)
+  challenge()
+  assert.ok(!s.units.some(u=>u.lord))
+ }
+})
+test('a full pack converts lord loot to shards and distant heroes receive no local drop',()=>{
+ const {m,s,p,advance}=setup(),site=s.lairs[0]
+ m.join(2);m.join(3)
+ const [,q,r]=s.players
+ for(const hero of [p,q])Object.assign(hero,{x:site.x,y:site.y,auto:false})
+ q.hoard=Array.from({length:18},(_,id)=>({id}))
+ advance(10)
+ m.input(1,{a:'Challenge'})
+ s.units.find(u=>u.lord).hp=1
+ p.auto=true;advance(1)
+ assert.equal(q.shards,36)
+ assert.equal(q.hoard.length,18)
+ assert.equal(r.shards||0,0)
+ assert.equal(r.hoard?.length||0,0)
+})

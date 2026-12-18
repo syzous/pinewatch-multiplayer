@@ -4,21 +4,27 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to 16 players.
 
-## V44 · Guided practice
+## Guided play and optional practice
 
-Choose **Hướng dẫn chơi** (Tutorial) on the start or solo resume screen. The 50 lessons run in an isolated local game. Click the highlighted controls and marked tiles or use the listed keys. The first lesson tracks four tiles of walking and one turn. Each result stays on screen until you choose **Tiếp tục** (Continue). **Thoát tập luyện** (Exit practice) returns to the start screen. Reloading practice starts again at the first lesson.
+**Chơi đơn** starts a live match. New players see a smaller action bar. Time, resources, nearby threats and damage reveal controls. Keyboard shortcuts always work. Short hints appear beside the action bar when relevant and clear automatically. The first time you open a supported menu, a note explains how to use it. Choose **?** to show all controls and disable tips or to enable guided play. Existing solo saves initially keep the full HUD.
 
-Practice keeps your gathered resources and tops up shortfalls for each lesson. Walk with WASD to the marked target. The repair exercise starts with 150 HP missing from the keep. Move within two tiles and hold R to restore 30 HP at a time for free. Each exercise shows what changed and waits for Continue. Research and training are shortened and the clock pauses while you read. It stages a safe caravan delivery, a council vote and weakened enemies. The guide supplies part of the beacon objectives and ends when you light the beacon. In a regular match, earn three caches, two banners and one crown, then defend the keep through four waves.
+Choose **Tập luyện** (Tutorial) on the start or solo resume screen. Both modes are optional and leave solo saves and multiplayer rooms alone.
 
-First-encounter tips work in solo and multiplayer. **Xem ngay** (Show me) opens the relevant panel. **Đã hiểu** (Got it) dismisses the tip. The browser remembers acknowledged tips independently of saved matches. These tips never pause a shared game.
+**Chiến dịch sinh tồn** runs six guided days in one local world. Scout the gate, gather wood, build a farm and tower, defend the gate, repair damage and hire help. Research Bronze Age technology, open a silver mine, escort a wagon, make an alliance and prepare for the Bear King. Time advances with objectives. Choose **Tiếp tục** after each result. Leaving or reloading resets this practice campaign.
+
+**Tập luyện tự do** lets you pick a specific skill. The 50 lessons run in an isolated local game. Click the highlighted controls and marked tiles or use the listed keys. The first lesson tracks four tiles of walking and one turn. Each result stays on screen until you choose **Tiếp tục** (Continue). **Thoát tập luyện** (Exit practice) returns to the start screen. Use the lesson list, Back, Retry or Skip to jump between exercises. A jump prepares a fresh practice world with the required progress and your chosen class. Reloading restarts at the last direct jump, or lesson one by default.
+
+Practice keeps your gathered resources and tops up shortfalls for each lesson. Walk with WASD to the marked target. The repair exercise starts with 150 HP missing from the keep. Move within two tiles and hold R to restore 30 HP at a time for free. Each exercise shows what changed and waits for Continue. Research and training are shortened and the clock pauses while you read. It stages a safe caravan delivery, a council vote and training enemies that only heroes can damage. Hold Space to attack repeatedly and press Z to try a skill. The guide supplies part of the beacon objectives and ends when you light the beacon. In a regular match, earn three caches, two banners and one crown, then defend the keep through four waves.
+
+Live hints also work in multiplayer. They never pause the room, issue orders, spend resources or require confirmation. The browser remembers unlocked controls and seen hints separately from the practice world.
 
 ## V40 · Adaptive multiplayer raids
 
-From night 3, two or more connected heroes face simultaneous attacks on two approaches. Every fifth night still brings two fronts for solo players. Teams of five or more face three fronts on those major nights. Open **M** during the scouting countdown to see directions and rally the army to a chosen gate.
+From night 3, two or more connected heroes face simultaneous attacks on two approaches. Every fifth night still brings two fronts for solo players. Teams of five or more face three fronts on those major nights. From night 10 they face three fronts every night, and teams of three or four face three on major nights. Open **M** during the scouting countdown to see directions and rally the army to a chosen gate.
 
 Between 8 and 20 seconds after dark, raiders look for an unguarded side if at least 60% of the party is away or concentrated on the threatened approaches. You get six seconds of warning. Defeat the captain before the squad arrives to cancel it.
 
-Night bosses, legendary hunts and shrine guardians scale with connected heroes. Team level, technology, weapons and trained specialists add up to 30% extra boss health in multiplayer. Party changes preserve the fraction of boss health remaining. Upcoming waves and reserves adapt without removing enemies already on the battlefield.
+Night bosses, legendary hunts and shrine guardians scale with connected heroes. From day 10, multiplayer bosses gain 1% extra health per day, up to 30%. Hero upgrades and army strength do not affect boss health. Party changes preserve the fraction of boss health remaining. Upcoming waves and reserves adapt without removing enemies already on the battlefield.
 
 At half health, a shield reduces damage by 60%. Two different heroes must hit the boss within five seconds to break it and earn five seconds of double damage. The shield drops when fewer than two heroes are alive and connected. For shrine guardians, only heroes within 12 tiles count.
 
@@ -111,6 +117,8 @@ Starting on day 2, guarded settlements send expeditions to seize mines. Defeat t
 ## Upgrades and mining
 
 Click a building to compare its current stats with the next level, see the team balance and check missing resources. Every two completed research projects (**U**) advance the age. Frontier, Bronze, Iron and Imperial allow levels 2, 3, 5 and 7 respectively. The Blacksmith stops at level 4. At level 5, choose a permanent Fire, Ice, Lightning, Marksman or Cannon path for each regular or variant archer tower.
+
+For Keep level 6, reach Imperial by finishing all six projects. At Keep level 5, three combined Warehouse levels waive the banner, camp cache and wagon prerequisites. Each study still costs supplies and takes time. Three Warehouse levels also provide enough space for the 450 wood, 225 gold and 63 silver upgrade. Level 7 needs five Warehouse levels to store 650 wood, 350 gold and 100 silver.
 
 From Bronze, clear enemies and click an unclaimed mine within three tiles to claim it. Select villagers and right-click the mine. Small mines take one worker, large mines take three and ancient mines take five. Output scales with staffing and mine level. Each load requires 30 staffed seconds and a delivery to storage. Build warehouses for more beds and storage. A destroyed mine becomes a guarded site again.
 
@@ -226,11 +234,27 @@ Each player earns a point at team levels 2, 5 and 8 and for each captured banner
 - `assets.js` lists files served to browsers. Add new browser assets here so the build includes them.
 - `build.js` creates the runnable distribution. `game.test.js` covers simulation behavior.
 
+## Frontier expeditions · Day 10 onward
+
+Press **J** to pick one optional mission for the whole team each in-game day. The first choice starts a 150-second timer. Follow the gold diamond on **M**. Raids keep running. An unfinished expedition carries over dawn until it ends. A timeout clears mission enemies and awards no seals.
+
+| Expedition | Goal | Team seals |
+|---|---|---|
+| Waystone trail | Stay within two tiles of each of three sites for two consecutive seconds. Different heroes can visit different sites in order. | 1 |
+| Frontier watch | Hold a four-tile radius for a total of 25 seconds and defeat three ambushes. | 2 |
+| Guardian hunt | Approach within six tiles, then defeat the rotating spellcaster. Boss encounters must be enabled. | 3 |
+
+Within three tiles of the Keep, open **J** to spend shared seals. The first three upgrades each have three ranks costing 1, 2 and 3 seals. Each rank adds 10 repair HP, 15% freight and caravan speed, or one tile of hero vision respectively. Emergency repairs cost one seal once per day and restore up to 150 HP to every damaged wall and gate. Upgrades last through the current match, including endless play.
+
 ## Late-game balance
 
 From night 9, scouts report a second attack on the raid panel and map. Defeat the captain in the first **28 seconds** to halve the reinforcements, rounded down. On every fifth night they take the flank. Otherwise they follow the main attack. Press **M** to check the direction and **G** to rally. Custom nights shorter than 48 seconds skip this attack.
 
-Enemy health growth slows after day 8. The day-based melee damage bonus caps at 15. Larger parties gradually get fewer random attackers per additional player. After night 8 the last eight seconds of each night stop spawning scattered attackers. Existing enemies remain dangerous after dawn.
+From day 10 each basic recruit consumes gold and food. Guards cost 2 gold and 3 food, archers 3 and 3, healers 5 and 4. Specialist orders are prepaid. Open Army supplies to protect the next Keep upgrade’s gold from automatic recruitment. Training waits when supplies are short. Existing troops keep their usual meals.
+
+Hostile garrisons store gold and food at dawn. Higher settlements earn more of both. Each occupied mine adds 4 gold per day. Inspect discovered kingdoms with **O**. Intercept the scout marked on **M** for 5 silver before its six-second report completes. It can identify archers, concentrated troops or towers. At the forecast, each funded camp buys one formation. Siege gunners mark an area for two seconds. Move away or kill the gunner before impact.
+
+From night 10 the escort budget increases 70% per additional connected hero before adding hostile formations. The opening force caps at 54 escorts and reserves at 36. Fortress expansion and stockpiles no longer raise the budget. Enemy health growth slows after day 8. The day-based melee damage bonus caps at 15. After night 8 the last eight seconds of each night stop spawning scattered attackers. Existing enemies remain dangerous after dawn.
 
 Run `npm run balance` to compare seeded solo, four-player, eight-player and 16-player defenses. Each single-night scenario starts on night 101. The three-night scenario runs from night 99 through the end of night 101, with a farm, lodge, sawmill, workshop and chapel. The table counts destroyed structures under `lost`.
 
@@ -282,3 +306,13 @@ For a quick preview, open **F2**, choose day 15 with daylight and 25 seconds lef
 - Gatherers avoid visible danger, return when stores fill and start heading home 20 seconds before nightfall on the default clock. They resume at dawn. **Recall gatherers** keeps them home until **Resume daytime gathering** is selected. Manual orders replace automatic jobs. Choose **Local duties** to allow normal repairs and nearby production help.
 
 The browser renders moving grass, trees, water, chimney smoke, insects and passing birds in `nature.js`. Wildlife positions and food rewards are simulated in `game.js`. The operating system's reduced-motion preference limits ambient animation.
+
+### V51–53 late-game progression
+
+Inspect a level 7 Keep to vote for a kingdom specialization. A majority settles the vote early. After 30 seconds a unique leader wins, and ties require a new vote. The decision lasts for the match. Upgrade warehouses for the higher costs through Keep 15, where Royal Decree restores 40% health on a two-minute cooldown.
+
+Open H to spend personal skill points near the Keep. Team progression still unlocks relics through level 10. Individual heroes continue to level 50. Use Z for the class skill, 1 for the level 15 technique and 2 for the level 25 ultimate.
+
+Open I and select Báu vật (Heirlooms) near the Keep. Unequip an item before giving it to a nearby teammate. At Keep 11 you can craft with 12 shards.
+
+For a solo practice session open /index.html?server=1&empire=1 on the local server. This starts at Keep 7 and hero level 50 with spare equipment and supplies. Practice skips normal save loading and autosave.

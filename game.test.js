@@ -708,6 +708,12 @@ test('mastery follows class, boosts Bloom and Quickdraw, and refunds only at the
  m.input(1,{a:'Skill'})
  const foe={id:9950,kind:'Imp',enemy:true,x:1,y:2,hp:100,max:100,frozenUntil:999}
  s.units=[foe]
+ assert.equal(p.gun,true)
+ m.input(1,{fire:true,x1:1,y1:2});advance(1)
+ assert.equal(foe.hp,76)
+ m.input(1,{a:'Switch'})
+ foe.hp=100
+ p.cd=0
  m.input(1,{fire:true,x1:1,y1:2});advance(1)
  assert.equal(foe.hp,63)
  p.x=10;p.skillAt=p.skillEnd=0

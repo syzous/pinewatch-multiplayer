@@ -73,10 +73,14 @@ const animalFood={Rabbit:4,Deer:8,Hen:2}
 const animalRange=(p,a)=>a.kind==='Hen'?2:p.gun?6:1.5
 const peaceful=o=>o.allied||o.peace
 const relation=c=>c.allied?'Allied':!c.peace?'Hostile':c.trust?'Friendly':'Neutral'
-const revealed=(s,o)=>o.peace&&o.kind==='Camp'?true:o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):o.enemy&&o.kind!=='Camp'?!!o.encounter||!!o.captain||o.kind==='King'||surveyed(s.sight,o):
+const revealed=(s,o)=>o.peace&&o.kind==='Camp'?true:o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):o.enemy&&o.kind!=='Camp'?!!o.encounter||!!o.captain||o.role==='scout'||o.role==='artillery'&&!!o.rockfall||o.kind==='King'||surveyed(s.sight,o):
  o.kind==='Deposit'||o.k!=null||o.kind==='Camp'||o.kind==='Chest'?surveyed(s.chart,o):true
 const gatherTicks=16,regrowTicks=2000,mealTicks=600
 const trainingSeconds={Barracks:30,Lodge:35,Chapel:40}
+// Paid replacements start only once the frontier economy has had nine days.
+const enlistment={Barracks:[0,2,0,0,3],Lodge:[0,3,0,0,3],Chapel:[0,5,0,0,4]}
+const recruitReserve=s=>s.recruitReserve?upgradeCost(s.build[0])[1]||0:0
+const recruitCost=(s,b)=>s.day>=10&&!b.order?enlistment[b.kind]:null
 const trainPeriod=b=>Math.max(8,trainingSeconds[b.kind]-5*(b.lv-1))*20
 const capacity=b=>b.lv+1+(b.plan==="Legion Hall"?2:0)
 const ages=['Frontier','Bronze','Iron','Imperial']
@@ -178,7 +182,15 @@ const factions={
  wing:['Sky brood','Flyers cross walls. Keep archers and towers near the keep.','#92dfff'],
  ice:['Ice Clan','Frost attacks slow heroes and troops.','#8eeeff']
 }
+const wildLords=['rimehart','caldera','vesper','jadeback']
+const habitats=['Frost meadow · Elk herd and arctic fox','Volcanic jungle · Gorilla troop and tamarin','Moon grove · Phoenix brood and hummingbird','Jade marsh · Tortoises and pond frog']
+const lordCorners=['Northwest','Northeast','Southwest','Southeast']
+const lordSpells={rimehart:['antlers','rails','ring'],caldera:['fault','core','cross'],vesper:['plumes','fan','storm'],jadeback:['shell','flower','eye']}
 const bosses={
+ rimehart:['Rimehart','Slip between the ice antlers. Hits slow you.','#74ecff'],
+ caldera:['Caldera Ape','Dodge both fists. Slams grow stronger at half health.','#ff8449'],
+ vesper:['Vesper Phoenix','Avoid the feathers. It restores health once at half life.','#e394ff'],
+ jadeback:['Jadeback','Stand between the rings. Its shell resists hits until exposed.','#95ef84'],
  bear:['Bear King','Dodge the slam and rockfall. Strike during recovery.','#e2a350'],
  warlord:['Goblin Warlord','Summons fast goblins. Clear them with frost.','#a7d84e'],
  spider:['Spider Queen','Webs slow anyone caught in marked circles. Dash away.','#cc85ef'],
@@ -199,9 +211,12 @@ const bosses={
 }
 const bossPatterns={"aurora":["beam","ring"],"sun":["cross","core"],"tide":["eye","rails"],"bloom":["flower","fan"],"forge":["core","rails"],"storm":["storm","beam"],"eclipse":["fan","eye"],"wyrm":["ring","flower"],"nova":["storm","cross","flower"]}
 const shrineBosses=["aurora","sun","tide","bloom"]
-const crownGifts={bear:'armor',warlord:'steel',spider:'swift',lich:'grace',dragon:'volley',titan:'shelter',shadow:'valor',devourer:'harvest',"aurora":"swift","sun":"steel","tide":"grace","bloom":"harvest","forge":"armor","storm":"volley","eclipse":"shelter","wyrm":"valor","nova":"steel"}
+const crownGifts={rimehart:"armor",caldera:"steel",vesper:"valor",jadeback:"shelter",bear:'armor',warlord:'steel',spider:'swift',lich:'grace',dragon:'volley',titan:'shelter',shadow:'valor',devourer:'harvest',"aurora":"swift","sun":"steel","tide":"grace","bloom":"harvest","forge":"armor","storm":"volley","eclipse":"shelter","wyrm":"valor","nova":"steel"}
 const milestones={5:'bear',10:'warlord',15:'spider',20:'lich',30:'dragon',50:'titan',75:'shadow',100:'devourer',25:'forge',40:'storm',60:'eclipse',90:'wyrm',125:'nova'}
-const endlessBosses=Object.keys(bosses).filter(key=>!shrineBosses.includes(key))
+const endlessBosses=Object.keys(bosses).filter(key=>!shrineBosses.includes(key)&&!wildLords.includes(key))
+// Night bosses gain a fixed calendar tier independent of buildings or army size.
+const siegeTier=day=>Math.max(0,Math.log2(day/10))
+const volleyRate=tier=>Math.max(4.5,12-Math.floor(tier*2))
 const bossFor=day=>milestones[day]||(day>100&&day%5===0?endlessBosses[(day/5-21)%endlessBosses.length]:day%2?'bear':null)
 const bossMods=['Haste','Armored','Fury']
 const countVotes=vote=>vote.cards.map((_,i)=>Object.values(vote.votes).filter(v=>v===i).length)
@@ -215,10 +230,23 @@ const studies=[
  {name:'Coachworks',icon:'Outpost',cost:[40,20,4],goal:'deliveries',need:'Deliver a caravan',effect:'Escorted wagons move at 1.2 tiles per second instead of 0.9.'}
 ]
 const studyTime=i=>i%2?800:400
-const repairPower=s=>boosted(s.studies?.includes(0)?45:30,boon(s,'mend'))
+const journeys=[
+ ['Chest','Waystone trail','Visit three marked sites in order. Stay inside each ring for two seconds.',1],
+ ['Tower','Frontier watch','Hold the ring for 25 seconds. Clear all three ambushes.',2],
+ ['King','Guardian hunt','Approach the marker and defeat its guardian. Dodge the spell patterns.',3]
+]
+const charters=[
+ ['Keep','Master builders','+10 HP per repair'],
+ ['Wagon','Fast convoys','+15% cart and caravan speed'],
+ ['Hero','Pathfinders','+1 hero vision radius'],
+ ['Wall','Emergency repairs','Restore 150 HP to each damaged wall and gate']
+]
+const charterRank=(s,i)=>s.guild?.ranks[i]||0
+const journeyOpen=s=>s.day>=10&&!s.practice&&!s.over
+const repairPower=s=>boosted(s.studies?.includes(0)?45:30,boon(s,'mend'))+10*charterRank(s,0)
 const storageBase=[160,100,40,40,40],storageBonus=[100,60,30,30,30]
 const warehouseLevels=s=>s.build.reduce((n,b)=>n+(b.kind==='Warehouse'&&b.hp?b.lv:0),0)
-const storageLimit=(s,k,levels=warehouseLevels(s))=>storageBase[k]+levels*storageBonus[k]
+const storageLimit=(s,k,levels=warehouseLevels(s))=>storageBase[k]+levels*(storageBonus[k]+(s.build[0]?.lv>=9?20:0))
 const harvestAmount=(s,n,levels)=>Math.max(0,Math.min(n.remaining??nodeYield(n),storageLimit(s,n.k,levels)-s.bag[n.k]))
 function takeHarvest(s,n,levels){
  const amount=harvestAmount(s,n,levels)
@@ -271,19 +299,23 @@ const calendar=[
 ]
 const weatherFor=(s,offset=0)=>s.rules?.climate?calendar[s.rules.climate-1]:calendar[((s.weatherPractice??(s.day-1))+offset)%calendar.length]
 // Bank fractional production. A small bonus should not double a one-food harvest.
-function production(b,s){return baseOutput(b,s)*(100+boon(s,'harvest')+10*ageOf(s))+(b.remainder||0)}
+function production(b,s){return baseOutput(b,s)*(100+boon(s,'harvest')+10*ageOf(s)+(b.kind==='Farm'?(s.policy===3?-15:s.policy===4?35:0):0))+(b.remainder||0)}
 function output(b,s){return Math.floor(production(b,s)/100)}
 function baseOutput(b,s){
  if(b.kind!=='Farm')return (b.plan==='Timber Yard'?8:4)*b.lv
  const base=weatherFor(s).food
  return (b.plan==="Orchard"?2:0)+(s.protectedDay===s.day?Math.max(2,base):base)*b.lv+(s.studies?.includes(3)?1:0)
 }
+// Imperial logistics is an alternate prerequisite, not a free study.
+const imperialLogistics=s=>s.build[0].lv>=5&&warehouseLevels(s)>=3
+const studyGoalMet=(s,item)=>!item.goal||s[item.goal]||imperialLogistics(s)
+const extraStorage=(s,cost)=>Math.max(0,...cost.map((n,k)=>n>s.bag[k]?Math.ceil((n-storageLimit(s,k))/(storageBonus[k]+(s.build[0]?.lv>=9?20:0))):0))
 function studyLock(s,p,i){
  if(s.studies.includes(i))return 'Complete'
  if(s.research?.index===i)return 'In progress'
  const item=studies[i]
  if(i%2&&!s.studies.includes(i-1))return 'Finish '+studies[i-1].name
- if(item.goal&&!s[item.goal])return item.need
+ if(!studyGoalMet(s,item))return item.need
  if(s.research)return 'Hall busy'
  if(!p.hp||dist(p,s.build[0])>3)return 'Return to keep'
  const shortage=item.cost.findIndex((v,k)=>v>s.bag[k])
@@ -303,7 +335,12 @@ const heroClasses=[
  {name:'Warden',mastery:'+1 tile of protection',outfit:'Suncrest',attire:'Gilded plate, crimson cape and sun shield',skill:'Sanctuary',color:'#ffce79',desc:'Halve incoming damage to allies and buildings within 4 tiles.'},
  {name:'Ranger',mastery:'+5 damage during Quickdraw',outfit:'Greenwood',attire:'Leaf hood, leather jerkin and recurved bow',skill:'Quickdraw',color:'#8ecaff',desc:'Cut attack delays roughly in half and gain 2 tiles of ranged reach.'},
  {name:'Druid',mastery:'+3 HP per Bloom pulse',outfit:'Wildbloom',attire:'Antler crown, layered leaves and emerald staff',skill:'Bloom',color:'#7df5c0',desc:'Restore 8 HP each second to heroes, troops and villagers within 4 tiles.'},
- {name:'Stormcaller',mastery:'+4 damage per lightning strike',outfit:'Starfall',attire:'Star hat, indigo robes and lightning staff',skill:'Chain Storm',color:'#cfadff',desc:'Every second, lightning hits up to 3 foes for 18 damage each. First target within 5 tiles, jumps within 3.'}
+ {name:'Stormcaller',mastery:'+4 damage per lightning strike',outfit:'Starfall',attire:'Star hat, indigo robes and lightning staff',skill:'Chain Storm',color:'#cfadff',desc:'Every second, lightning hits up to 3 foes for 18 damage each. First target within 5 tiles, jumps within 3.'},
+ {name:'Warrior',keep:2,level:5,mastery:'+5 cleave damage',outfit:'Emberhide',attire:'Tiger fur and battle axe',skill:'Whirlwind',color:'#ff884e',desc:'Cleave enemies within 3 tiles every second.'},
+ {name:'Assassin',keep:3,level:5,mastery:'+6 damage against wounded enemies',outfit:'Nightshade',attire:'Violet scarf and twin blades',skill:'Execute',color:'#e89fff',desc:'Strike twice as fast and deal extra damage to wounded foes.'},
+ {name:'Cleric',keep:4,level:5,mastery:'+8 healing per pulse',outfit:'Dawnlight',attire:'Ivory robes and sun mace',skill:'Grace',color:'#fff09a',desc:'Restore health to the most injured nearby ally every second.'},
+ {name:'Summoner',keep:5,level:5,mastery:'+4 spirit damage',outfit:'Soulweaver',attire:'Raven feathers and soul flame',skill:'Spirit pack',color:'#4cf7db',desc:'Two spirits seek nearby targets every second.'},
+ {name:'Engineer',keep:6,level:5,mastery:'+6 repair per pulse',outfit:'Brassworks',attire:'Brass goggles and field tools',skill:'Field workshop',color:'#ffcf6e',desc:'Repair nearby buildings every second.'}
 ]
 const surgeRadius=5
 const surgeCost=3
@@ -319,6 +356,76 @@ const relics=[
  {name:'Veil of dusk',level:1,boss:'shadow',desc:'Restore 5 HP on each direct hit'}
 ]
 const maxHeroLevel=10
+// The six guild studies remain the technology track. Later eras belong to the Keep.
+const royalStages=[
+ ['Village','Basic defense'],['Settlement','Blacksmith'],['Township','Advanced building plans'],
+ ['Fortified town','Expanded defenses'],['Castle','Imperial logistics'],
+ ['Stronghold','Soldiers near the Keep deal 10% more damage'],
+ ['Citadel','Vote for a kingdom specialization'],
+ ['Royal Palace','Royal Age · Class abilities last one extra second'],
+ ['Capital','Each warehouse level stores 20 more of every resource'],
+ ['Imperial City','Towers gain one tile of range'],
+ ['Grand Capital','Ancient Age · Forge masterworks from shards'],
+ ['Royal Metropolis','Earn one additional seal per expedition'],
+ ['Ancient Citadel','Walls and gates take 15% less damage'],
+ ['Celestial Fortress','Celestial Age · Ultimates recharge 15 seconds faster'],
+ ['Eternal Empire','Royal decree · Restore your army and fortress every 120 seconds']
+]
+const royalEra=lv=>lv>=14?'Celestial Age':lv>=11?'Ancient Age':lv>=8?'Royal Age':'Imperial Age'
+const policies=[
+ ['Guard','Military Empire','Soldiers deal 25% more damage. Meals cost 25% more food.'],
+ ['Gold','Merchant Republic','Extra gold per kill. Soldiers deal 10% less damage.'],
+ ['Frost','Arcane Kingdom','Class cooldowns drop by 4 seconds. Towers deal 10% less damage.'],
+ ['Wall','Fortress Kingdom','Buildings take 25% less damage. Farms produce 15% less.'],
+ ['Farm','Nature Kingdom','Farms produce 35% more. Towers deal 10% less damage.']
+]
+const mealCost=(s,n)=>s.policy===0?Math.ceil(n*1.25):n
+const policyVotes=(s,index)=>s.players.filter(p=>!p.offline&&p.policyVote===index).length
+const heroRank=(p,s)=>Math.max(p.rankLevel||1,s.heroLevel)
+const rankGoal=level=>55+5*level
+const paths=[
+ ['Paladin','Divine Guardian','Shield pulse','Radiant bastion','Repair nearby defenses and heal allies.'],
+ ['Marksman','Celestial Hunter','Split shot','Arrow tempest','Strike several enemies within eight tiles.'],
+ ['Grove Keeper','Spirit of Spring','Healing rain','Rebirth','Heal the party nearby. Rebirth also revives fallen heroes.'],
+ ['Archmage','Thunder Emperor','Static field','Thunderfall','Shock nearby foes and slow them.'],
+ ['Berserker','Dragon Slayer','Axe sweep','Earthshatter','Crush enemies around you.'],
+ ['Shadowblade','Phantom Lord','Blade dance','Death mark','Strike nearby enemies and slow survivors.'],
+ ['High Priest','Seraph','Benediction','Salvation','Heal allies. Salvation revives nearby heroes.'],
+ ['Beastmaster','Spirit King','Spirit swarm','Great hunt','Send spirits after distant enemies.'],
+ ['Artificer','Master Inventor','Rebuild','Grand restoration','Heal allies and restore structures.']
+]
+const heroTitle=(p,s)=>heroRank(p,s)>=50?paths[p.profession][1]:heroRank(p,s)>=10?paths[p.profession][0]:heroClasses[p.profession].name
+const branches=[
+ ['Sword','Offense','+3 attack per rank. Rank 4 adds a critical hit every fourth strike.'],
+ ['Shield','Resolve','Take 4% less damage per rank. Rank 4 heals 6 HP on each strike.'],
+ ['Frost','Focus','Reduce class cooldown by one second per rank. Rank 4 extends class skills by two seconds.']
+]
+const branch=(p,i)=>p.paths?.[i]||0
+const specialtyBonus=(p,i)=>p.focusPath===i
+const pathPoints=(p,s)=>Math.floor(heroRank(p,s)/5)-(p.paths||[]).reduce((n,k)=>n+k,0)
+const heirloomSlots=['Pendant','Signet','Crown']
+const housesOfOld=['Sunfire','Moonveil','Stormglass']
+const lootGrades=['Common','Uncommon','Rare','Epic','Legendary','Mythical']
+const lootColors=['#d9e0e5','#8ce4a6','#70cbff','#cd9aff','#ffc460','#ff928f']
+const affixes=['Attack','Damage reduction','Healing per strike','Critical chance','Skill duration']
+const equippedLoot=(p,item)=>p.wearing?.[item.slot]===item.id
+function heirloomStats(p){
+ const stats=[0,0,0,0,0],sets=[0,0,0]
+ for(const item of p.hoard||[])if(equippedLoot(p,item)){
+  item.rolls.forEach(([i,value])=>stats[i]+=value)
+  stats[0]+=item.plus
+  if(item.gem!=null)stats[item.gem]+=2
+  sets[item.house]++
+ }
+ if(sets[0]>=2)stats[0]+=12
+ if(sets[1]>=2)stats[1]+=8
+ if(sets[2]>=2)stats[3]+=15
+ return stats
+}
+const lootStat=(p,i)=>p.lootStats?.[i]||0
+const lootCost=item=>2+Math.floor(item.plus/3)
+const lootSlots=(p,s)=>heroRank(p,s)>=30?3:2
+
 const xpGoal=level=>30+(level-1)*15
 const forgeMaterials=['Iron','Leather','Essence']
 const grades=['Unforged','Common','Rare','Epic','Legendary']
@@ -335,7 +442,20 @@ function forgeCost(i,tier){
 const forgeLevel=s=>Math.min(4,Math.max(0,...s.build.filter(b=>b.kind==='Blacksmith'&&b.hp).map(b=>b.lv)))
 const gearRank=(s,p,i)=>i<4?p.inventory?.[i]||0:s.armory?.[i-4]||0
 const worn=(p,i)=>p.equipped?.[i]||0
-const heroStyle=p=>p.gun?(worn(p,1)?'arrow':'shot'):'cut'
+// The legacy gun flag selects reach, never the character's sprite.
+const heroWeapons=[
+ ['Sword','Sun shield','cut','sunwave','cut','cut','Sword','Shield'],
+ ['Dagger','Bow','thrust','longbow','dagger','arrow','Dagger','Bow'],
+ ['Oak staff','Thorns','thrust','thorn','oak','oak','Staff','Leaf'],
+ ['Storm staff','Lightning','lightning','stormBolt','storm','storm','Staff','Bolt'],
+ ['Battle axe','Axe throw','cut','axeThrow',null,null,'Axe','Axe'],
+ ['Twin blades','Knife throw','claw','knifeThrow',null,null,'Dagger','Dagger'],
+ ['Sun mace','Radiance','thrust','radiance',null,null,'Mace','Skill'],
+ ['Soul flame','Spirit bolt','soulFire','soulBolt',null,null,'Flame','Flame'],
+ ['Wrench','Cog throw','thrust','cogThrow',null,null,'Wrench','Cog']
+]
+const weaponKit=p=>heroWeapons[p.profession]||heroWeapons[0]
+const heroStyle=p=>weaponKit(p)[2+Number(!!p.gun)]
 const unitBonus=(s,g)=>1+.1*(s.armory?.[troopKinds.indexOf(g.kind)]||0)
 function lootFor(b){
  if(b.kind==='King'||b.kind==='Guardian')return [8,8,4]
@@ -344,7 +464,7 @@ function lootFor(b){
  if(b.kind==='Ogre'||b.role)return [2,1,0]
  return b.kind==='Imp'?[1,0,0]:[0,1,0]
 }
-const heroPower=(p,s)=>(p.gun?4*worn(p,1):6*worn(p,0))+(p.gun?11:24)+8*p.blade+s.heroLevel-1+(p.relic===1?5:0)+(p.profession===1&&skillActive(p,s.tick)?5*mastery(p):0)
+const heroPower=(p,s)=>(specialtyBonus(p,0)?8:0)+lootStat(p,0)+branch(p,0)*3+Math.max(0,heroRank(p,s)-10)+(heroRank(p,s)>=5?2:0)+(p.gun?4*worn(p,1):6*worn(p,0))+(p.gun?11:24)+8*p.blade+s.heroLevel-1+(p.relic===1?5:0)+(p.profession===1&&skillActive(p,s.tick)?5*mastery(p):0)
 const skillActive=(p,t)=>p.hp>0&&p.skillEnd>t
 const talents=[
  {name:'Swiftfoot',icon:'Hero',desc:'+8% movement speed'},
@@ -355,11 +475,11 @@ const talents=[
  {name:'Focus',icon:'Lodge',desc:'Reduce cooldown by 1 second'}
 ]
 const mastery=p=>p.talents[3]||0
-const abilitySeconds=p=>6+(p.empowered?2:0)+(p.talents[4]||0)
+const abilitySeconds=(p,s)=>6+(s?.build[0]?.lv>=8?1:0)+lootStat(p,4)+(branch(p,2)>=4?2:0)+(p.empowered?2:0)+(p.talents[4]||0)
 const partyCount=s=>Math.max(1,s.players.reduce((n,p)=>n+!p.offline,0))
 const classDelay=(s,p,job=p.profession)=>Math.min(6,2*s.players.filter(q=>q.id!==p.id&&!q.offline&&q.profession===job).length)
-const abilityCooldown=(p,s)=>(p.relic===2?15:20)-(p.talents[5]||0)+(s?classDelay(s,p):0)
-const abilityRange=p=>[4+mastery(p),p.gun?8:1.35,4,5][p.profession]
+const abilityCooldown=(p,s)=>Math.max(4,(p.relic===2?15:20)-(p.talents[5]||0)+(s?classDelay(s,p):0)-branch(p,2)-(s?.policy===2?4:0))
+const abilityRange=p=>[4+mastery(p)+(p.rankLevel>=10?1:0),p.gun?8:1.35,4,5,3,2,6,7,5][p.profession]
 const talentCap=12,talentLevels=[2,5,8]
 const spentTalents=p=>p.talents.reduce((sum,n)=>sum+n,0)
 function grantTalent(p){
@@ -373,13 +493,38 @@ function threatLevel(day){
  if(day<=8)return day
  return 8+Math.round(12*(day-8)/(day+8))
 }
+// Calendar only. Gradual growth after night 15, then logarithmic growth after 100.
+const invasionTier=day=>Math.max(0,Math.min(85,day-15))/850+1.7*Math.max(0,Math.log2(day/100))
+const extraRanks=day=>Math.min(6,Math.floor(invasionTier(day)))
+function veteranEnemy(u,tier){
+ if(!u.hp||!u.enemy||u.boss||u.kind==='King'||u.kind==='Guardian'||u.practiceTarget)return
+ const level=peaceful(u)?0:tier
+ if((u.invasionTier||0)===level)return
+ const heavy=u.captain||u.siege||u.beast||u.role==='breaker'||u.role==='shield'
+ const army=heavy||u.escort||u.encounter||u.role==='artillery'||u.nightRaid
+ const roaming=u.species!=null||u.raider||u.intercept
+ const weight=heavy?2.6:army?1.65:roaming ? .38 : .7
+ // Keep the original maximum for restores and changes of allegiance.
+ u.baseLife??=u.max
+ const max=Math.round(u.baseLife*(1+level*weight))
+ u.hp=Math.max(1,Math.round(u.hp*max/u.max))
+ u.max=max
+ u.invasionTier=level
+}
+function veteranDamage(u,target,damage){
+ if(!u.invasionTier||peaceful(u))return damage
+ const factor=target.kind==='Hero' ? .055 : isSoldier(target) ? .27 : target.kind==='Keep' ? .09 : .15
+ return Math.round(damage*(1+Math.min(8,u.invasionTier)*factor))
+}
 const escortCount=(s,pressure,major)=>Math.min(14,2*partyCount(s)+Math.floor(threatLevel(s.day)/3)+pressure+(major?2:0))
 const reserveDelay=28*20
 const reserveSize=r=>r.cleared?Math.floor(r.reserves/2):r.reserves
 const raidLanes=r=>[r,r.flank,r.third,r.ambush].filter(Boolean)
 const raidVisible=s=>s.rules?.waves!==0&&s.raid&&s.tick>=s.raid.start-600&&(!s.raid.cleared||
  !!s.raid.reserves||(s.raid.major||s.raid.flank||s.raid.sent)&&s.units.some(u=>u.hp&&u.escort===s.raid.leader))
-const raidRoles={shield:'Shield guard',mender:'Spirit mender',breaker:'Siege brute',raider:'Flanking raider'}
+const warCamp=c=>c.vault==null&&c.hp>0&&c.defenders>0&&!peaceful(c)
+const warScale=n=>1+.7*(n-1)
+const raidRoles={scout:'Enemy scout',artillery:'Siege gunner',shield:'Shield guard',mender:'Spirit mender',breaker:'Siege brute',raider:'Flanking raider'}
 function raidPoint(raid,depth){
  const {x,y}=raidSides[raid.side],offset=raid.offset||0
  return {x:x*depth+y*offset,y:y*depth+x*offset}
@@ -399,7 +544,7 @@ const defenseKinds=['Watchtower','Workshop','Snare']
 const watchSight=b=>Math.min(16,10+2*b.lv)
 const workshopDelay=b=>Math.max(40,110-10*b.lv)
 const woodReserve=20
-const towerRange=(s,b)=>(b.pathType==='Marksman'?3:0)+(b.lv>=3?1:0)+(b.plan==="High Tower"?2:0)+(s.build.some(o=>o.kind==='Watchtower'&&o.hp&&dist(o,b)<=4)?7:5)
+const towerRange=(s,b)=>(s.build[0]?.lv>=10?1:0)+(b.pathType==='Marksman'?3:0)+(b.lv>=3?1:0)+(b.plan==="High Tower"?2:0)+(s.build.some(o=>o.kind==='Watchtower'&&o.hp&&dist(o,b)<=4)?7:5)
 const defenseRadius={Watchtower:4,Workshop:5,Snare:1.6}
 const snareDamage=b=>24+12*b.lv
 const costs={Road:[2],Bridge:[30],Watchtower:[35,15],Workshop:[45,20,3],Snare:[12,4],Reinforce:[10,4,1],Market:[30,15],Warehouse:[40,15],Outpost:[45,20],Farm:[25,5,0,3],Sawmill:[30,10],Chapel:[35,15,0,0,4],Frost:[30,15,4],Tower:[25,10],Barracks:[40,15],Wall:[8],Gate:[16,5],Lodge:[40,20],Blade:[0,10,3],Vitality:[0,5,0,4,2]}
@@ -531,8 +676,12 @@ const upgradeHealth=120
 const ageCaps=[2,3,5,7]
 const upgradePrices=[[25,10,0],[45,20,3],[75,35,8],[120,55,15],[180,90,25],[260,140,40]]
 const upgradeWeights={Wall:.3,Gate:.6,Farm:.8,Sawmill:.8,Barracks:1.2,Lodge:1.2,Chapel:1.2,Blacksmith:1.4,Keep:2.5}
-const maxLevel=b=>b.kind==='Blacksmith'?4:7
+const maxLevel=b=>b.kind==='Keep'?15:b.kind==='Blacksmith'?4:7
 function upgradeCost(b){
+ if(b.kind==='Keep'&&b.lv>=7&&b.lv<15){
+  const n=b.lv-7
+  return [720+80*n,380+40*n,115+15*n]
+ }
  return b.lv>=maxLevel(b)?[]:upgradePrices[b.lv-1].map(n=>Math.round(n*(upgradeWeights[b.kind]||1)))
 }
 const towerPaths={
@@ -544,6 +693,11 @@ const towerDelay=b=>(b.pathType==='Cannon'?2:1)*Math.max(12,19-b.lv)
 const smithSilver=tier=>[0,0,0,5,12][tier]
 function upgradeLock(s,b){
  if(b.lv>=maxLevel(b))return 'Maximum level'
+ if(b.kind==='Keep'&&b.lv>=7){
+  if(ageOf(s)<3)return 'Requires Imperial Age · U'
+  if(s.policy==null)return 'Choose a kingdom specialization'
+  return ''
+ }
  if(b.lv>=ageCaps[ageOf(s)])return 'Requires '+ages[ageCaps.findIndex(cap=>cap>b.lv)]+' Age · U'
  if(b.kind==='Tower'&&b.lv>=5&&!b.pathType)return 'Choose a specialization'
  return ''
@@ -580,6 +734,7 @@ function blueprintLock(s,a){
 }
 function placementError(s,p,a,{x,y}){
  const edge=(s.width-1)/2
+ if(s.lairs?.some(o=>!o.cleared&&o.x===x&&o.y===y))return 'Ancient shrine'
  if(s.shrines?.some(o=>!o.cleared&&o.x===x&&o.y===y))return 'Ancient shrine'
  const lock=blueprintLock(s,a)
  if(lock)return lock
@@ -779,6 +934,61 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const {daylight,phase}=clockAt(s)
   s.raid={side,previous,start:s.tick+daylight-phase}
  }
+ // Each hostile realm funds its own expeditions. Unspent stores survive dawn.
+ function provisionWar(){
+  if(s.day<10||s.rules?.waves===0)return
+  for(const c of s.camps){
+   if(!warCamp(c)||c.supplyDay===s.day)continue
+   c.supplyDay=s.day
+   const mines=s.mines.filter(m=>m.domain===c.id).length
+   c.warGold=Math.min(30,(c.warGold||0)+2+(c.level||1)+mines*4)
+   c.warFood=Math.min(18,(c.warFood||0)+2+(c.level||1))
+  }
+ }
+ function recon(){
+  const r=s.raid
+  if(r.scout||r.pattern)return
+  const camps=s.camps.filter(c=>warCamp(c)&&c.warGold>=2&&c.warFood>=1)
+  if(!camps.length)return
+  const c=camps[s.day%camps.length]
+  const side=Math.abs(c.x)>Math.abs(c.y)?(c.x>0?1:3):(c.y>0?2:0)
+  const point=raidPoint({side},15),pos=freeSpot(point.x,point.y,new Set())
+  if(!pos)return
+  c.warGold-=2;c.warFood--
+  const scout={...make('Imp',pos.x,pos.y,110),role:'scout',enemy:true,sourceCamp:c.id,scoutDay:s.day}
+  s.units.push(scout);r.scout=scout.id;r.scoutSide=side
+  announce('Enemy scout · '+raidSides[side].name+' · Intercept before the report')
+ }
+ function observe(f,t,guards){
+  if(f.scoutDay!==s.day||s.raid.pattern||!s.camps.some(c=>c.id===f.sourceCamp&&warCamp(c))){f.hp=0;return}
+  if(dist(f,home)>10){
+   const goal=acrossWater(f,home)?riverStep(f):home
+   move(f,goal.x-f.x,goal.y-f.y,.055);return
+  }
+  f.reportAt??=t+120
+  if(t<f.reportAt)return
+  // Only a living scout can report what was visible within its radius.
+  const nearby=o=>o.hp&&dist(f,o)<12
+  const troops=guards.filter(u=>isSoldier(u)&&nearby(u))
+  const ranged=troops.filter(u=>u.kind==='Archer').length
+  const towers=s.build.filter(b=>nearby(b)&&b.kind==='Tower').length
+  const intel=ranged>=3&&ranged*2>=troops.length?'shield':troops.length>=5?'artillery':towers>=2?'breaker':''
+  if(intel){s.raid.intel=intel;announce('Scout reported · '+raidRoles[intel])}
+  f.hp=0
+ }
+ function muster(r){
+  // Buy one formation per contributing realm. Losing a mine slows replenishment.
+  const force=[]
+  for(const c of s.camps){
+   if(!warCamp(c)||c.warGold<4||c.warFood<3)continue
+   const tactic=r.intel||((s.day+c.id)%2?'breaker':'shield')
+   const siege=tactic==='artillery'||(!r.intel&&c.level>=3)
+   const role=siege&&c.warGold>=7?'artillery':tactic==='artillery'?'mender':tactic
+   c.warGold-=role==='artillery'?7:4;c.warFood-=3
+   force.push(role)
+  }
+  return force
+ }
  // Commit the forecast once. Construction after the warning can counter the attack.
  function scoutRaid(){
   const r=s.raid
@@ -789,10 +999,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    r.faction=pick(pool.length>1?pool.filter(k=>k!==s.lastFaction):pool)
    s.lastFaction=r.faction
   }
-  const wealth=s.bag.reduce((sum,v,i)=>sum+v*[1,2,5,2,2][i],0)
-  // Initial walls, keep, towers and supplies contribute no extra threat.
-  const expansion=s.build.reduce((n,b)=>n+(b.starter?0:['Wall','Gate'].includes(b.kind)?1:5)+2*(b.lv-1),0)-49
-  const pressure=Math.min(4,Math.floor(Math.max(0,wealth-192+expansion*7)/250))
+  provisionWar()
+  r.force=s.day>=10?muster(r):[]
+  const pressure=Math.min(4,r.force.length)
   const lanes=[]
   for(let side=0;side<4;side++){
    const d=raidSides[side],depth=d.x?7:4,width=d.x?2:5
@@ -824,6 +1033,24 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(!r.options)return
   if(r.sent==null&&s.day>=9&&clockAt(s).night>=reserveDelay+400){
    r.reserves=Math.min(12,2+Math.floor(threatLevel(s.day)/4)+Math.floor(n/2)+Math.floor(pressure/2)+(major?1:0))
+  }
+  // Spend the late-game budget in two waves, with a bounded number of
+  // simultaneous units. Party changes affect only troops not yet dispatched.
+  if(s.day>=10&&!s.rules?.escortCount){
+   const base=7+Math.min(8,Math.floor((s.day-10)/4))+(major?3:0)
+   const ranks=extraRanks(s.day)
+   const budget=Math.round((base+6*ranks)*warScale(n))+2*(r.force?.length||0)
+   if(r.reserves!=null)r.reserves=Math.min(36,Math.ceil(budget*.36))
+   if(r.leader)return
+   r.budget=budget
+   const total=Math.min(54,budget-(r.reserves||0))
+   delete r.flank;delete r.third
+   const fronts=n>=5||major&&n>=3||ranks>=4?3:n>=2||major||ranks>=2?2:1
+   const count=Math.floor(total/fronts)
+   r.count=total-count*(fronts-1)
+   if(fronts>=2)r.flank={...r.options[0],count}
+   if(fronts===3)r.third={...r.options[1],count}
+   return
   }
   if(r.leader)return
   r.count=s.rules?.escortCount||escortCount(s,pressure,major)
@@ -879,8 +1106,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const captain={...make('Ogre',start.x,start.y,hp),enemy:true,captain:true,lane:s.day>1?rallyPoint(r):null}
   s.units.push(captain)
   r.leader=captain.id
-  for(const lane of raidLanes(r)){
-   sendEscorts(lane,lane.count)
+  const lanes=raidLanes(r)
+  for(const [i,lane] of lanes.entries()){
+   sendEscorts(lane,lane.count,r.force?.filter((_,j)=>j%lanes.length===i))
   }
   for(const [i,beast] of (r.beasts||[]).entries()){
    const d=raidSides[r.side],offset=[-2,2,0][i]
@@ -889,14 +1117,16 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   announce(name+' · '+r.pattern+(r.flank?' + '+raidSides[r.flank.side].name+' flank':' · Defeat the captain'))
  }
- function sendEscorts(lane,count){
+ function sendEscorts(lane,count,formation=[]){
   const r=s.raid,d=raidSides[lane.side],ambush=lane===r.ambush,origin=raidPoint(lane,ambush?18:edge)
   for(let i=0;i<count;i++){
    const offset=(1+Math.floor(i/2))*(i%2?1:-1)
-   const role=ambush?'raider':r.roles[i%4]
-   const kind=role==='breaker'?'Ogre':role?'Imp':i%2?'Imp':'Slime'
+   const ranks=extraRanks(s.day)
+   const specialist=ranks>=2&&i%8===3?'artillery':ranks>=3&&i%8===5?'mender':ranks>=4&&i%8===7?'breaker':null
+   const role=ambush?'raider':formation[i]||specialist||r.roles[i%4]
+   const kind=role==='breaker'||role==='artillery'?'Ogre':role?'Imp':i%2?'Imp':'Slime'
    const health=role==='breaker'?145:role==='shield'?95:role==='mender'?55:50
-   const faction=!ambush&&i%2===0?r.faction:undefined
+   const faction=!ambush&&!specialist&&!formation[i]&&i%2===0?r.faction:undefined
    const hp=health+8*threatLevel(s.day)
    const escort=make(kind,origin.x+d.y*offset,origin.y+d.x*offset,Math.round(hp*(['goblin','wing','burrow','undead'].includes(faction)?.7:1)))
    s.units.push({...escort,enemy:true,faction,escort:r.leader,role,ambush:ambush||undefined,lane:s.day>1?rallyPoint(lane):null,flank:lane!==r})
@@ -984,7 +1214,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    s.lastLegend=boss
    spawnBoss('King',d.x*22,d.y*22,550+65*threatLevel(s.day),{boss,mod:pick(bossMods),legendary:true,encounter:e.id,roar:t+100,powerAt:t+100})
   }else{
-   for(const sign of [-1,1])for(let i=0;i<3+partyCount(s)&&s.units.length<200;i++){
+   for(const sign of [-1,1])for(let i=0;i<3+partyCount(s)+extraRanks(s.day)&&hostileRoom(200);i++){
     const off=2*i-4
     const u=make(i?'Imp':'Ogre',sign*d.x*20+d.y*off,sign*d.y*20+d.x*off,(i?42:125)+5*threatLevel(s.day))
     s.units.push({...u,enemy:true,encounter:e.id,faction:sign===1?'orc':'goblin'})
@@ -999,6 +1229,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(s.ballot)settleVote()
   if(s.calendarDay!=null&&s.calendarDay<s.day)royalIncome()
   s.calendarDay=s.day
+  provisionWar()
   delete s.worldEvent
   if(s.day%5===0){
    const pool=Object.keys(blessings).filter(k=>boon(s,k)<blessingCap(k))
@@ -1021,7 +1252,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   s.worldEvent={key,id:++seq,next:s.tick+300}
   prepareEvent(s.worldEvent)
   if(key==='wolves'||key==='bandits'){
-   const count=3+Math.min(3,s.players.length)
+   const count=3+Math.min(3,s.players.length)+extraRanks(s.day)
    const loot=key==='bandits'?Math.min(30,s.bag[1]):0
    transact(1,-loot)
    for(let i=0;i<count;i++){
@@ -1070,8 +1301,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   e.done=true
   announce(worldEvents[e.key][0]+' · Resolved')
  }
+ // Friendly recruits must not consume hostile spawn slots.
+ function hostileRoom(limit){
+  if(s.units.length<limit)return true
+  let count=0
+  for(const u of s.units)if(u.hp&&u.enemy&&++count>=limit)return false
+  return true
+ }
  function raiseShade(o){
-  if(s.units.length>=200)return
+  if(!hostileRoom(200))return
   s.units.push({...make('Imp',o.x,o.y,35+3*threatLevel(s.day)),shade:true,enemy:true})
  }
  function bossPower(f,t,guards){
@@ -1083,7 +1321,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(skill==='warlord'||skill==='shadow'){
    const copies=skill==='shadow'?s.players.filter(p=>p.hp).slice(0,4):[null,null,null]
    for(const [i,hero] of copies.entries()){
-    if(s.units.length>=200)break
+    if(!hostileRoom(200))break
     const u=make('Imp',f.x+i-1,f.y,55+4*threatLevel(s.day))
     s.units.push({...u,enemy:true,mirror:hero?.id,faction:'goblin'})
    }
@@ -1203,7 +1441,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   reveal(home,11)
   for(const c of s.camps)if(c.scoutingUntil>s.tick)reveal(c,19)
-  for(const hero of s.players)if(hero.hp&&!hero.offline)reveal(hero,9+(ageOf(s)>=2?2:0))
+  for(const hero of s.players)if(hero.hp&&!hero.offline)reveal(hero,9+(ageOf(s)>=2?2:0)+charterRank(s,2))
   for(const u of s.units)if((!u.enemy||u.allied)&&u.hp)reveal(u,5)
   for(const b of s.build)if(b.hp&&b!==home)reveal(b,b.kind==='Watchtower'?watchSight(b):b.kind==='Outpost'?9:['Tower','Frost'].includes(b.kind)?6:2)
   let visibilityChanged=!s.sight,explored=false
@@ -1408,7 +1646,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  s.crates??=[]
  s.ledger??={buckets:[],history:[],delivered:0,lost:0}
  const paved=new Set(s.paths.map(o=>cell(o.x,o.y)))
- const roadSpeed=n=>paved.has(cell(n.x,n.y))?1.6:1
+ const roadSpeed=n=>(paved.has(cell(n.x,n.y))?1.6:1)*(1+.15*charterRank(s,1))
  function transact(k,amount){
   if(!amount)return
   const buckets=s.ledger.buckets,at=Math.floor(s.tick/100)
@@ -1491,7 +1729,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(dist(w,n)<.001)w.route.shift()
    if(!w.checked&&w.travel>=4){
     w.checked=true
-    if(s.day>=2&&dist(w,home)>7&&s.rules?.patrols!==0&&random()<.33&&s.units.length<175){
+    if(s.day>=2&&dist(w,home)>7&&s.rules?.patrols!==0&&random()<.33&&hostileRoom(175)){
      for(const dx of [-2,2]){
       const pos=freeSpot(Math.round(w.x)+dx,Math.round(w.y)+1,new Set())
       if(pos)s.units.push({...make('Imp',pos.x,pos.y,45+4*threatLevel(s.day)),enemy:true,intercept:w.id,bandit:true,loot:0})
@@ -1605,7 +1843,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   for(const b of s.build)if(b.hp&&(b.village||b.restoredVillage))transact(4,6)
  }
  function sendWarband(c,day){
-  if(day%3||c.warDay===day||!c.defenders||s.units.length>=174)return
+  if(day%3||c.warDay===day||!c.defenders||!hostileRoom(174))return
   c.warDay=day
   if(s.units.some(u=>u.origin===c.id&&u.war))return
   const rival=nearest(c,s.camps.filter(o=>o.faction&&o.faction!==c.faction&&!peaceful(o)&&o.defenders),Infinity)
@@ -1689,7 +1927,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   return u
  }
  function expand(c,day){
-  if(c.dispatchDay===day||day<2||!c.defenders||s.units.length>=170)return
+  if(c.dispatchDay===day||day<2||!c.defenders||!hostileRoom(170))return
   c.dispatchDay=day
   if(c.level>=2&&!c.bastionBuilt){
    const post=freeSpot(c.x+(c.x>0?-2:2),c.y-1,new Set([...s.nodes,...s.mines,...s.camps].map(o=>cell(o.x,o.y))))
@@ -1729,7 +1967,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(c.peace){c.dispatchDay=day;return}
   sendWarband(c,day)
   expand(c,day)
-  if(!c.defenders||s.units.length>=180)return
+  if(!c.defenders||!hostileRoom(180))return
   const bastion=s.units.find(u=>u.origin===c.id&&u.bastion&&u.hp)
   if(bastion&&c.reliefDay!==day&&c.defenders<=2&&nearest(c,s.players,7)){
    c.reliefDay=day
@@ -1740,7 +1978,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if(s.night&&day%4===0&&c.siegeDay!==day&&s.rules?.waves!==0){
    c.siegeDay=day
-   for(let i=0;i<1+Math.min(2,c.holdings);i++)
+   for(let i=0;i<1+Math.min(2,c.holdings)+Math.floor(extraRanks(day)/2);i++)
     realmUnit(c,c.faction==='orc'||c.level===4?'Ogre':'Imp',c,{siege:true})
   }
   if(c.next<=t){
@@ -1811,9 +2049,27 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
   }
  }
+ // Separate deterministic stream so migrating old saves never rerolls the world.
+ if(!s.lairs){
+  s.lairs=[]
+  let seed=(s.townSeed||731)>>>0
+  const far=()=>Math.floor(edge*.62+((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)*(edge*.38-5))
+  const landmarks=[...s.shrines,...s.mines,...s.camps,...s.treasures,...s.build]
+  const occupied=new Set(s.nodes.map(o=>cell(o.x,o.y)))
+  wildLords.forEach((boss,index)=>{
+   for(let attempt=0;attempt<180;attempt++){
+    const x=far()*(index%2?1:-1),y=far()*(index<2?-1:1)
+    if(!pass(x,y)||occupied.has(cell(x,y))||nearest({x,y},landmarks,5))continue
+    if(attempt<130&&s.nodes.some(o=>dist(o,{x,y})<2.8))continue
+    if(!pathTo({x,y},home).length)continue
+    s.lairs.push({index,x,y,boss,lord:true})
+    break
+   }
+  })
+ }
  survey()
  function publicView(previous){
-  const view={...s,shrines:s.shrines.filter(o=>o.found),provinces:s.provinces.filter(o=>surveyed(s.chart,o))}
+  const view={...s,lairs:s.lairs.filter(o=>o.found),shrines:s.shrines.filter(o=>o.found),provinces:s.provinces.filter(o=>surveyed(s.chart,o))}
   // Only the room publisher supplies its last immutable wire snapshot.
   // Raw publicView() remains exact for tests and independent consumers.
   if(previous){
@@ -1861,9 +2117,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const troops=s.units.filter(u=>!u.enemy&&u.hp&&!isVillager(u))
   if(!troops.length)return
   if(t%mealTicks===0){
-   const food=Math.min(s.bag[4],troops.length)
+   const demand=mealCost(s,troops.length)
+   const food=Math.min(s.bag[4],demand)
    transact(4,-food)
-   s.rationTarget=60+Math.round(40*food/troops.length)
+   s.rationTarget=60+Math.round(40*food/demand)
   }
   const change=Math.max(-1,Math.min(s.studies.includes(2)?4:2,s.rationTarget-s.strength))
   if(change){
@@ -1876,14 +2133,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const pos=freeSpot(index%2?2:-2,-1,taken)||{x:0,y:0}
   s.units.push({...make('Villager',pos.x,pos.y,65),post:pos})
  }
- // Team equipment and progression are sampled once per encounter. Switching
- // loadouts or losing troops mid-fight cannot shrink an active boss.
+ // Bosses scale with the calendar and connected heroes, never player upgrades.
  function spawnBoss(kind,x,y,base,traits){
-  const heroes=s.players.filter(p=>!p.offline)
-  const gear=heroes.reduce((sum,p)=>sum+Math.max(0,p.blade-1)+Math.max(worn(p,0),worn(p,1)),0)
-  const training=s.units.filter(u=>u.hp&&isSoldier(u)&&u.specialty).length
-  const power=Math.min(30,Math.floor((s.heroLevel-1)*1.5+2*ageOf(s)+gear/partyCount(s)+training/2))
+  const power=Math.min(30,Math.max(0,s.day-9))
+  const tier=kind==='King'?siegeTier(s.day):0
+  if(tier)base=Math.round(base*(1+1.1*tier))
   const boss={...make(kind,x,y,base),...traits,enemy:true,base,power}
+  if(tier||traits.lord)boss.siegeTier=traits.lord?Math.max(3,siegeTier(s.day)):tier
   scaleBoss(boss)
   s.units.push(boss)
  }
@@ -1931,7 +2187,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   let p=make('Hero',x,y,120+8*(s.heroLevel-1))
   let occupied=new Set([...s.units,...s.players].map(u=>cell(u.x,u.y)))
   let start=freeSpot(p.x,p.y,occupied)||{x:0,y:2}
-  Object.assign(p,start,{id,profession:0,relic:-1,input:{},blade:1,auto:true,points:Math.min(talentCap,s.banners+talentLevels.filter(lv=>s.heroLevel>=lv).length),talents:talents.map(()=>0),msg:'Protect the keep',until:s.tick+60})
+  Object.assign(p,start,{id,rankLevel:s.heroLevel,profession:0,relic:-1,input:{},blade:1,auto:true,points:Math.min(talentCap,s.banners+talentLevels.filter(lv=>s.heroLevel>=lv).length),talents:talents.map(()=>0),msg:'Protect the keep',until:s.tick+60})
   s.players.push(p)
   if(allowDev)s.devHost??=id
   for(let b of s.build)if(b.period&&!b.owner)b.owner=id
@@ -1976,7 +2232,134 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   return target
  }
  function note(p,msg){p.msg=msg;p.until=s.tick+40}
- function awardXP(amount){
+ // Personal XP keeps growing after the shared team track reaches ten.
+ function gainRank(p,amount){
+  if(!p||p.offline||heroRank(p,s)>=50)return
+  p.rankLevel=heroRank(p,s)
+  p.rankXP=(p.rankXP||0)+amount
+  while(p.rankLevel<50&&p.rankXP>=rankGoal(p.rankLevel)){
+   p.rankXP-=rankGoal(p.rankLevel)
+   p.rankLevel++;p.levelAt=s.tick
+   if(p.rankLevel===50)p.rankXP=0
+   note(p,heroTitle(p,s)+' · Lv '+p.rankLevel+' · H')
+  }
+ }
+ function choosePolicy(){
+  if(s.policy!=null||!s.policyEnd)return
+  const votes=policies.map((_,i)=>policyVotes(s,i)),best=Math.max(...votes)
+  if(best<=partyCount(s)/2&&s.policyEnd>s.tick)return
+  delete s.policyEnd
+  if(best&&votes.filter(v=>v===best).length===1){
+   s.policy=votes.indexOf(best)
+   announce(policies[s.policy][1])
+  }else announce('Tied vote · Vote again at the Keep')
+  for(const hero of s.players)delete hero.policyVote
+ }
+ function royalCommand(p,a,d){
+  if(dist(p,home)>3)return note(p,'Return to keep')
+  if(a==='Policy'){
+   if(home.lv<7||s.policy!=null||!Number.isInteger(d.index)||!policies[d.index])return
+   s.policyEnd??=s.tick+600
+   p.policyVote=d.index
+   choosePolicy()
+  }else if(a==='Decree'){
+   if(home.lv<15||s.decreeAt>s.tick)return
+   s.decreeAt=s.tick+2400
+   for(const o of [...s.build,...s.players,...s.units.filter(isSoldier)])if(o.hp)o.hp=Math.min(o.max,o.hp+Math.ceil(o.max*.4))
+   announce('Royal decree · 40% health restored')
+  }else if(a==='FocusPath'){
+   if(heroRank(p,s)>=20&&Number.isInteger(d.index)&&branches[d.index])p.focusPath=d.index
+  }else if(a==='Branch'){
+   if(!Number.isInteger(d.index)||!branches[d.index]||d.rank!==branch(p,d.index)||d.rank>=5||pathPoints(p,s)<=0)return
+   p.paths??=[0,0,0];p.paths[d.index]++
+  }
+ }
+ function special(p,ultimate){
+  const level=heroRank(p,s),key=ultimate?'ultimateAt':'techniqueAt'
+  if(level<(ultimate?25:15)||p[key]>s.tick)return
+  const radius=ultimate?8:5,job=p.profession
+  const allies=[...s.players,...s.units.filter(u=>!u.enemy)]
+  const power=level>=50?2:level>=40?1.5:1
+  if([0,2,6,8].includes(job)){
+   if(job===0||job===8)allies.push(...s.build)
+   for(const u of allies){
+    if(dist(p,u)>radius||u.offline)continue
+    if(!u.hp&&(job===2||job===6)&&ultimate&&u.kind==='Hero'){u.hp=1;delete u.back}
+    if(!u.hp)continue
+    u.hp=Math.min(u.max,u.hp+Math.round((ultimate?125:40)*power))
+    s.fx.push({x:p.x,y:p.y,X:u.x,Y:u.y,t:9,heal:true})
+   }
+  }else{
+   const targets=s.units.filter(u=>u.enemy&&u.hp&&!peaceful(u)&&dist(p,u)<=(job===1||job===7?8:radius))
+    .sort((a,b)=>dist(a,p)-dist(b,p)).slice(0,ultimate?15:5)
+   if(!targets.length)return note(p,'No enemies in range')
+   for(const u of targets){
+    if(job===3||job===5)u.slow=s.tick+(ultimate?100:50)
+    hit(p,u,Math.round(heroPower(p,s)*power*(ultimate?2.5:1)),0,false)
+    s.fx.push({x:p.x,y:p.y,X:u.x,Y:u.y,t:7,style:weaponKit(p)[3]})
+   }
+  }
+  p[key]=s.tick+20*(specialtyBonus(p,2) ? .8 : 1)*(ultimate?(home.lv>=14?45:60):15)
+  note(p,paths[job][ultimate?3:2])
+ }
+ function rollAffixes(count){
+  const pool=[0,1,2,3,4]
+  return Array.from({length:count},()=>{
+   const i=pool.splice(Math.floor(random()*pool.length),1)[0]
+   return [i,1+Math.floor(random()*[6,4,3,8,2][i])]
+  })
+ }
+ function dropLoot(p,floor=0){
+  if(!p||p.offline)return
+  p.hoard??=[]
+  if(p.hoard.length>=18){p.shards=(p.shards||0)+3;return note(p,'Pack full · +3 shards')}
+  const grade=Math.max(floor,Math.floor(random()**2*6))
+  const item={id:++seq,slot:Math.floor(random()*lootSlots(p,s)),house:Math.floor(random()*3),grade,
+   rolls:rollAffixes(Math.min(5,grade+1)),plus:0,revision:0}
+  p.hoard.push(item)
+  note(p,lootGrades[grade]+' · '+heirloomSlots[item.slot]+' · I')
+ }
+ function manageLoot(p,d){
+  if(dist(p,home)>3)return note(p,'Return to keep')
+  if(d.op==='craft'){
+   if(home.lv<11||!(p.shards>=12)||(p.hoard?.length||0)>=18||p.shards!==d.shards)return
+   p.shards-=12;return dropLoot(p,4)
+  }
+  const item=p.hoard?.find(o=>o.id===d.target&&o.revision===d.revision)
+  if(!item)return
+  const worn=equippedLoot(p,item)
+  const spend=n=>{if(!(p.shards>=n))return false;p.shards-=n;return true}
+  switch(d.op){
+   case 'wear':
+    if(item.slot>=lootSlots(p,s))return
+    p.wearing??=[];p.wearing[item.slot]=worn?null:item.id;break
+   case 'enhance':
+    if(item.plus>=15||!spend(lootCost(item)))return
+    item.plus++;break
+   case 'reroll':
+    if(!spend(3))return
+    item.rolls=rollAffixes(item.rolls.length);break
+   case 'socket':
+    if(![0,1,2].includes(d.gem)||item.gem===d.gem||!spend(4))return
+    item.gem=d.gem;break
+   case 'salvage':
+    if(worn)return
+    p.shards=(p.shards||0)+item.grade+1+item.plus
+    p.hoard.splice(p.hoard.indexOf(item),1);break
+   case 'gift':{
+    const other=s.players.find(o=>o.id===d.to&&!o.offline&&o!==p&&o.hp&&dist(o,home)<=3)
+    if(worn||!other||other.hoard?.length>=18)return
+    other.hoard??=[];other.hoard.push(item);p.hoard.splice(p.hoard.indexOf(item),1)
+    note(other,'Gift received · I');break
+   }
+   default:return
+  }
+  item.revision++
+  p.lootStats=heirloomStats(p)
+  p.mythic=p.hoard.some(o=>o.grade===5&&equippedLoot(p,o))
+ }
+ function awardXP(amount,actor){
+  for(const hero of s.players)gainRank(hero,amount+(hero===actor?Math.ceil(amount*.5):0))
   if(s.heroLevel>=maxHeroLevel)return
   s.xp+=amount
   while(s.heroLevel<maxHeroLevel&&s.xp>=xpGoal(s.heroLevel)){
@@ -1985,6 +2368,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(s.heroLevel===maxHeroLevel)s.xp=0
    const unlock=relics.find(r=>r.level===s.heroLevel)
    for(const p of s.players){
+    p.rankLevel=heroRank(p,s)
     p.max+=8
     if(p.hp)p.hp+=8
     p.levelAt=s.tick
@@ -2028,6 +2412,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const bonus=8*(v.level-s.heroLevel)
    s.heroLevel=v.level;s.xp=0
    for(const hero of s.players){
+    hero.rankLevel=heroRank(hero,s)
     hero.max+=bonus
     if(hero.hp)hero.hp=Math.max(1,Math.min(hero.hp+bonus,hero.max))
     if(relics[hero.relic]?.level>v.level)hero.relic=-1
@@ -2112,11 +2497,20 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(data.start||data.a||data.x||data.y||data.e||data.r||data.fire)s.started=true
   let {a,x1:x,y1:y}=data
   if(!a)return
+  if(a==='FocusPath'||a==='Branch'||a==='Policy'||a==='Decree')return royalCommand(p,a,data)
+  if(a==='Heirloom')return manageLoot(p,data)
+  if(a==='Technique'||a==='Ultimate')return special(p,a==='Ultimate')
+  if(a==='Journey')return beginJourney(p,data)
+  if(a==='Charter')return buyCharter(p,data)
   if(a==='Challenge'){
-   const site=nearest(p,s.shrines,3)
-   if(!site?.found||site.active||site.cleared||s.rules?.boss===0)return
+   const site=nearest(p,[...s.shrines,...s.lairs].filter(o=>o.found&&!o.cleared&&!o.active),3)
+   if(!site||s.rules?.boss===0)return
    site.active=true
-   spawnBoss('Guardian',site.x,site.y,510+35*threatLevel(s.day),{legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
+   if(site.lord){
+    site.alarmAt=s.tick
+    const hp=Math.round(5200+1500*siegeTier(s.day))
+    spawnBoss('Guardian',site.x,site.y,hp,{legendary:true,lord:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
+   }else spawnBoss('Guardian',site.x,site.y,510+35*threatLevel(s.day),{legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
    announce(bosses[site.boss][0]+' · '+bosses[site.boss][1])
    return
   }
@@ -2153,7 +2547,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     for(const g of s.units)if(!g.enemy&&g.kind===troopKinds[i-4])adjustTroop(g)
    }
    p.forged=(p.forged||0)+1
-   note(p,grades[tier]+' '+gearNames[i]+' equipped')
+   note(p,grades[tier]+' '+(i<2?weaponKit(p)[i]:gearNames[i])+' equipped')
    return
   }
   if(a==='Surge'){
@@ -2189,16 +2583,19 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(!Number.isInteger(i)||i<0)return
    if(dist(p,home)>3)return note(p,'Return to the keep to change equipment')
    if(p.skillAt>s.tick)return note(p,'Wait for your ability to recharge')
-   if(a==='Profession'&&i<heroClasses.length)p.profession=i
+   if(a==='Profession'&&heroClasses[i]&&home.lv>=(heroClasses[i].keep||1)&&heroRank(p,s)>=(heroClasses[i].level||1)&&i!==p.profession){
+    p.profession=i
+    p.gun=[1,2,3,6,7].includes(i)
+   }
    if(a==='Relic'&&relics[i]?.level<=s.heroLevel&&(!relics[i].boss||s.relicsWon?.includes(relics[i].boss)))p.relic=i
    return
   }
   if(a==='Skill'){
    if(p.skillAt>s.tick)return
-   p.skillEnd=s.tick+20*abilitySeconds(p)
+   p.skillEnd=s.tick+20*abilitySeconds(p,s)
    p.skillAt=s.tick+20*abilityCooldown(p,s)
    if(p.profession===1)p.cd=0
-   note(p,heroClasses[p.profession].skill+' · '+abilitySeconds(p)+'s')
+   note(p,heroClasses[p.profession].skill+' · '+abilitySeconds(p,s)+'s')
    return
   }
   if(a==='RestoreVillage'){
@@ -2430,6 +2827,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if(a=='Blade'&&pay(p,costs.Blade))p.blade++
   if(a=='Vitality'&&pay(p,costs.Vitality)){p.max+=40;p.hp=p.max}
+  if(a==='RecruitReserve'&&typeof data.enabled==='boolean'){
+   s.recruitReserve=data.enabled
+   return announce(data.enabled?'Recruitment gold reserve enabled':'Recruitment gold reserve disabled')
+  }
   if(a==='Training'){
    const b=s.build.find(b=>b.id===data.target&&b.period)
    if(!b)return
@@ -2495,7 +2896,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(!pay(p,[0,0,10]))return
    p.runes??=[false,false]
    p.runes[i]=true
-   return note(p,i?'Frost arrows':'Flame blade')
+   return note(p,i?'Frost rune':'Flame rune')
   }
   if(a==='RecoverCargo'){
    const crate=s.crates.find(o=>o.id===data.target)
@@ -2643,7 +3044,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(!b)return false
   if(--f.cd>0)return true
   f.cd=20;f.attack=s.tick;f.angle=Math.atan2(b.y-f.y,b.x-f.x)
-  b.hp=Math.max(0,b.hp-20)
+  b.hp=Math.max(0,b.hp-veteranDamage(f,b,20))
   if(b.hp)return true
   s.crossings.splice(s.crossings.indexOf(b),1)
   flooded=closedWater(s);routeDirty=true;exterior=null
@@ -2717,17 +3118,39 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(network.monitor)network.routeMs+=performance.now()-started
   }
  }
+ // One second of army damage can arrive together. Regenerate continuously
+ // so a synchronized volley cannot double dip across a clock boundary.
+ function absorbVolley(b,damage){
+  const rate=volleyRate(b.siegeTier)/100
+  const elapsed=s.tick-(b.volleyTick??s.tick)
+  const available=Math.min(rate,(b.volleyLeft??rate)+elapsed*rate/20)
+  const mult=b.exposedUntil>s.tick||b.vulnerable>s.tick?2:1
+  const dealt=Math.min(damage,Math.floor(available*b.max*mult))
+  b.volleyTick=s.tick
+  b.volleyLeft=available-dealt/(b.max*mult)
+  return dealt
+ }
  function hit(a,b,damage,cd,direct=true){
+  if(b.practiceTarget&&!network&&a.kind!=='Hero')return
   if(b.offline||peaceful(b)&&!a.enemy||peaceful(a)&&!b.enemy||(direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
   if(direct&&a.kind==='Hero'&&b.enemy&&a.runes?.[+!!a.gun]&&worn(a,+!!a.gun)){
    if(a.gun)b.slow=Math.max(b.slow||0,s.tick+30)
    else b.ignited=s.tick+60
+  }
+  if(direct&&a.kind==='Hero'&&b.enemy){
+   a.strikes=(a.strikes||0)+1
+   if(branch(a,0)>=4&&a.strikes%4===0||lootStat(a,3)&&random()*100<lootStat(a,3))damage=Math.round(damage*1.6)
+   if(a.mythic&&a.strikes%5===0){
+    damage+=45;b.slow=Math.max(b.slow||0,s.tick+40)
+    s.fx.push({x:a.x,y:a.y,X:b.x,Y:b.y,t:8,style:'lightning'})
+   }
   }
   const charged=direct&&a.kind==='Hero'&&b.enemy&&b.kind!=='Camp'&&trophies[a.trophy]
   if(charged){
    a.charge=((a.charge||0)+1)%5
    if(!a.charge&&a.trophy===1)damage+=40
   }
+  if(b.boss==='jadeback'&&!(b.exposedUntil>s.tick))damage=Math.ceil(damage*.35)
   if(b.boss&&b.base){
    updateWard(b)
    if(b.ward&&a.kind==='Hero'&&!a.offline&&a.hp&&damage>0&&s.rules?.damage!==0){
@@ -2741,6 +3164,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if((b.kind==='King'||b.kind==='Guardian')&&(b.exposedUntil>s.tick||b.vulnerable>s.tick))damage*=2
   if(a.enemy){
+   damage=veteranDamage(a,b,damage)
    if(hasEvent(s,'moon')||a.mod==='Fury')damage=boosted(damage,15)
    if(a.faction==='ice'&&(b.kind==='Hero'||isSoldier(b)||isVillager(b)))b.chilled=s.tick+40
    if(!a.bastion&&a.faction==='goblin'&&b.kind==='Hero'&&!a.loot&&s.bag[1]>0){
@@ -2748,8 +3172,16 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    if(a.faction==='orc'&&['Gate','Wall'].includes(b.kind))damage=boosted(damage,40)
    if(a.faction==='demon'&&s.build.includes(b))b.burning=s.tick+60
+   if(b.kind==='Hero')damage=boosted(damage,-Math.min(50,branch(b,1)*4+lootStat(b,1)+(specialtyBonus(b,1)?10:0)))
+   if(s.policy===3&&s.build.includes(b))damage=boosted(damage,-25)
+   if(home.lv>=13&&(b.kind==='Wall'||b.kind==='Gate'))damage=boosted(damage,-15)
    if(!b.enemy)damage=boosted(damage,-boon(s,s.build.includes(b)?'shelter':'armor'))
   }else{
+   if(isSoldier(a)){
+    if(home.lv>=6&&dist(a,home)<=7)damage=boosted(damage,10)
+    if(s.policy===0||s.policy===1)damage=boosted(damage,s.policy===0?25:-10)
+   }
+   if(a.kind==='Tower'&&(s.policy===2||s.policy===4))damage=boosted(damage,-10)
    if(b.mod==='Armored'&&a.pathType!=='Cannon'&&a.specialty!=='Crossbowman')damage=boosted(damage,-15)
    if(a.kind==='Hero'||isSoldier(a)||a.kind==='Tower')damage=boosted(damage,boon(s,a.kind==='Hero'?'valor':a.kind==='Tower'?'volley':'steel'))
   }
@@ -2762,9 +3194,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(a.enemy&&!b.enemy&&s.players.some(p=>p.profession===0&&skillActive(p,s.tick)&&dist(p,b)<=abilityRange(p)))damage=Math.ceil(damage/2)
   if(b.kind==='Hero')damage=Math.max(1,Math.round(damage*(1-.1*b.talents[1])*(1-.05*worn(b,2)))-worn(b,3))
   if(s.rules)damage=Math.round(damage*(a.enemy?s.rules.enemyDamage:s.rules.damage)/100)
-  b.hp=Math.max(0,b.hp-damage)
+  if(b.siegeTier&&!a.enemy&&a.kind!=='Hero'&&damage>0)damage=absorbVolley(b,damage)
+  b.hp=Math.max(s.guidedDefense&&b.kind==='Gate'?1:0,b.hp-damage)
   if(direct){
-   if(a.kind==='Hero'&&a.relic===3&&damage>0)a.hp=Math.min(a.max,a.hp+5)
+   if(a.kind==='Hero'&&damage>0)a.hp=Math.min(a.max,a.hp+(a.relic===3?5:0)+lootStat(a,2)+(branch(a,1)>=4?6:0))
    a.cd=cd;a.attack=s.tick;a.angle=Math.atan2(b.y-a.y,b.x-a.x)
    const style=a.specialty==='Mage'?'lightning':a.specialty==='Catapult'?'boulder':a.specialty==='Knight'||!a.specialty&&a.company==='Veteran Hall'?'cut':a.kind==='Hero'?heroStyle(a):a.kind==='Guard'?'thrust':a.kind==='Archer'||a.kind==='Tower'?'arrow':a.kind==='Ogre'||a.kind==='King'?'smash':a.kind==='Slime'?'splash':'claw'
    s.fx.push({x:a.x,y:a.y,X:b.x,Y:b.y,t:7,style,red:a.enemy})
@@ -2792,6 +3225,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      delete mine.domain;delete mine.faction
     }
    }
+   if(b.role==='scout'&&!a.enemy&&s.raid.scout===b.id&&!s.raid.pattern){s.raid.intercepted=true;transact(2,5);announce('Scout intercepted · +5 Silver')}
    if(b.camp){
     let camp=s.camps.find(c=>c.id==b.camp)
     if(camp&&--camp.defenders===0)announce(camp.room<3?'Return to the vault for the next chamber':'Destroy the exposed stronghold')
@@ -2827,7 +3261,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      if(rankOf(g)>before)adjustTroop(g)
     }
     const lootMultiplier=hasEvent(s,'moon')?2:1
-    s.kills++;transact(1,lootMultiplier+(b.loot||0))
+    s.kills++;transact(1,lootMultiplier+(s.policy===1?1:0)+(b.loot||0))
     if(b.wolf)transact(4,3)
     s.materials??=[0,0,0]
     const drops=lootFor(b).map(n=>n*lootMultiplier)
@@ -2843,7 +3277,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
       announce(trophies[i].name+' unlocked · H to equip at the Keep')
      }
     }
-    awardXP(b.kind==='King'||b.kind==='Guardian'?40:b.captain?20:5)
+    const major=b.kind==='King'||b.kind==='Guardian'
+    awardXP(b.lord?300:major?40:b.captain?20:5,a)
+    if(!b.lord&&(major||b.captain||b.beast))for(const hero of s.players){
+     if(!hero.offline&&(major||dist(hero,b)<=12))dropLoot(hero,major?3:b.captain?2:0)
+    }
     if(a.kind==='Hero')a.hp=Math.min(a.max,a.hp+4*a.talents[2])
     if(b.captain&&s.raid.leader===b.id&&!s.raid.cleared){
      s.raid.cleared=true;s.banners++
@@ -2853,11 +3291,20 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      announce('Banner captured · Hero talents available with H')
     }
     if(b.kind=='King'||b.kind==='Guardian'){
+     if(b.kind==='Guardian'&&b.journeyId){finishJourney(true);return}
      if(b.kind==='Guardian'){
-      const site=s.shrines.find(o=>o.index===b.shrine)
+      const site=(b.lord?s.lairs:s.shrines).find(o=>o.index===b.shrine)
       site.active=false;site.cleared=true
+      if(site.lord)site.peaceAt=s.tick
      }else s.crowns++
-     transact(1,b.legendary?80:40);transact(2,b.legendary?30:10)
+     if(b.lord){
+      for(const hero of s.players)if(!hero.offline&&dist(hero,b)<=12){
+       const full=hero.hoard?.length>=18
+       hero.shards=(hero.shards||0)+(full?36:12)
+       if(!full)dropLoot(hero,5)
+       else note(hero,'Pack full · +36 shards')
+      }
+     }else{transact(1,b.legendary?80:40);transact(2,b.legendary?30:10)}
      const key=b.boss||'bear'
      s.relicsWon??=[]
      if(!s.relicsWon.includes(key)){
@@ -2866,7 +3313,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
       s.blessings??={}
       s.blessings[gift]=Math.min(blessingCap(gift),boon(s,gift)+5)
      }
-     announce(b.legendary?'Legendary victory · +80 gold · +30 silver':bosses[key][0]+' defeated · +40 gold and +10 silver')
+     if(b.lord)announce(bosses[key][0]+' · +300 XP · '+blessings[crownGifts[key]][0]+' · I')
+     else announce(b.legendary?'Legendary victory · +80 gold · +30 silver':bosses[key][0]+' defeated · +40 gold and +10 silver')
     }
    }
    if(blocks.get(cell(b.x,b.y))===b){
@@ -2913,15 +3361,57 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   floodGrid(cells,queue,pitch+1,directions)
   return cells
  }
+ // Mark fixed ground, never track a unit once the warning starts.
+ function siegeBarrage(f,t,guards){
+  if(f.cast?.spell==='barrage'){
+   if(t<f.cast.end)return true
+   for(const u of [...s.players,...guards]){
+    if(!u.hp||u.offline||u.dash?.end>=t||!f.cast.marks.some(m=>dist(m,u)<m.radius))continue
+    const damage=u.kind==='Hero'?40:Math.ceil(u.max*Math.min(.6,.3+.06*f.siegeTier))
+    const before=u.hp
+    hit(f,u,damage,0,false)
+    if(f.siegeTier>=3&&isSoldier(u)&&u.hp<before)u.woundedUntil=t+60
+   }
+   for(const m of f.cast.marks)s.fx.push({...m,X:m.x,Y:m.y,style:'smash',red:true,t:7})
+   if(f.siegeTier>=3&&!f.cast.repeat){
+    f.cast={...f.cast,repeat:true,start:t,end:t+32}
+    return true
+   }
+   delete f.cast
+   f.exposedUntil=t+24
+   f.barrageAt=t+135
+   return true
+  }
+  if(f.cast||f.wind||f.rockfall||f.exposedUntil>t||f.barrageAt>t)return false
+  f.barrageAt=t+10
+  // Bin troops once per scan, rather than testing every pair.
+  const groups=new Map()
+  for(const g of guards){
+   if(!g.hp||!isSoldier(g)||dist(f,g)>12)continue
+   const key=Math.floor(g.x/3)+','+Math.floor(g.y/3)
+   const group=groups.get(key)||{x:0,y:0,n:0}
+   group.x+=g.x;group.y+=g.y;group.n++
+   groups.set(key,group)
+  }
+  const marks=[]
+  for(const g of [...groups.values()].sort((a,b)=>b.n-a.n)){
+   if(g.n<(f.siegeTier>=4?2:3)||marks.length>=Math.min(3,1+Math.floor(f.siegeTier)))break
+   const m={x:g.x/g.n,y:g.y/g.n,radius:f.siegeTier>=4?2.5:2,inner:0}
+   if(!marks.some(o=>dist(m,o)<3))marks.push(m)
+  }
+  if(!marks.length)return false
+  f.cast={spell:'barrage',start:t,end:t+40,marks}
+  return true
+ }
  function patternAttack(f,t,guards){
-  const anchored=f.shrine!=null
+  const anchored=f.shrine!=null||!!f.journeyId
   if(f.exposedUntil>t)return true
   if(t<f.powerAt)return anchored
   const targets=[...s.players,...guards,...s.build]
   if(!f.cast){
    const target=nearest(f,s.players,9)||nearest(f,targets,8)
    if(!target)return anchored
-   const cycle=bossPatterns[f.boss],spell=cycle[(f.turn||0)%cycle.length]
+   const cycle=lordSpells[f.boss]||bossPatterns[f.boss],spell=cycle[(f.turn||0)%cycle.length]
    f.turn=(f.turn||0)+1
    const marks=[],{x,y}=target
    const spot=(x,y,radius,inner=0)=>marks.push({x,y,radius,inner})
@@ -2930,6 +3420,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     for(let r=.5;r<=10;r+=.85)spot(f.x+r*Math.cos(angle)-offset*Math.sin(angle),f.y+r*Math.sin(angle)+offset*Math.cos(angle),.77)
    }
    switch(spell){
+    case 'antlers':ray(a);ray(a-.35);ray(a+.35);break
+    case 'fault':spot(x,y,2);spot(2*f.x-x,2*f.y-y,2);break
+    case 'plumes':
+     for(let i=-2;i<=2;i++)spot(x+2*i*Math.sin(a),y-2*i*Math.cos(a),1.24)
+     break
+    case 'shell':spot(f.x,f.y,3);spot(f.x,f.y,9,5);break
     case 'beam':ray(a);break
     case 'rails':for(const d of [-2,0,2])ray(a,d);break
     case 'fan':for(const d of [-.54,0,.54])ray(a+d);break
@@ -2953,9 +3449,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   for(const u of targets){
    if(!u.hp||u.dash?.end>=t||!f.cast.marks.some(m=>dist(m,u)>=m.inner&&dist(m,u)<m.radius))continue
    const before=u.hp
-   hit(f,u,anchored?27:34+Math.min(24,Math.floor(s.day/5)),0,false)
+   hit(f,u,f.lord?(f.boss==='caldera'&&f.hp<f.max/2?90:58):anchored?27:34+Math.min(24,Math.floor(s.day/5)),0,false)
    if(before===u.hp)continue
-   if(f.boss==='aurora'&&u.kind==='Hero')u.chilled=t+45
+   if((f.boss==='aurora'||f.boss==='rimehart')&&u.kind==='Hero')u.chilled=t+45
    if(f.boss==='bloom'||f.cast.spell==='flower')f.hp=Math.min(f.max,f.hp+12)
    s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:'lightning',red:true})
   }
@@ -2978,7 +3474,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   // A target standing on overlapping segments only takes one hit per pulse.
   if(n===7){
    for(const u of s.units)if(u!==f&&u.enemy&&!peaceful(u)&&u.hp&&!u.bastion&&dist(f,u)<reach&&u.hp<u.max){
-    u.hp=Math.min(u.max,u.hp+20)
+    u.hp=Math.min(u.max,u.hp+Math.round(20*(1+(f.invasionTier||0)*.5)))
     s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:10,heal:true})
    }
   }else for(const u of [...s.players,...guards]){
@@ -3014,7 +3510,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    p.exposure=0
    const occupied=new Set([...s.units,...s.camps,...s.chests,...s.treasures].map(o=>cell(o.x,o.y)))
    const foes=s.units.filter(u=>u.enemy)
-   const count=Math.min(p.danger,160-foes.length,8-foes.filter(u=>dist(p,u)<9).length)
+   const count=Math.min(p.danger+Math.floor(extraRanks(s.day)/3),160-foes.length,8-foes.filter(u=>dist(p,u)<9).length)
    for(let i=0;i<count;i++){
     for(let attempt=0;attempt<32;attempt++){
      const angle=random()*Math.PI*2,r=5+random()*2
@@ -3059,7 +3555,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   cart.stage++
   const horizontal=Math.abs(cart.x)>=Math.abs(cart.y)
   const taken=new Set([...s.units,...s.players,...s.camps,...s.chests,...s.treasures].map(u=>cell(u.x,u.y)))
-  for(let i=0;i<Math.min(5,s.players.length+1);i++){
+  for(let i=0;i<Math.min(7,s.players.length+1+Math.floor(extraRanks(s.day)/3));i++){
    const d=(i%2?-1:1)*(4+Math.floor(i/2))
    const clamp=n=>Math.max(-edge,Math.min(edge,Math.round(n)))
    const spot=freeSpot(clamp(cart.x+(horizontal?0:d)),clamp(cart.y+(horizontal?d:0)),taken)
@@ -3082,7 +3578,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(dist(cart,home)<=1.15){
    const job=contracts[cart.job]
    collect(escort,job.goods.slice())
-   s.deliveries++;awardXP(25)
+   s.deliveries++;awardXP(25,escort)
    delete s.cart
    announce('Delivered · '+cargoLabel(job));return
   }
@@ -3098,11 +3594,88 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   cart.travel+=step
   if(dist(cart,n)<.001)cart.route.shift()
  }
+ // One shared contract per calendar day. Sites use the same walkable graph as workers.
+ function beginJourney(p,{index,day}){
+  if(!journeyOpen(s)||!Number.isInteger(index)||!journeys[index]||day!==s.day||s.journey||s.guild?.day===day)return
+  if(index===2&&s.rules?.boss===0)return note(p,'Bosses disabled')
+  const sites=[],taken=new Set([...s.nodes,...s.camps,...s.shrines,...s.lairs,...s.mines,...s.treasures].map(o=>cell(o.x,o.y)))
+  for(let i=0;i<4&&sites.length<(index===0?3:1);i++){
+   const target=raidPoint({side:(day+i)%4,offset:(day*7+i*5)%15-7},16+(day+i*3)%9)
+   const pos=freeSpot(target.x,target.y,taken)
+   if(pos&&pathTo(home,pos).length)sites.push(pos)
+  }
+  if(sites.length!==(index===0?3:1))return note(p,'Open the gates to reach the frontier')
+  s.guild??={ranks:[0,0,0],seals:0,wins:0}
+  s.guild.day=day
+  s.journey={id:++seq,index,sites,step:0,held:0,waves:0,end:s.tick+3000}
+  announce(journeys[index][1]+' · M')
+ }
+ function buyCharter(p,{index,rank,wins}){
+  const g=s.guild
+  if(!g||!journeyOpen(s)||!Number.isInteger(index)||!charters[index]||wins!==g.wins||dist(p,home)>3)return
+  if(index===3){
+   const walls=s.build.filter(b=>b.hp&&b.hp<b.max&&(b.kind==='Wall'||b.kind==='Gate'))
+   if(!walls.length||g.seals<1||g.repaired===s.day)return
+   for(const b of walls)b.hp=Math.min(b.max,b.hp+150)
+   g.seals--;g.repaired=s.day
+  }else{
+   if(g.ranks[index]!==rank||rank>=3||g.seals<rank+1)return
+   g.seals-=rank+1;g.ranks[index]++
+  }
+  announce(charters[index][1]+' ✓')
+ }
+ function finishJourney(won){
+  const j=s.journey,g=s.guild
+  if(!j)return
+  g.earned=won?journeys[j.index][3]+(home.lv>=12?1:0):0
+  if(won){g.seals+=g.earned;g.wins++;for(const hero of s.players)gainRank(hero,50)}
+  g.result=won?'Expedition complete':'Expedition expired'
+  for(const u of s.units)if(u.journeyId===j.id)u.hp=0
+  delete s.journey
+  announce(g.result+' · +'+g.earned+' Seals · J')
+ }
+ function advanceJourney(t){
+  const j=s.journey,site=j.sites[j.step]
+  if(t>=j.end)return finishJourney(false)
+  const close=nearest(site,s.players,j.index===0?2.01:j.index===1?4.01:6.01)
+  if(j.index===0){
+   j.held=close?j.held+1:0
+   if(j.held===40){
+    j.held=0
+    if(++j.step===j.sites.length)return finishJourney(true)
+    announce('Waystone trail · '+j.step+'/3 · M')
+   }
+  }else if(j.index===1){
+   if(close&&j.held<500){
+    if(j.waves<3&&j.held===j.waves*200){
+     const count=Math.min(12,2+partyCount(s)+j.waves+Math.floor(extraRanks(s.day)/2))
+     const taken=new Set()
+     for(let i=0;i<count;i++){
+      const angle=i*2*Math.PI/count+j.waves
+      const pos=freeSpot(site.x+Math.round(5*Math.cos(angle)),site.y+Math.round(5*Math.sin(angle)),taken)
+      if(!pos)continue
+      taken.add(cell(pos.x,pos.y))
+      const heavy=i===0
+      s.units.push({...make(heavy?'Ogre':'Imp',pos.x,pos.y,(heavy?125:50)+4*threatLevel(s.day)),enemy:true,journeyId:j.id,post:site})
+     }
+     j.waves++
+    }
+    j.held++
+   }
+   if(j.held>=500&&!s.units.some(u=>u.journeyId===j.id&&u.hp))finishJourney(true)
+  }else if(close&&!j.guardian){
+   const pool=Object.keys(bossPatterns)
+   const boss=pool[s.guild.day%pool.length]
+   spawnBoss('Guardian',site.x,site.y,550+30*threatLevel(s.day),{boss,journeyId:j.id,powerAt:t+25})
+   j.guardian=s.units.at(-1).id
+   announce(bosses[boss][0]+' · '+journeys[2][1])
+  }
+ }
  function beaconWave(){
   const wave=s.beacon.wave++
   // Attacks enter at the map edge, beyond the buildable area.
   for(const {x,y} of raidSides){
-   const count=Math.min(5,partyCount(s)+(wave>0?1:0))
+   const count=Math.min(5,partyCount(s)+(wave>0?1:0)+Math.floor(extraRanks(s.day)/2))
    for(let i=0;i<count;i++){
     const offset=[0,2,-2,4,-4][i]
     const kind=i===0&&wave>=2?'Ogre':i===1&&wave===3?'Flare':'Imp'
@@ -3280,23 +3853,44 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    s.fx.push({x:shop.x,y:shop.y,X:target.x,Y:target.y,t:9,heal:true})
   }
  }
+ // The marker stays fixed. Moving out or killing the gunner cancels damage.
+ function bombard(f,t,guards){
+  if(f.rockfall){
+   if(t>=f.rockfall){
+    const mark=f.marks[0]
+    for(const o of [...s.players,...guards,...s.build]){
+     if(o.hp&&dist(mark,o)<1.6)hit(f,o,o.period||o.kind==='Tower'?85:o.kind==='Hero'?20:34,0,false)
+    }
+    delete f.rockfall;delete f.marks
+    f.reload=t+65
+   }
+   return true
+  }
+  if(f.reload>t)return true
+  const target=nearest(f,s.build.filter(b=>b.period||b.kind==='Tower'),8.5)||nearest(f,guards,8)||nearest(f,s.build,7)
+  if(!target)return false
+  f.marks=[{x:target.x,y:target.y}];f.rockfall=t+40;f.attack=t
+  f.angle=Math.atan2(target.y-f.y,target.x-f.x)
+  return true
+ }
  function step(){
   if(!s.started||s.over)return
   const t=++s.tick,{phase,daylight,cycle,day}=clockAt(s)
   if(s.rules?.limit&&day>s.rules.limit){s.completed=s.over=true;return}
   s.day=day;s.night=phase>=daylight;s.left=Math.ceil(((s.night?cycle:daylight)-phase)/20)
   for(const u of s.units)if(u.base&&u.boss)updateWard(u)
-  if(t%10===0&&s.rules?.boss!==0)for(const site of s.shrines){
+  if(t%10===0&&s.rules?.boss!==0)for(const site of [...s.shrines,...s.lairs]){
    if(site.found)continue
    for(const p of s.players){
-    if(!p.hp||dist(p,site)>14)continue
-    if(dist(p,site)<6){
+    if(!p.hp||p.offline||dist(p,site)>(site.lord?20:14))continue
+    if(dist(p,site)<(site.lord?9:6)){
      site.found=true
-     announce('Ancient shrine'+' · '+bosses[site.boss][0])
+     announce((site.lord?'Wild Lords':'Ancient shrine')+' · '+bosses[site.boss][0])
      break
     }
-    if(p.omen!==site.index){
-     p.omen=site.index
+    const omen=site.index+(site.lord?4:0)
+    if(p.omen!==omen){
+     p.omen=omen
      note(p,'A hidden shrine hums nearby'+' · '+(Math.abs(site.x-p.x)>Math.abs(site.y-p.y)?site.x>p.x?'East':'West':site.y>p.y?'South':'North'))
     }
    }
@@ -3337,6 +3931,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    planRaid()
   }
+  if(s.day>=10&&s.rules?.waves!==0&&phase===daylight-1100){provisionWar();recon()}
   if(s.rules?.waves!==0&&phase>=daylight-600&&phase<=daylight&&!s.raid.pattern)scoutRaid()
   if(s.rules?.waves!==0&&phase===daylight)launchRaid()
   const raid=s.raid
@@ -3348,6 +3943,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    sendEscorts(lane,raid.sent)
    announce(raidSides[lane.side].name+' · '+raid.sent+' reinforcements'+(raid.cleared?' · Banner captured, force halved':''))
   }
+  if(s.policyEnd)choosePolicy()
+  if(s.journey)advanceJourney(t)
   if(beaconActive(s)&&t-s.beacon.start>=surgeTimes[s.beacon.wave])beaconWave()
   const boss=s.worldEvent?.key==='legend'?null:bossFor(s.day)
   if(s.rules?.boss!==0&&phase===daylight+360&&boss&&!s.units.some(u=>u.kind==='King'&&u.hp)){
@@ -3358,7 +3955,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   for(let camp of s.camps){
    if(camp.vault!=null){
-    if(!camp.defenders&&camp.room<3&&nearest(camp,s.players,4)&&s.units.length<175){
+    if(!camp.defenders&&camp.room<3&&nearest(camp,s.players,4)&&hostileRoom(175)){
      camp.room++
      for(let j=0;j<=camp.room;j++){
       const post={x:camp.x+[2,-2,0,0][j],y:camp.y+[0,0,2,-2][j]}
@@ -3373,7 +3970,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    camp.faction??=houses[camp.id%houses.length]
    camp.level??=1
    camp.growthDay??=day
-   if(day>camp.growthDay&&camp.level<3&&camp.defenders&&s.units.length<180){
+   if(day>camp.growthDay&&camp.level<3&&camp.defenders&&hostileRoom(180)){
     camp.level++;camp.growthDay=day;camp.hp+=75;camp.max+=75
     const post=freeSpot(camp.x+2,camp.y+(camp.level===2?2:-2),new Set())||{x:camp.x,y:camp.y}
     s.units.push({...make('Ogre',post.x,post.y,135),enemy:true,allied:camp.allied,peace:camp.peace,faction:camp.faction,camp:camp.id,post})
@@ -3385,7 +3982,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   maintain(t)
   const workers=villagers(s)
   scheduleGatherers(workers,t)
-  if(t%20===0){dispatchRepairs(workers);localShifts(workers,t)}
+  if(t%20===0){if(!s.guidedDefense)dispatchRepairs(workers);localShifts(workers,t)}
   for(const u of workers){
    if(!u.fix)continue
    const site=s.build.find(b=>b.id===u.fix&&b.hp&&b.hp<b.max)
@@ -3458,20 +4055,29 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(s.rules?.patrols!==0&&spawn){
    // Fractional batches alternate sizes so a second hero increases pressure
    // without doubling it. Leave the last eight seconds for cleanup.
-   const extraHero=Math.max(.65,1-.07*Math.max(0,s.day-8))
-   const size=s.night?1+extraHero*(partyCount(s)-1):1
+   const extraHero=s.day>=10 ? .7 : Math.max(.65,1-.07*Math.max(0,s.day-8))
+   const ranks=extraRanks(day)
+   const size=s.night?1+ranks+Math.min(.25,Math.max(0,day-15)/300)+extraHero*(partyCount(s)-1):1+Math.floor(ranks/2)
    const batch=s.night?Math.floor(elapsed/interval):0
    const count=Math.floor((batch+1)*size)-Math.floor(batch*size)
    const room=160-s.units.filter(u=>u.enemy).length
    for(let i=0;i<Math.min(count,room);i++){
     let axis=random()<.5,a=random()<.5?-13:13,b=Math.floor(random()*17)-8
+    // Later reinforcements approach in squads, alternating attack lanes.
+    if(s.night&&ranks>=2){
+     axis=batch%2===0
+     a=(batch%4<2?1:-1)*16
+     b=(batch%3-1)*4+i-Math.floor(count/2)
+    }
     if(blocks.has(cell(axis?a:b,axis?b:a)))continue
     let kind=random()<.18?'Ogre':random()<.5?'Slime':'Imp'
     if(s.night&&(opening?elapsed%400===0:i===0&&elapsed%400<interval))kind='Flare'
     const zone=axis?(a>0?1:3):(a>0?2:0)
     const species=!s.night&&i===0&&random()<.55?[zone*2,zone*2+1,8+zone][Math.floor(random()*3)]:undefined
     if(species!=null)kind=[0,3,6].includes(species)?'Ogre':'Imp'
-    s.units.push({...make(kind,axis?a:b,axis?b:a,(kind=='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true,species})
+    const role=s.night&&ranks>=2?(i===1?'shield':i===2&&batch%3===0?'artillery':i===3?'breaker':i===4?'mender':undefined):undefined
+    if(role)kind=role==='artillery'||role==='breaker'?'Ogre':'Imp'
+    s.units.push({...make(kind,axis?a:b,axis?b:a,(kind=='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true,species,role,nightRaid:s.night&&ranks>0||undefined})
    }
   }
   for(const b of s.build)if(b.period&&b.owner&&!b.paused){
@@ -3480,6 +4086,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const pos=freeSpot(b.x,b.y,new Set([...s.units,...s.players].map(u=>cell(u.x,u.y))))
    if(!pos)continue
    const kind=b.kind==='Chapel'?'Healer':b.kind==='Lodge'?'Archer':'Guard'
+   const bill=recruitCost(s,b)
+   if(bill){
+    if(s.bag[1]<bill[1]+recruitReserve(s)||s.bag[4]<bill[4]){b.next=t+20;continue}
+    bill.forEach((n,i)=>transact(i,-n))
+   }
    const g={...make(kind,pos.x,pos.y,kind==='Archer'?70:100),owner:b.owner,source:b.id,lv:b.lv,veteran:b.plan==='Veteran Hall'||b.plan==='Hawkeye Lodge'}
    if(companies[b.plan])g.company=b.plan
    if(b.order){g.specialty=b.order;delete b.order}
@@ -3491,6 +4102,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    else if(!arriveCaravan())s.nextCaravan=t+200
   }
   advanceCaravan()
+  const tier=invasionTier(day)
+  for(const u of s.units)if(u.enemy&&(tier||u.invasionTier))veteranEnemy(u,tier)
   let foes=[...s.units.filter(u=>u.enemy&&!peaceful(u)),...s.camps.filter(c=>!peaceful(c)&&!c.defenders&&(c.vault==null||c.room===3))],guards=s.units.filter(u=>!u.enemy)
   for(let p of s.players){
    if(p.offline)continue
@@ -3499,11 +4112,31 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    let i=p.input;p.cd--;p.work=''
    if(p.dash?.end>=t)move(p,p.dash.x,p.dash.y,.42)
    else move(p,Math.sign(+i.x||0),Math.sign(+i.y||0),.116*(p.chilled>t?.55:1)*(1+.08*p.talents[0]+(p.relic===0 ? .12 : 0))*trailSpeed(p))
+   if(heroRank(p,s)>=5&&t%60===0)p.hp=Math.min(p.max,p.hp+2)
    const pulse=skillActive(p,t)&&(p.skillEnd-t)%20===19
+   if(pulse&&p.profession>=4){
+    const role=p.profession,rank=mastery(p),evolved=heroRank(p,s)>=10?1:0
+    const within=o=>o.hp&&dist(p,o)<=abilityRange(p)
+    if(role===4||role===7){
+     const group=foes.filter(o=>o.kind!=='Camp'&&within(o)).sort((a,b)=>dist(p,a)-dist(p,b))
+     for(const o of group.slice(0,role===4?8:2+evolved)){
+      hit(p,o,role===4?20+rank*5+evolved*8:24+rank*4,0,false)
+      s.fx.push({x:p.x,y:p.y,X:o.x,Y:o.y,t:7,style:role===4?'cut':'soulBolt'})
+     }
+    }
+    if(role===6||role===8){
+     const group=(role===8?s.build:[...s.players,...guards]).filter(o=>!o.offline&&within(o)&&o.hp<o.max)
+     group.sort((a,b)=>a.hp/a.max-b.hp/b.max)
+     for(const o of group.slice(0,role===8?3+evolved:1+evolved)){
+      o.hp=Math.min(o.max,o.hp+(role===8?25+6*rank:35+8*rank))
+      s.fx.push({x:p.x,y:p.y,X:o.x,Y:o.y,t:9,heal:true})
+     }
+    }
+   }
    if(p.profession===3&&pulse){
     let from=p
     const struck=new Set()
-    for(let jump=0;jump<3;jump++){
+    for(let jump=0;jump<(heroRank(p,s)>=10?4:3);jump++){
      const target=nearest(from,foes.filter(u=>u.kind!=='Camp'&&!struck.has(u)),(jump?3:abilityRange(p))+.0001)
      if(!target)break
      struck.add(target)
@@ -3515,7 +4148,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(p.profession===2&&pulse){
     for(const ally of [...s.players,...guards]){
      if(!ally.hp||ally.hp>=ally.max||dist(p,ally)>4)continue
-     ally.hp=Math.min(ally.max,ally.hp+8+3*mastery(p))
+     ally.hp=Math.min(ally.max,ally.hp+8+3*mastery(p)+(heroRank(p,s)>=10?4:0))
      s.fx.push({x:p.x,y:p.y,X:ally.x,Y:ally.y,t:6,heal:true})
     }
    }
@@ -3551,7 +4184,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
       announce('Vault relics · +100 XP · +3 of each forge material')
       continue
      }
-     s.caches++;awardXP(25)
+     s.caches++;awardXP(25,p);dropLoot(p)
      collect(p,[30,20,5,6,5])
      announce('Team cache recovered')
      continue
@@ -3595,13 +4228,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     if(b){p.work='Repairing';if(t%8==0&&t-(p.hurt||-20)>10)mend(b,t)}
     else note(p,'No damage nearby')
    }else if(i.fire||p.auto||p.swing){
-    const quick=p.profession===1&&skillActive(p,t)
-    let range=p.gun?(quick?8:6):1.35,manual=i.fire||p.swing
+    const quick=(p.profession===1||p.profession===5)&&skillActive(p,t)
+    let range=p.gun?(quick?8:6)+(p.profession===1&&heroRank(p,s)>=10?1:0):1.35,manual=i.fire||p.swing
     let b=nearest(p,foes,range)
     if(manual)b=nearest({x:i.x1,y:i.y1},foes.filter(f=>dist(p,f)<range),1.4)||b
     if(p.cd<=0){
      p.swing=false
-     if(b)hit(p,b,heroPower(p,s),quick?(p.gun?5:3):(p.gun?9:6))
+     if(b)hit(p,b,heroPower(p,s)+(quick&&p.profession===5&&b.hp<b.max/2?18+6*mastery(p)+(heroRank(p,s)>=10?10:0):0),quick?(p.gun?5:3):(p.gun?9:6))
      else if(manual){
       p.cd=5;p.attack=t;p.angle=Math.atan2(i.y1-p.y,i.x1-p.x)||0
       s.fx.push({x:p.x,y:p.y,X:p.x+range*Math.cos(p.angle),Y:p.y+range*Math.sin(p.angle),t:7,style:heroStyle(p)})
@@ -3694,7 +4327,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const reach=role?.reach??(g.company==='Legion Hall'?2:g.company==='Hawkeye Lodge'?7:healer?4:ranged?5:1.3)
    const structure=o=>o.kind==='Camp'||o.bastion
    const siege=type==='Catapult'
-   const candidates=g.aid?foes.filter(o=>o.kind!=='Camp'&&!o.bastion):isVillager(g)?[]:healer?[...s.players,...guards].filter(o=>o.hp>0&&o.hp<o.max):
+   const candidates=g.aid?foes.filter(o=>o.kind!=='Camp'&&!o.bastion):isVillager(g)?[]:healer?[...s.players,...guards].filter(o=>o.hp>0&&o.hp<o.max&&!(o.woundedUntil>t)):
     siege?foes.filter(o=>o.kind!=='Flare'&&o.faction!=='wing'&&o.boss!=='dragon'):foes
    let inReach=nearest(g,candidates,reach)
    if(healer){
@@ -3787,10 +4420,24 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const commander=foes.find(f=>f.captain)
   for(let f of foes){
    if(!f.hp||f.kind=='Camp'||f.frozenUntil>t)continue
-   if(bossPatterns[f.boss]&&patternAttack(f,t,guards))continue
+   if(f.siegeTier&&siegeBarrage(f,t,guards))continue
+   if(f.boss==='vesper'&&!f.reborn&&f.hp<=f.max/2){
+    f.reborn=true;f.hp+=Math.floor(f.max*.3)
+    announce('Vesper Phoenix · Reborn')
+   }
+   if((f.lord||bossPatterns[f.boss])&&patternAttack(f,t,guards))continue
+   if(f.journeyId&&f.post){
+    const goal=dist(f,f.post)>9?f.post:nearest(f,s.players,8)||nearest(f,guards,6)||f.post
+    f.cd--
+    if(goal.hp&&dist(f,goal)<1.1)hit(f,goal,12+attackBonus,24)
+    else move(f,goal.x-f.x,goal.y-f.y,Math.min(.07,dist(f,goal)))
+    continue
+   }
+   if(f.role==='scout'){observe(f,t,guards);continue}
+   if(f.role==='artillery'&&bombard(f,t,guards))continue
    if(f.war){warStep(f);continue}
    if(f.species!=null&&wildAttack(f,t,guards))continue
-   let speed=(f.slow>t?.42:1)
+   let speed=(f.slow>t?.42:1)*(1+.045*Math.min(6,f.invasionTier||0))
    // Keep the opening raid and final wave travel times close to the original.
    if((f.beast||f.captain||f.escort||f.siege||f.kind==='King')&&Math.max(Math.abs(f.x),Math.abs(f.y))>19)speed*=1.65
    if((f.captain||f.escort||f.siege||f.beast||f.kind==='King')&&Math.max(Math.abs(f.x),Math.abs(f.y))>30)speed*=edge/43
@@ -3929,9 +4576,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     }
    }
    if(f.role==='mender'&&!(f.healAt>t)){
-    const ally=nearest(f,foes.filter(u=>u!==f&&u.hp<u.max&&u.role!=='mender'&&(u.id===f.escort||u.escort===f.escort)),4.01)
+    const ally=nearest(f,foes.filter(u=>u!==f&&u.hp<u.max&&u.role!=='mender'&&!u.boss&&(f.escort?u.id===f.escort||u.escort===f.escort:u.nightRaid)),4.01)
     if(ally){
-     ally.hp=Math.min(ally.max,ally.hp+18)
+     ally.hp=Math.min(ally.max,ally.hp+Math.round(18*(1+(f.invasionTier||0))))
      f.healAt=t+50;f.attack=t;f.angle=Math.atan2(ally.y-f.y,ally.x-f.x)
      s.fx.push({x:f.x,y:f.y,X:ally.x,Y:ally.y,t:9,heal:true})
     }

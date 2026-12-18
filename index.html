@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 44 • 16 Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 53 • 16 Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -60,6 +60,14 @@ dialog:has(#overview){width:min(820px,96vw);background:#10373b}
 #actions.talents button{display:flex;text-align:left;justify-content:flex-start;gap:15px}
 #actions.talents canvas{margin:0;width:55px}
 #actions.talents button:disabled{opacity:.65}
+#journeyBoard{display:grid;gap:7px;padding:14px;background:#092d34;border:1px solid #c5ab6a;border-radius:15px;margin-bottom:16px}
+#journeyBoard header{display:flex;justify-content:space-between;color:#ffdf91;gap:10px;flex-wrap:wrap}
+#journeyBoard p{margin:4px 0;font-size:14px}
+#journeyBoard button{display:flex;align-items:center;gap:12px;text-align:left;padding:9px 12px}
+#journeyBoard canvas{width:42px;height:42px}
+#journeyBoard strong{margin-left:auto;white-space:nowrap}
+#journeyBoard small{display:block;font-size:13px;font-weight:400}
+#journeyLive{color:#ffd977}
 #campaign{left:18px;top:160px;text-align:left;font-size:13px;line-height:1.55;gap:10px;padding:8px 12px;min-width:181px;justify-content:flex-start}
 #campaign canvas{width:44px;height:44px}
 #campaign.ready{background:#195550;border-color:#ffd475}
@@ -311,15 +319,20 @@ dialog:has(#embassy){width:min(810px,95vw);max-height:90vh;overflow:auto;backgro
 #embassy small{display:block;color:#c5e3df;margin-top:5px;font-size:13px;line-height:1.4}
 #embassy button{width:100%;margin-top:9px;background:#285750;font-size:14px;border-color:#d6b874;color:#ffe49d}
 .envoyNote{grid-column:1/-1;color:#ffda87;line-height:1.5}
-#wildGuide{margin:10px 0;padding:9px;border:1px solid #d9a95d77;border-radius:10px;background:#102d32}
-#wildGuide summary{cursor:pointer;color:#ffdb81}
-#wildGuide div{display:flex;align-items:center;gap:6px;font-size:12px;margin:6px 0}
-#wildGuide strong{color:#ffdda3}
-#wildGuide canvas{width:48px;height:48px;flex-shrink:0;background:#274b50;border-radius:50%}
+:is(#wildGuide,#lordGuide){margin:10px 0;padding:9px;border:1px solid #d9a95d77;border-radius:10px;background:#102d32}
+:is(#wildGuide,#lordGuide) summary{cursor:pointer;color:#ffdb81}
+:is(#wildGuide,#lordGuide) div{display:flex;align-items:center;gap:6px;font-size:12px;margin:6px 0}
+:is(#wildGuide,#lordGuide) strong{color:#ffdda3}
+:is(#wildGuide,#lordGuide) canvas{width:48px;height:48px;flex-shrink:0;background:#274b50;border-radius:50%}
 
-#coach,#fieldTip{position:fixed;z-index:20;top:86px;left:50%;transform:translateX(-50%);width:min(450px,91vw);border:1px solid #f3ca80;background:linear-gradient(115deg,#143d43,#102937);box-shadow:0 6px 28px #071e2b66;border-radius:16px;padding:12px 15px;line-height:1.4;font-size:14px}
+.fieldLocked{display:none!important}
+#coach .lessonNav{display:flex;gap:4px;margin:6px 0;align-items:center}
+#coach .lessonNav button,#coach .lessonNav select{color:#ffe7ac;background:#08282d;border:1px solid #69948d;border-radius:7px;font-size:12px;padding:5px;margin:0;min-height:28px;white-space:nowrap}
+#coach .lessonNav select{min-width:0;flex:1}
+#coach .lessonNav button:disabled{opacity:.4}
+#coach{position:fixed;z-index:20;top:86px;left:50%;transform:translateX(-50%);width:min(450px,91vw);border:1px solid #f3ca80;background:linear-gradient(115deg,#143d43,#102937);box-shadow:0 6px 28px #071e2b66;border-radius:16px;padding:12px 15px;line-height:1.4;font-size:14px}
 #panel>#coach{position:sticky;top:0;left:auto;transform:none;width:100%;margin:0 0 12px;box-shadow:0 4px 10px #09202688}
-#coach header,#fieldTip header{display:flex;align-items:center;gap:10px;color:#ffe39b}
+#coach header{display:flex;align-items:center;gap:10px;color:#ffe39b}
 #lessonHand{position:fixed;z-index:9999;width:36px;height:42px;pointer-events:none;transform:translateX(-50%);filter:drop-shadow(0 2px 3px #092026aa)}
 #lessonHand.down{transform:translate(-50%,-100%) rotate(180deg)}
 @media(prefers-reduced-motion:no-preference){
@@ -340,14 +353,14 @@ dialog:has(#embassy){width:min(810px,95vw);max-height:90vh;overflow:auto;backgro
 #coach .lessonComparison progress{display:block;margin-top:5px;height:8px}
 #coach .lessonComparison div:first-child progress{accent-color:#ff9e73}
 #coach header small{margin-left:auto;color:#93deca;white-space:nowrap}
-#coach p,#fieldTip p{margin:6px 0}
-#coach button,#fieldTip button{font-size:13px;padding:6px 11px;min-height:30px;margin-right:6px}
+#coach p{margin:6px 0}
+#coach button{font-size:13px;padding:6px 11px;min-height:30px;margin-right:6px}
 #coach output{display:block;margin:6px 0;color:#ffe19d;font-variant-numeric:tabular-nums}
 #coach.lessonDone{border-color:#74e5be;background:linear-gradient(120deg,#175044,#0f3039)}
 #coach.lessonDone strong{color:#a8ffda}
 #coach.lessonDone button:disabled{opacity:.55;cursor:default}
 #coach progress{width:100%;height:5px;accent-color:#74e5be}
-#coach button:first-child,#fieldTip button:first-child,#learn{background:#f6ca76;color:#15333a}
+#coach button:first-child,#startSolo{background:#f6ca76;color:#15333a}
 #coach .exitLesson{background:transparent;color:#d1e3dd;float:right}
 [data-lesson]{outline:3px solid #ffda76!important;outline-offset:2px;box-shadow:0 0 18px #ffd06799!important}
 #lessonPin{position:fixed;z-index:3;transform:translate(-50%,-50%);pointer-events:none;border:3px dashed #ffdc76;border-radius:14px;background:#ffd66420;box-shadow:0 0 0 2px #54382466}
@@ -360,12 +373,56 @@ body.learning:has(>#coach.nearKeep) :is(#campaign,#trade,#council){visibility:hi
 #coach.lessonDone output{color:#a4ffdc}
 #coach small.aid{display:block;margin:5px 0;color:#abe7da}
 #lessonPin:before{content:'▼';position:absolute;left:50%;transform:translateX(-50%);bottom:100%;color:#ffda76;font-size:23px;text-shadow:0 2px 3px #243232}
-#fieldTip{left:16px;transform:none;top:100px;width:min(320px,88vw)}
+#fieldTip{position:fixed;z-index:12;left:50%;transform:translateX(-50%);bottom:164px;display:flex;align-items:center;gap:9px;width:max-content;max-width:min(480px,65vw);padding:8px 8px 8px 14px;background:#102f33ed;color:#fff3cc;border-left:4px solid #ffcf72;border-radius:12px;box-shadow:0 4px 12px #0b222744;font-size:13px;line-height:1.4;pointer-events:none}
+#fieldTip button{pointer-events:auto;flex:none;background:transparent;border:0;box-shadow:none;font-size:19px;padding:3px 7px;color:#ffe6ad}
+.fieldNote{padding:8px 12px;font-size:13px;background:#082a32;border-radius:8px;color:#ffe3a8}
+[data-field-focus]{outline:2px solid #ffdb82;outline-offset:2px}
+@media(max-height:600px){#fieldTip{bottom:auto;top:80px}}
 #coach[hidden],#lessonPin[hidden],#fieldTip[hidden]{display:none}
 #startDefense{display:flex;align-items:center;gap:16px;margin:12px 0 18px;line-height:1.55}
 #startDefense canvas{width:88px;flex:none}
 body.learning :is(#hint,#dev,#pause,#notice){display:none!important}
 @media(max-height:680px){body>#coach{top:76px;left:10px;transform:none;width:min(310px,38vw);font-size:12px}}
+body.survival>#coach{left:12px;transform:none;width:min(300px,30vw);top:88px}
+body.survival :is(#quest,#campaign,#trade,#council,#time,#orders){display:none!important}
+#trainingModes{display:grid;gap:12px}
+#trainingModes button{white-space:normal}
+#bar :is(#Technique,#Ultimate)[hidden]{display:none}
+#bar :is(#Technique,#Ultimate){color:#ffde8d;max-width:100px;font-size:12px}
+#bar:has(#Technique:not([hidden])){max-width:96vw;overflow-x:auto}
+.empire{border:1px solid #c9a76777;border-radius:15px;background:linear-gradient(135deg,#12393c,#0a202d);padding:14px;margin:10px 0;display:grid;gap:9px}
+.empire header,.lootActions,.milestones,.lootList{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.empire header{justify-content:space-between}
+.empire small{display:block;font-size:13px;line-height:1.4;color:#c9e2d9}
+.empire b,.empire strong{color:#ffe29a}
+.empire p{margin:0;font-size:13px}
+.empire button{white-space:normal;margin:0;padding:8px 10px;font-size:13px}
+#royalPanel button{display:flex;align-items:center;gap:10px;text-align:left}
+#royalPanel canvas{width:42px;height:42px}
+.pathGrid,.lootDetail{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:7px}
+.pathGrid>div{display:flex;flex-direction:column;gap:5px}
+.pathGrid button:first-child{flex:1}
+#career button:disabled{opacity:.76}
+.milestones span,.lootDetail>div{background:#081f2d;padding:6px 9px;border-radius:8px;font-size:12px;color:#bacdd0}
+.milestones .earned{color:#94f4bc;background:#18514c}
+.lootList{max-height:165px;overflow:auto;padding:3px}
+.lootList button{background:#1a3f49}
+.lootList button.chosen{outline:2px solid #ffe1a5}
+#openVault{color:#fbdf9d;margin-bottom:8px}
+
+dialog:has(#heroSheet){width:min(890px,96vw)}
+#heroTabs{grid-template-columns:repeat(5,1fr);gap:5px;margin:12px 0}
+#heroTabs button{padding:9px 4px;font-size:13px}
+#heroTabs button[aria-pressed=true]{background:#ffd583;color:#15363c}
+#heroSheet #classes{grid-template-columns:repeat(3,minmax(0,1fr))}
+#heroSheet #classes button{display:grid;grid-template-columns:72px 1fr;text-align:left;align-content:start;column-gap:8px}
+#classes canvas{grid-row:1/4;align-self:center}
+#classes :is(small,strong){grid-column:1/-1}
+#classes button.locked{opacity:.84}
+#classes .locked canvas{opacity:.65}
+#classes .locked strong{color:#ffcb84}
+@media(max-width:780px){#heroSheet #classes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){#heroSheet #classes{grid-template-columns:1fr}#heroTabs{grid-template-columns:repeat(3,1fr)}}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -378,4 +435,4 @@ body.learning :is(#hint,#dev,#pause,#notice){display:none!important}
 <div id=life class="float box"></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=45></script><script src=i18n.js?v=1></script><script src=game.js?v=45></script><script src=art.js?v=43></script><script src=night.js?v=31.0></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=1></script><script src=tutorial.js?v=44.4></script><script src=client.js?v=45></script></html>
+<script src=vi.js?v=51></script><script src=i18n.js?v=1></script><script src=game.js?v=51></script><script src=art.js?v=51></script><script src=night.js?v=51></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=1></script><script src=client.js?v=51></script></html>

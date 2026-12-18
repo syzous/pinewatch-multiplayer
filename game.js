@@ -3972,7 +3972,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    announce('The beacon shines · Pinewatch is safe')
   }
  }
- return {s,join,leave,connection,input,step,save,arriveCaravan,survey,publicView,configure}
+ // Practice can reposition the hero without advancing raids or letting
+ // nearby defenses finish a combat exercise on the player's behalf.
+ function walkPractice(hero,direction=hero.input){
+  if(network)return
+  const {x,y}=direction
+  move(hero,x||0,y||0,.116*(1+.08*hero.talents[0]+(hero.relic===0?.12:0))*trailSpeed(hero))
+ }
+ return {s,join,leave,connection,input,step,save,arriveCaravan,survey,publicView,configure,walkPractice}
 }
 match.partySize=partySize
 match.landscape=landscape

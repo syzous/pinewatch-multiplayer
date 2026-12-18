@@ -4,6 +4,14 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to eight players.
 
+## V44 · Guided practice
+
+Choose **Hướng dẫn chơi** (Tutorial) on the start or solo resume screen. The 50 lessons run in an isolated local game. Click the highlighted controls and marked tiles or use the listed keys. The first lesson tracks four tiles of walking and one turn. Each result stays on screen until you choose **Tiếp tục** (Continue). **Thoát tập luyện** (Exit practice) returns to the start screen. Reloading practice starts again at the first lesson.
+
+Practice keeps your gathered resources and tops up shortfalls for each lesson. Walk with WASD to the marked target. The repair exercise starts with 150 HP missing from the keep. Move within two tiles and hold R to restore 30 HP at a time for free. Each exercise shows what changed and waits for Continue. Research and training are shortened and the clock pauses while you read. It stages a safe caravan delivery, a council vote and weakened enemies. The guide supplies part of the beacon objectives and ends when you light the beacon. In a regular match, earn three caches, two banners and one crown, then defend the keep through four waves.
+
+First-encounter tips work in solo and multiplayer. **Xem ngay** (Show me) opens the relevant panel. **Đã hiểu** (Got it) dismisses the tip. The browser remembers acknowledged tips independently of saved matches. These tips never pause a shared game.
+
 ## V40 · Adaptive multiplayer raids
 
 From night 3, two or more connected heroes face simultaneous attacks on two approaches. Every fifth night still brings two fronts for solo players. Teams of five or more face three fronts on those major nights. Open **M** during the scouting countdown to see directions and rally the army to a chosen gate.

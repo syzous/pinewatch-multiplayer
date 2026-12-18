@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 41 • Eight Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 44 • Eight Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -316,6 +316,56 @@ dialog:has(#embassy){width:min(810px,95vw);max-height:90vh;overflow:auto;backgro
 #wildGuide div{display:flex;align-items:center;gap:6px;font-size:12px;margin:6px 0}
 #wildGuide strong{color:#ffdda3}
 #wildGuide canvas{width:48px;height:48px;flex-shrink:0;background:#274b50;border-radius:50%}
+
+#coach,#fieldTip{position:fixed;z-index:20;top:86px;left:50%;transform:translateX(-50%);width:min(450px,91vw);border:1px solid #f3ca80;background:linear-gradient(115deg,#143d43,#102937);box-shadow:0 6px 28px #071e2b66;border-radius:16px;padding:12px 15px;line-height:1.4;font-size:14px}
+#panel>#coach{position:sticky;top:0;left:auto;transform:none;width:100%;margin:0 0 12px;box-shadow:0 4px 10px #09202688}
+#coach header,#fieldTip header{display:flex;align-items:center;gap:10px;color:#ffe39b}
+#lessonHand{position:fixed;z-index:9999;width:36px;height:42px;pointer-events:none;transform:translateX(-50%);filter:drop-shadow(0 2px 3px #092026aa)}
+#lessonHand.down{transform:translate(-50%,-100%) rotate(180deg)}
+@media(prefers-reduced-motion:no-preference){
+ #lessonHand svg{animation:lessonTap .85s ease-in-out infinite alternate}
+ @keyframes lessonTap{to{transform:translateY(7px)}}
+}
+#coach header canvas{width:36px;height:36px}
+.lessonComparison{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:5px;color:#ffe49d;margin:8px 0}
+.lessonComparison>div{background:#0a262dcc;border-radius:10px;padding:6px;text-align:center;font-size:12px;overflow-wrap:anywhere}
+.lessonComparison>div:last-child{color:#a2ffda;box-shadow:inset 0 0 0 1px #88efbe77}
+.lessonComparison canvas{display:block;margin:auto;width:46px;height:46px}
+.lessonComparison .skillScene{display:flex;align-items:center;justify-content:center;gap:3px;height:50px}
+.lessonComparison .skillScene canvas{width:31%;height:auto;margin:0}
+.skillScene span{color:#bed3d0;white-space:nowrap}
+.lessonComparison>div:last-child .skillScene span{color:#ffdf80;font-size:14px;text-shadow:0 0 6px #ffc500}
+.lessonComparison .ghost{opacity:.35;filter:grayscale(1)}
+.lessonComparison small{display:block;font-size:11px;color:#d6e7e2}
+#coach .lessonComparison progress{display:block;margin-top:5px;height:8px}
+#coach .lessonComparison div:first-child progress{accent-color:#ff9e73}
+#coach header small{margin-left:auto;color:#93deca;white-space:nowrap}
+#coach p,#fieldTip p{margin:6px 0}
+#coach button,#fieldTip button{font-size:13px;padding:6px 11px;min-height:30px;margin-right:6px}
+#coach output{display:block;margin:6px 0;color:#ffe19d;font-variant-numeric:tabular-nums}
+#coach.lessonDone{border-color:#74e5be;background:linear-gradient(120deg,#175044,#0f3039)}
+#coach.lessonDone strong{color:#a8ffda}
+#coach.lessonDone button:disabled{opacity:.55;cursor:default}
+#coach progress{width:100%;height:5px;accent-color:#74e5be}
+#coach button:first-child,#fieldTip button:first-child,#learn{background:#f6ca76;color:#15333a}
+#coach .exitLesson{background:transparent;color:#d1e3dd;float:right}
+[data-lesson]{outline:3px solid #ffda76!important;outline-offset:2px;box-shadow:0 0 18px #ffd06799!important}
+#lessonPin{position:fixed;z-index:3;transform:translate(-50%,-50%);pointer-events:none;border:3px dashed #ffdc76;border-radius:14px;background:#ffd66420;box-shadow:0 0 0 2px #54382466}
+body>#coach.nearKeep{left:16px;transform:none;top:90px;width:min(350px,32vw)}
+body.learning:has(>#coach.nearKeep) :is(#campaign,#trade,#council){visibility:hidden}
+#lessonPin[data-health]{border:0;box-shadow:none;background:none}
+#lessonPin[data-health]:before{display:none}
+#lessonPin[data-health]:after{content:attr(data-health);position:absolute;bottom:240%;left:50%;transform:translateX(-50%);background:linear-gradient(to right,#8ae594 var(--health),#eb745d var(--health)) bottom/100% 7px no-repeat,#112e35;color:#fff6d5;border-radius:7px;border:2px solid #192b38;box-shadow:0 2px 7px #1116;font-size:14px;text-align:center;white-space:nowrap;padding:4px 12px 10px}
+#coach output{background:#08282d;padding:7px 10px;border-radius:9px;line-height:1.5}
+#coach.lessonDone output{color:#a4ffdc}
+#coach small.aid{display:block;margin:5px 0;color:#abe7da}
+#lessonPin:before{content:'▼';position:absolute;left:50%;transform:translateX(-50%);bottom:100%;color:#ffda76;font-size:23px;text-shadow:0 2px 3px #243232}
+#fieldTip{left:16px;transform:none;top:100px;width:min(320px,88vw)}
+#coach[hidden],#lessonPin[hidden],#fieldTip[hidden]{display:none}
+#startDefense{display:flex;align-items:center;gap:16px;margin:12px 0 18px;line-height:1.55}
+#startDefense canvas{width:88px;flex:none}
+body.learning :is(#hint,#dev,#pause,#notice){display:none!important}
+@media(max-height:680px){body>#coach{top:76px;left:10px;transform:none;width:min(310px,38vw);font-size:12px}}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -328,4 +378,4 @@ dialog:has(#embassy){width:min(810px,95vw);max-height:90vh;overflow:auto;backgro
 <div id=life class="float box"></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=41></script><script src=i18n.js?v=1></script><script src=game.js?v=42></script><script src=art.js?v=43></script><script src=night.js?v=31.0></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=1></script><script src=client.js?v=43></script></html>
+<script src=vi.js?v=41></script><script src=i18n.js?v=1></script><script src=game.js?v=44.4></script><script src=art.js?v=43></script><script src=night.js?v=31.0></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=1></script><script src=tutorial.js?v=44.4></script><script src=client.js?v=44.4></script></html>

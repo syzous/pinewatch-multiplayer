@@ -32,6 +32,7 @@ function channel(rtt,seed){
 }
 
 async function run(){
+ const {partySize}=require('./game')
  const stress=process.argv.includes('--stress')
  const duration=stress?Number(process.env.PINEWATCH_STRESS_SECONDS||60):10.5
  assert.ok(Number.isFinite(duration)&&duration>=10)
@@ -81,8 +82,12 @@ async function run(){
     await delay(10)
    }
   }
-  const active=await Promise.all(Array.from({length:32},(_,i)=>connect('LOAD'+Math.floor(i/8))))
-  await ready(()=>active.every(c=>c.state?.players.length===8))
+  const active=await Promise.all(Array.from({length:4*partySize},(_,i)=>connect('LOAD'+Math.floor(i/partySize))))
+  await ready(()=>active.every(c=>c.state?.players.length===partySize))
+  const overflow=new WebSocket('ws://127.0.0.1:'+port+'/ws?room=LOAD0&size=257')
+  const [response]=await once(overflow,'message',{signal:AbortSignal.timeout(5000)})
+  assert.equal(JSON.parse(response.data).full,true)
+  overflow.close()
   for(const c of active)if(c.id===c.state.devHost){
    c.send({a:'Dev',seq:++c.seq,changes:{day:125,night:1,left:50,...(stress?{enemyDamage:0}:{} )}})
   }
@@ -108,8 +113,8 @@ async function run(){
   await delay(duration*500+250)
   clearInterval(timer)
   await ready(()=>active.every(c=>c.socket.readyState===1&&c.sent.size===0))
-  for(let i=0;i<active.length;i+=8){
-   const group=active.slice(i,i+8)
+  for(let i=0;i<active.length;i+=partySize){
+   const group=active.slice(i,i+partySize)
    // Compare the same authoritative tick even when arrival times differ.
    const common=Math.min(...group.map(c=>c.state.tick))
    const expected=group[0].history.get(common)

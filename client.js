@@ -681,7 +681,7 @@ if(room&&online){
  document.body.append(banner)
  const message=text=>{
   let data=JSON.parse(text)
-  if(data.full){stopped=true;banner.hidden=true;show('Room full','Eight defenders are already playing. <a href="/">Return home</a>')}
+  if(data.full){stopped=true;banner.hidden=true;show('Room full','16 defenders are already playing. <a href="/">Return home</a>')}
   else if(data.replaced){stopped=true;socket?.close();banner.hidden=true;show('Playing elsewhere','This hero is now controlled from another tab or window. <a href="/">Return home</a>')}
   else if(data.key){
    token=data.key;id=data.id;seq=Math.max(seq,data.seq||0);retries=0
@@ -880,7 +880,7 @@ $('party').onclick=()=>{
  <div><input id="nickname" placeholder="Player name" autocomplete="off" maxlength="32"><button>Save name</button></div>
  <small id="nameStatus" role="status">Up to 16 characters · visible to your party</small></form>
  <div id="roster" translate=no></div>
- ${online?(room?'<button id="copyInvite">Copy invite link</button><small id="inviteStatus"></small>':'<p>Start a fresh match for up to eight players.</p>')+
+ ${online?(room?'<button id="copyInvite">Copy invite link</button><small id="inviteStatus"></small>':'<p>Start a fresh match for up to 16 players.</p>')+
  sizePicker()+'<button id="create">Create room</button><form id="joinRoom"><input id="code" aria-label="Room code" maxlength="5" placeholder="Room code" required pattern="[A-Za-z0-9]{5}"><button id="join">Join room</button></form>':'<p>Open the game on the Node.js server to play online.</p>'}</div>`)
  $('nickname').value=p?.displayName||savedName
  $('rename').onsubmit=e=>{

@@ -46,7 +46,7 @@ function runDefense(players,upgrades,day,seed=730,nights=1){
 module.exports=runDefense
 if(require.main===module){
  const outcomes=[]
- for(const n of [1,4,8]){
+ for(const n of [1,4,8,16]){
   for(const upgrades of [0,2,4])outcomes.push(runDefense(n,upgrades,101))
   outcomes.push(runDefense(n,4,99,730,3))
  }

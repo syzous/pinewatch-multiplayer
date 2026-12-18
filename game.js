@@ -1,4 +1,8 @@
-const partySize=8
+const heroStarts=[
+ [0,2],[-2,0],[2,0],[0,-2],[-3,2],[3,2],[-3,-2],[3,-2],
+ [-5,2],[5,2],[-5,-2],[5,-2],[-2,3],[2,3],[-2,-3],[2,-3]
+]
+const partySize=heroStarts.length
 const playerName=value=>typeof value==='string'?Array.from(value.normalize('NFC').replace(/[\p{Cc}\p{Cf}<>]/gu,'').replace(/\s+/g,' ').trim()).slice(0,16).join(''):''
 const goods=['Wood','Gold','Silver','Water','Food']
 const yields=[9,5,3,5,5]
@@ -1923,7 +1927,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  // Grant starter guards only when the party reaches a new peak.
  let peakPlayers=s.players.length
  function join(id){
-  const [x,y]=[[0,2],[-2,0],[2,0],[0,-2],[-3,2],[3,2],[-3,-2],[3,-2]][id-1]
+  const [x,y]=heroStarts[id-1]
   let p=make('Hero',x,y,120+8*(s.heroLevel-1))
   let occupied=new Set([...s.units,...s.players].map(u=>cell(u.x,u.y)))
   let start=freeSpot(p.x,p.y,occupied)||{x:0,y:2}

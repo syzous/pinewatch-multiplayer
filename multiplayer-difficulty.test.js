@@ -129,7 +129,7 @@ test('solo, downed or disconnected teammates never leave a mandatory two-player 
  }
 })
 test('duplicate classes add two seconds per teammate to new casts, capped at six',()=>{
- for(const [n,expected] of [[1,20],[2,22],[3,24],[8,26]]){
+ for(const [n,expected] of [[1,20],[2,22],[3,24],[8,26],[16,26]]){
   const {m,p}=team(n)
   m.input(1,{a:'Skill'})
   assert.equal(p.skillAt,expected*20)
@@ -174,4 +174,18 @@ test('the shrine shield only counts living heroes inside the encounter',()=>{
  assert.ok(!b.ward)
  m.connection(2,true)
  assert.ok(b.ward)
+})
+
+test('16 heroes spawn separately and reusing slot 16 grants no extra guards',()=>{
+ assert.equal(match.partySize,16)
+ const {m,s}=team(16)
+ const check=()=>{
+  assert.equal(s.players.length,16)
+  assert.equal(new Set(s.players.map(p=>p.x+','+p.y)).size,16)
+  assert.equal(s.units.filter(u=>u.kind==='Guard').length,32)
+ }
+ check()
+ m.leave(16)
+ m.join(16)
+ check()
 })

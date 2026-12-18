@@ -2,7 +2,7 @@
 
 Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI** to switch back. Each browser remembers its own choice, including in multiplayer rooms.
 
-Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to eight players.
+Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to 16 players.
 
 ## V44 · Guided practice
 
@@ -32,7 +32,7 @@ The room publisher reuses unchanged fog, resource nodes, supplies and research d
 
 ### Performance checks
 
-Run `npm run bench:multiplayer` with Node 22 to start a temporary loopback server and 32 WebSocket clients in four rooms. The benchmark starts night 125 on 257 × 257 maps, moves and attacks for about ten seconds, reconnects one hero, and compares the final state across all eight clients in each room. Developer controls are enabled only in the benchmark child process.
+Run `npm run bench:multiplayer` with Node 22 to start a temporary loopback server and 64 WebSocket clients in four rooms. The benchmark starts night 125 on 257 × 257 maps, moves and attacks for about ten seconds, reconnects one hero, and compares the final state across all 16 clients in each room. Developer controls are enabled only in the benchmark child process.
 
 Run `npm run stress:multiplayer` for a minute of ordered, delayed WebSocket traffic with 50, 100, 200 and 300 ms of added round-trip latency, jitter and a one-second disconnect. Stress mode disables enemy damage so the match lasts through the test. The benchmark checks input acknowledgements and compares all client states at a common server tick. To run for five minutes, use `PINEWATCH_STRESS_SECONDS=300 npm run stress:multiplayer` on macOS or Linux.
 
@@ -232,7 +232,7 @@ From night 9, scouts report a second attack on the raid panel and map. Defeat th
 
 Enemy health growth slows after day 8. The day-based melee damage bonus caps at 15. Larger parties gradually get fewer random attackers per additional player. After night 8 the last eight seconds of each night stop spawning scattered attackers. Existing enemies remain dangerous after dawn.
 
-Run `npm run balance` to compare seeded solo, four-player and eight-player defenses. Each single-night scenario starts on night 101. The three-night scenario runs from night 99 through the end of night 101, with a farm, lodge, sawmill, workshop and chapel. The table counts destroyed structures under `lost`.
+Run `npm run balance` to compare seeded solo, four-player, eight-player and 16-player defenses. Each single-night scenario starts on night 101. The three-night scenario runs from night 99 through the end of night 101, with a farm, lodge, sawmill, workshop and chapel. The table counts destroyed structures under `lost`.
 
 The benchmark uses stationary heroes with automatic attacks. Upgraded teams rally once each night. The `upgrades` column indicates how many upgrades were applied to the keep and starting towers. Higher settings also improve hero gear and add archers. At four upgrades the perimeter is reinforced. Setup grants simulate prior progress. The simulation gives no extra supplies during combat. These comparisons test combat and attrition, not the time needed to earn each upgrade.
 

@@ -7,7 +7,7 @@ const scripts=['vi.js','i18n.js'].map(file=>fs.readFileSync(require.resolve('./'
 test('Vietnamese is the default for HUD, combat, map and multiplayer',()=>{
  const translate=vm.runInNewContext(scripts+';uiText')
  for(const [source,target] of [
-  ['Party 1/8','Tổ đội 1/8'],['Stormcaller','Pháp sư sấm'],
+  ['Party 1/16','Tổ đội 1/16'],['Stormcaller','Pháp sư sấm'],
   ['+20 Wood · 30 Food','+20 Gỗ · 30 Lương thực'],
   ['Frostpine','Rừng Thông Tuyết'],['20s left','20 giây còn lại'],
   ['Room full','Phòng đầy'],['3/3 bursts','3/3 lần bộc phá'],

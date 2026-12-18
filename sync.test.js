@@ -23,7 +23,7 @@ test('wire snapshots match the previous JSON format and stay isolated from live 
   (/^[xyXY]$/.test(k)?Math.round(v*100)/100:Math.round(v*1000)/1000):v
  let seed=25
  const m=match(()=>((seed=seed*16807%2147483647)/2147483647))
- for(let i=1;i<=8;i++)m.join(i)
+ for(let i=1;i<=match.partySize;i++)m.join(i)
  m.configure(m.s.players[0],{day:125,night:1,left:43})
  let prev,mirror
  for(let i=0;i<80;i++){

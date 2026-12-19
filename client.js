@@ -2248,6 +2248,7 @@ function draw(ms){
   let x=camX+v.x*T,y=camY+v.y*T
   if(x< -2*T||x>w+2*T||y< -T||y>h+3*T)continue
   let [width,height]=o.kind==='Camp'&&o.faction?[2.8,2.35]:o.specialty?[['Catapult','Cavalry'].includes(o.specialty)?1.45:1,1.46]:o.ore!=null?[1.6,1.55]:o.region!=null?[2,1.6]:size(o.kind||goods[o.k])
+  if(o.motion?.kind==='flight')height+=1.65
   targets.push({o,x,y,w:width,h:height,motion:v,moving:ms-v.moved<72})
  }
  for(const o of [...s.freight,...s.crates]){
@@ -2276,6 +2277,7 @@ function draw(ms){
  fog(c,camX,camY,T)
  for(const site of s.shrines||[])if(site.found)shrineArt(c,camX+site.x*T,camY+site.y*T,T,site,ms)
  for(const u of s.units){
+  if(u.lord&&(u.motion||u.ice)&&revealed(s,u))lordActionArt(c,u,camX,camY,T)
   if(!(u.cast||u.wind||u.rockfall)||!revealed(s,u))continue
   if(u.cast)castEffect(c,u,camX,camY,T)
   if(u.wind>s.tick)spellGround(c,camX+u.x*T,camY+u.y*T,2.7*T,'#ff5937',1-(u.wind-s.tick)/30)
@@ -2540,6 +2542,16 @@ function draw(ms){
    c.fillText(uiText(o.kind==='Mine'?(price([0,...o.lastOre])||'Storage full'):o.kind=='Chest'?(o.region!=null?(o.looted?'Click to restore':'✦ E · Treasure'):'E · Loot'):o.kind==='Outpost'?'+'+(o.lastYield??yields[o.lastGood])+' '+goods[o.lastGood]:'+'+(o.lastYield??output(o,s))+(o.kind==='Farm'?' food':' wood')),x,y-T*(o.kind=='Chest'&&o.region==null?1:1.5)-(o.helpers||o.repaired>s.tick-40?28:0))
   }
  }
+ for(const {o,x,y} of targets){
+  const m=o.motion
+  if(m?.kind!=='club')continue
+  c.save();c.translate(x,y);c.scale(T,T)
+  c.rotate(m.a+Math.max(-6,s.tick+subTick-m.go-40)*.22)
+  stroke(c,[[.48,0],[3,0]],'#422931',.32)
+  stroke(c,[[.48,0],[3,0]],'#b07743',.21)
+  c.translate(3,0);c.rotate(Math.PI/2);sprite(c,'Wood',-.73,-.82,1.46,1.46)
+  c.restore()
+ }
  for(let ping of s.pings){
   oval(c,camX+ping.x*T,camY+ping.y*T,T*(.5+.18*Math.sin(ms*.01)),T*.48,'#ffed7e55')
   c.strokeStyle='#fff39e';c.lineWidth=3;c.stroke()
@@ -2693,10 +2705,11 @@ function hud(buildHint){
   $('quest').dataset.kind=k
   $('quest').replaceChildren(icon(k),document.createElement('span'))
  }
- const phase=boss&&(boss.cast?.spell==='barrage'?(boss.cast.repeat?'Second strike · Move troops now':'Spread troops · Leave marked ground'):boss.cast?.step?(boss.cast.step===3?'Final strike!':'Follow-up strike!'):boss.cast?'Dodge the spell!':boss.rockfall?(boss.spell==='spider'?'Webs · Move!':boss.spell==='dragon'?'Fire · Move!':'Rockfall · Move!'):boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':(boss.legendary?'Legendary · ':'')+(boss.mod?boss.mod+' ':'')+bosses[boss.boss||'bear'][0])
- const deadline=boss&&(boss.cast?.end||boss.rockfall||boss.wind||boss.exposedUntil)
+ const action=boss?.eggUntil?'egg':boss?.motion?.kind
+ const phase=boss&&(action?lordMoves[action][0]:boss.lord&&lordSkillNames[boss.cast?.spell]?lordSkillNames[boss.cast.spell]:boss.cast?.spell==='barrage'?(boss.cast.repeat?'Second strike · Move troops now':'Spread troops · Leave marked ground'):boss.cast?.step?(boss.cast.step===3?'Final strike!':'Follow-up strike!'):boss.cast?'Dodge the spell!':boss.rockfall?(boss.spell==='spider'?'Webs · Move!':boss.spell==='dragon'?'Fire · Move!':'Rockfall · Move!'):boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':(boss.legendary?'Legendary · ':'')+(boss.mod?boss.mod+' ':'')+bosses[boss.boss||'bear'][0])
+ const deadline=boss&&(boss.eggUntil||boss.motion?.end||boss.cast?.end||boss.rockfall||boss.wind||boss.exposedUntil)
  const ward=boss?.ward
- const tactic=boss?.cast?.repeat?'Troop healing blocked for 3s · Hero healing works':ward?(ward.first?(ward.first===p.id?'Ally must strike':'Strike now to break shield')+' · '+Math.max(0,(ward.until-s.tick)/20).toFixed(1)+'s':'Shield −60% · Two heroes must hit within 5s'):
+ const tactic=action?lordMoves[action][1]:boss?.cast?.repeat?'Troop healing blocked for 3s · Hero healing works':ward?(ward.first?(ward.first===p.id?'Ally must strike':'Strike now to break shield')+' · '+Math.max(0,(ward.until-s.tick)/20).toFixed(1)+'s':'Shield −60% · Two heroes must hit within 5s'):
   boss?.vulnerable>s.tick?'Double damage'+' · '+((boss.vulnerable-s.tick)/20).toFixed(1)+'s':
   boss?.cast?.step?({rimehart:'Sidestep the ice lane',caldera:'Move sideways past the fists',vesper:'Spread out and change direction',jadeback:'Move inward or outward'})[boss.boss]:
   boss?.siegeTier?'Army limit '+volleyRate(boss.siegeTier)+'% HP/s · Heroes bypass armor':
@@ -2908,6 +2921,12 @@ function mapView(){
   paintWhenReady(familyFigures,ctx,()=>drawFigure(ctx,familyFigures,index*4,1))
   const status=site?.cleared?'✓ Defeated':site?bearing(site):lordCorners[index]
   row.innerHTML='<span><strong style="color:'+tint+'">'+name+'</strong> · '+status+'<br>'+habitats[index]+'<br>'+hint+'<br>✦ '+blessings[crownGifts[key]][0]+(site?.cleared?' ✓':' +'+Math.min(5,Math.max(0,blessingCap(crownGifts[key])-boon(s,crownGifts[key])))+'%')+'</span>'
+  if(site){
+   const details=document.createElement('small')
+   details.textContent=lordGuideMoves[key].map(kind=>lordMoves[kind].map(text=>uiText(text)).join(' · ')).join(' / ')+
+    ' ✦ '+uiText(lordGear[key][0])+' · '+uiText('Craft at the keep for 12 shards')
+   row.firstChild.append(document.createElement('br'),details)
+  }
   row.prepend(portrait);lords.append(row)
  })
  lords.insertAdjacentHTML('beforeend','<p>+300 XP · Within 12 tiles: mythical heirloom and 12 shards. Full pack: 36 shards instead.</p>')

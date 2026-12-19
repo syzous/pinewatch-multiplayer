@@ -84,7 +84,7 @@ function updateVault(){
  const home=s.build[0],near=!!p.hp&&dist(p,home)<=3,items=p.hoard||[],shards=p.shards||0
  const friends=s.players.filter(o=>o!==p&&o.hp&&!o.offline&&dist(o,home)<=3)
  const selected=items.find(o=>o.id===+root.dataset.item)||items.at(-1)
- const key=JSON.stringify([near,items,p.wearing,shards,home.lv,selected?.id,friends.map(o=>o.id),lootSlots(p,s)])
+ const key=JSON.stringify([near,items,p.wearing,p.wildTrophies,shards,home.lv,selected?.id,friends.map(o=>o.id),lootSlots(p,s)])
  if(root.dataset.key===key)return
  root.dataset.key=key
  root.innerHTML='<header><b>Heirlooms · '+items.length+'/18</b><strong>◆ '+shards+' Shards</strong></header>'+
@@ -96,10 +96,18 @@ function updateVault(){
  }
  const craft=act(root,'Masterwork · 12 ◆ · Keep Lv 11',!near||home.lv<11||shards<12||items.length>=18,()=>send('Heirloom',{op:'craft',shards}))
  craft.title=uiText('Legendary')+' / '+uiText('Mythical')
+ if(p.wildTrophies?.length){
+  const label=document.createElement('strong');label.textContent=uiText('Wild trophies');root.append(label)
+  for(const boss of p.wildTrophies){
+   const [name,slot,,stat,n]=lordGear[boss]
+   act(root,uiText(name)+' · '+uiText(heirloomSlots[slot])+' · '+uiText(affixes[stat])+' +'+n+(['','%','','%'][stat])+' · 12 ◆',
+    !near||shards<12||items.length>=18,()=>send('Heirloom',{op:'wildCraft',boss,shards}))
+  }
+ }
  if(!selected)return
  const list=document.createElement('nav');list.className='lootList'
  items.forEach(o=>{
-  const b=act(list,(equippedLoot(p,o)?'✓ ':'')+housesOfOld[o.house]+' · '+heirloomSlots[o.slot]+' +'+o.plus,false,()=>{root.dataset.item=o.id;updateVault()})
+  const b=act(list,(equippedLoot(p,o)?'✓ ':'')+(o.origin?lordGear[o.origin][0]:housesOfOld[o.house])+' · '+heirloomSlots[o.slot]+' +'+o.plus,false,()=>{root.dataset.item=o.id;updateVault()})
   b.style.color=lootColors[o.grade];b.classList.toggle('chosen',o===selected)
  })
  root.append(list)
@@ -109,7 +117,8 @@ function updateVault(){
  const compare=items.find(o=>o.slot===selected.slot&&equippedLoot(p,o))
  const describe=o=>{
   const box=document.createElement('div')
-  box.innerHTML='<b style="color:'+lootColors[o.grade]+'">'+lootGrades[o.grade]+' · '+housesOfOld[o.house]+' · '+heirloomSlots[o.slot]+' +'+o.plus+'</b>'+
+  box.innerHTML='<b style="color:'+lootColors[o.grade]+'">'+lootGrades[o.grade]+' · '+(o.origin?lordGear[o.origin][0]:housesOfOld[o.house])+' · '+heirloomSlots[o.slot]+' +'+o.plus+'</b>'+
+   (o.origin?'<small>✦ '+housesOfOld[o.house]+' · '+affixes[lordGear[o.origin][3]]+' +'+lordGear[o.origin][4]+['','%','','%'][lordGear[o.origin][3]]+'</small>':'')+
    o.rolls.map(([i,n])=>'<small>'+affixes[i]+' +'+n+['','%','','%','s'][i]+'</small>').join('')+
    (o.plus?'<small>Attack +'+o.plus+'</small>':'')+(o.gem!=null?'<small>◆ '+affixes[o.gem]+' +2</small>':'')+
    (o.grade===5?'<small>Every fifth hit slows and deals 45 bonus damage.</small>':'')

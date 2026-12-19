@@ -176,7 +176,7 @@ test('Wild Lords require discovery, use distinct spells and grant one mythical r
   if(i===2){
    f.hp=Math.floor(f.max/2)
    advance(1)
-   assert.ok(f.hp>f.max/2&&f.reborn)
+   assert.ok(f.hp<=f.max/2&&!f.reborn)
   }
   advance(f.cast.end-s.tick)
   assert.equal(f.cast.step,2)
@@ -187,12 +187,26 @@ test('Wild Lords require discovery, use distinct spells and grant one mythical r
    advance(f.cast.end-s.tick)
   }
   assert.ok(f.exposedUntil>s.tick)
-  f.hp=1;p.auto=true;p.cd=0
+  f.hp=1;p.auto=true;p.cd=0;p.gun=true
   advance(1)
+  if(i===2){
+   assert.ok(f.eggUntil&&!site.cleared)
+   f.hp=1;p.cd=0;advance(1)
+  }
   assert.ok(site.cleared)
   assert.equal(p.hoard.length,1)
   assert.equal(p.hoard[0].grade,5)
   assert.equal(p.shards,12)
+  assert.deepEqual(p.wildTrophies,[site.boss])
+  const recipe={a:'Heirloom',op:'wildCraft',boss:site.boss,shards:12}
+  m.input(1,recipe)
+  assert.equal(p.shards,12)
+  Object.assign(p,{x:0,y:1})
+  m.input(1,recipe);m.input(1,recipe)
+  assert.equal(p.shards,0)
+  assert.equal(p.hoard.length,2)
+  assert.equal(p.hoard[1].origin,site.boss)
+  assert.equal(p.wildTrophies.length,0)
   assert.equal(s.blessings[['armor','steel','valor','shelter'][i]],5)
   assert.ok(match(Math.random,m.save()).s.lairs[i].cleared)
   challenge()
@@ -212,6 +226,7 @@ test('a full pack converts lord loot to shards and distant heroes receive no loc
  s.units.find(u=>u.lord).hp=1;p.cd=0
  p.auto=true;advance(1)
  assert.equal(q.shards,36)
+ assert.deepEqual(q.wildTrophies,[site.boss])
  assert.equal(q.hoard.length,18)
  assert.equal(r.shards||0,0)
  assert.equal(r.hoard?.length||0,0)
@@ -281,5 +296,118 @@ test('enraged Wild Lords lock their aim, punish standing still and allow a dodge
   advance(1)
   assert.equal(p.hp,before)
   assert.equal(f.exposedUntil-s.tick,26)
+ }
+})
+
+test('each Wild Lord cycles three exclusive openers and a signature follow-up',()=>{
+ const spells=new Set()
+ for(const [i,finish] of ['iceRush','quake','afterglow','drain'].entries()){
+  const {m,s,p,advance}=setup(),site=s.lairs[i]
+  Object.assign(p,{x:site.x,y:site.y+3,hp:2000,max:2000,gun:true})
+  advance(10)
+  const f=s.units.find(u=>u.roaming)
+  m.input(1,{a:'Strike',target:f.id})
+  advance(21)
+  for(let turn=0;turn<3;turn++){
+   assert.ok(f.cast,site.boss+' should return to casting after movement')
+   spells.add(f.cast.spell)
+   assert.ok(f.cast.marks.every(o=>Number.isFinite(o.x+o.y)&&o.radius>o.inner))
+   const y=p.y
+   advance(f.cast.end-s.tick)
+   assert.equal(f.cast.spell,finish)
+   if(turn===0){
+    if(i===0)assert.ok(p.chilled>s.tick)
+    if(i===1)assert.ok(p.y>y+.8)
+    if(i===2)assert.ok(f.cast.marks.some(o=>o.ember))
+   }
+   const hp=f.hp
+   advance(f.cast.end-s.tick)
+   if(i===3)assert.ok(f.hp>hp||f.hp===f.max)
+   Object.assign(p,{x:site.x,y:site.y+3})
+   advance(f.powerAt-s.tick)
+   assert.ok(f.motion)
+   for(let n=0;n<200&&!f.cast;n++)advance(1)
+  }
+  spells.add(finish)
+ }
+ assert.equal(spells.size,16)
+})
+
+function physicalTrial(index,round=0){
+ const trial=setup(),{s,p,advance,m}=trial,site=s.lairs[index]
+ Object.assign(p,{x:site.x,y:site.y+3,gun:true,hp:1000,max:1000})
+ advance(10)
+ const f=s.units.find(o=>o.roaming)
+ m.input(1,{a:'Strike',target:f.id});advance(1)
+ Object.assign(f,{physical:true,round,powerAt:s.tick+1})
+ return {...trial,f,site}
+}
+
+test('charging into a resource stuns the elk and leaves a temporary ice trail',()=>{
+ const {s,f,advance}=physicalTrial(0)
+ advance(1)
+ const m=f.motion
+ assert.equal(m.kind,'charge')
+ s.nodes.push({x:m.x+2*Math.cos(m.a),y:m.y+2*Math.sin(m.a),k:0,ready:0})
+ advance(m.go-s.tick+6)
+ assert.ok(f.ice.length&&f.exposedUntil-s.tick>60&&!f.motion)
+ advance(90)
+ assert.ok(!f.ice)
+})
+test('Caldera throws a soldier into the hero and releases it',()=>{
+ const {s,f,p,advance}=physicalTrial(1,1)
+ const guard={kind:'Guard',x:f.x+2,y:f.y,id:99999,hp:250,max:250,cd:200,owner:p.id,lv:1}
+ s.units.push(guard)
+ advance(1)
+ const m=f.motion
+ assert.equal(m.grab,guard.id)
+ advance(m.go-s.tick+8)
+ assert.ok(guard.lift>1)
+ advance(m.end-s.tick+2)
+ assert.ok(!guard.lift&&guard.hp<250&&p.hp<1000)
+})
+test('phoenix takes ranged hits in flight and an unbroken egg revives exactly once',()=>{
+ const {s,f,p,m,advance}=physicalTrial(2)
+ advance(1);advance(f.motion.go-s.tick+6)
+ assert.ok(f.motion.feathers.length)
+ const hp=f.hp
+ Object.assign(p,{x:f.x,y:f.y+1,gun:false,cd:0})
+ m.input(1,{a:'Strike'});advance(1)
+ assert.equal(f.hp,hp)
+ p.gun=true;p.cd=0;f.hp=1
+ m.input(1,{a:'Strike'});advance(1)
+ assert.equal(f.eggUntil,s.tick+160)
+ assert.ok(!p.wildTrophies&&!f.motion)
+ advance(160)
+ assert.ok(f.reborn&&!f.eggUntil)
+ f.hp=1;p.cd=0;m.input(1,{a:'Strike'});advance(1)
+ assert.deepEqual(p.wildTrophies,['vesper'])
+})
+test('Jadeback reflects ranged shots during its roll and exposes its shell afterward',()=>{
+ const {s,f,p,m,advance}=physicalTrial(3)
+ advance(1)
+ const hp=f.hp,end=f.motion.end
+ p.cd=0;m.input(1,{a:'Strike'});advance(1)
+ assert.equal(f.hp,hp)
+ assert.ok(p.hp<1000)
+ advance(end-s.tick)
+ assert.equal(f.exposedUntil,s.tick+55)
+ Object.assign(p,{x:f.x,y:f.y+1,cd:0})
+ m.input(1,{a:'Strike'});advance(1)
+ assert.ok(f.hp<hp)
+})
+
+test('habitat previews lead with physical moves and survive a mid-attack save',()=>{
+ for(const [i,kind] of ['charge','boulder','flight','roll'].entries()){
+  const {s,m,p,advance}=setup(),site=s.lairs[i]
+  s.habitatTrial=true
+  Object.assign(p,{gun:true,x:site.x,y:site.y+3})
+  advance(10)
+  m.input(1,{a:'Strike'})
+  advance(21)
+  const f=s.units.find(o=>o.lord)
+  assert.equal(f.motion.kind,kind)
+  const restored=match(Math.random,m.save())
+  assert.deepEqual(restored.s.units.find(o=>o.lord).motion,f.motion)
  }
 })

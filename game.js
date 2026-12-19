@@ -185,12 +185,76 @@ const factions={
 const wildLords=['rimehart','caldera','vesper','jadeback']
 const habitats=['Frost meadow · Elk herd and arctic fox','Volcanic jungle · Gorilla troop and tamarin','Moon grove · Phoenix brood and hummingbird','Jade marsh · Tortoises and pond frog']
 const lordCorners=['Northwest','Northeast','Southwest','Southeast']
-const lordSpells={rimehart:['antlers','rails','ring'],caldera:['fault','core','cross'],vesper:['plumes','fan','storm'],jadeback:['shell','flower','eye']}
+const lordMoves={
+ "charge": [
+  "Antler charge",
+  "Lure it into a tree or rock"
+ ],
+ "herd": [
+  "Stampede",
+  "Slip between the elk"
+ ],
+ "boulder": [
+  "Boulder toss",
+  "Run away from the landing spot"
+ ],
+ "throw": [
+  "Soldier toss",
+  "Split up before the landing"
+ ],
+ "club": [
+  "Uprooted tree",
+  "Dash behind the ape"
+ ],
+ "flight": [
+  "Phoenix dive",
+  "Shoot in flight and dodge the dive"
+ ],
+ "egg": [
+  "Rebirth egg",
+  "Break the egg before it hatches"
+ ],
+ "roll": [
+  "Ricochet shell",
+  "Shots reflect! Wait for exhaustion"
+ ],
+ "jet": [
+  "Water cannon",
+  "Dash through the rotating jet"
+ ],
+ "retreat": [
+  "Retreat",
+  "Chase it back to its family"
+ ]
+}
+const lordGuideMoves={rimehart:['charge','herd'],caldera:['boulder','throw','club'],vesper:['flight','egg'],jadeback:['roll','jet']}
+// Name, equipment slot, set, permanent affix, magnitude.
+const lordGear={rimehart:['Winterthorn',1,2,3,12],caldera:['Caldera Heart',0,0,0,15],vesper:['Dawnfeather',1,0,2,4],jadeback:['Jade Carapace',0,1,1,9]}
+const lordSpells={rimehart:['antlers','glacier','hooves'],caldera:['fault','crater','rift'],vesper:['plumes','spiral','wings'],jadeback:['shell','lotus','tide']}
+const lordFinish={rimehart:'iceRush',caldera:'quake',vesper:'afterglow',jadeback:'drain'}
+const lordSkillNames={
+ antlers:'Frozen Antlers',
+ glacier:'Glacier Fork',
+ hooves:'Frost Hoofprints',
+ iceRush:'Glacial Rush',
+ fault:'Twin Fists',
+ crater:'Volcanic Crater',
+ rift:'Lava Rift',
+ quake:'Seismic Punch',
+ plumes:'Phoenix Plumes',
+ spiral:'Ember Spiral',
+ wings:'Burning Wings',
+ afterglow:'Ember Echo',
+ shell:'Jade Shell',
+ lotus:'Marsh Lotus',
+ tide:'Twin Tides',
+ drain:'Siphoning Tide',
+}
 const bosses={
  rimehart:['Rimehart','Slip between the ice antlers. Hits slow you.','#74ecff'],
- caldera:['Caldera Ape','Dodge both fists. Slams grow stronger at half health.','#ff8449'],
- vesper:['Vesper Phoenix','Avoid the feathers. It restores health once at half life.','#e394ff'],
- jadeback:['Jadeback','Stand between the rings. Its shell resists hits until exposed.','#95ef84'],
+ caldera:['Caldera Ape','Slams knock you back. Dodge sideways.','#ff8449'],
+ vesper:['Vesper Phoenix','Feathers reignite. Keep moving after rebirth.','#e394ff'],
+ jadeback:['Jadeback','Dodge draining tides. Attack when the shell opens.','#95ef84'],
  bear:['Bear King','Dodge the slam and rockfall. Strike during recovery.','#e2a350'],
  warlord:['Goblin Warlord','Summons fast goblins. Clear them with frost.','#a7d84e'],
  spider:['Spider Queen','Webs slow anyone caught in marked circles. Dash away.','#cc85ef'],
@@ -413,6 +477,10 @@ function heirloomStats(p){
  const stats=[0,0,0,0,0],sets=[0,0,0]
  for(const item of p.hoard||[])if(equippedLoot(p,item)){
   item.rolls.forEach(([i,value])=>stats[i]+=value)
+  if(item.origin){
+   const [,,,index,value]=lordGear[item.origin]
+   stats[index]+=value
+  }
   stats[0]+=item.plus
   if(item.gem!=null)stats[item.gem]+=2
   sets[item.house]++
@@ -2375,6 +2443,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  }
  function manageLoot(p,d){
   if(dist(p,home)>3)return note(p,'Return to keep')
+  if(d.op==='wildCraft'){
+   if(!wildLords.includes(d.boss)||!p.wildTrophies?.includes(d.boss)||!(p.shards>=12)||p.shards!==d.shards||(p.hoard?.length||0)>=18)return
+   const [name,slot,house]=lordGear[d.boss]
+   p.shards-=12
+   p.wildTrophies.splice(p.wildTrophies.indexOf(d.boss),1)
+   p.hoard??=[]
+   p.hoard.push({id:++seq,slot,house,origin:d.boss,grade:5,rolls:rollAffixes(5),plus:0,revision:0})
+   return note(p,name)
+  }
   if(d.op==='craft'){
    if(home.lv<11||!(p.shards>=12)||(p.hoard?.length||0)>=18||p.shards!==d.shards)return
    p.shards-=12;return dropLoot(p,4)
@@ -3200,7 +3277,19 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    a.charge=((a.charge||0)+1)%5
    if(!a.charge&&a.trophy===1)damage+=40
   }
-  if(b.boss==='jadeback'&&!(b.exposedUntil>s.tick))damage=Math.ceil(damage*.35)
+  if(b.motion?.kind==='flight'&&s.tick>=b.motion.go&&s.tick<b.motion.go+40&&direct&&!a.gun&&!['Archer','Tower','Frost'].includes(a.kind)&&!['Mage','Crossbowman','Catapult'].includes(a.specialty)){
+   a.cd=cd;return
+  }
+  if(b.motion?.kind==='roll'&&direct&&(a.gun||a.kind==='Archer'||a.kind==='Tower')){
+   a.cd=cd
+   hit(b,a,Math.min(32,Math.ceil(damage*.5)),0,false)
+   s.fx.push({x:b.x,y:b.y,X:a.x,Y:a.y,t:7,style:'arrow',red:true})
+   return
+  }
+  if(b.boss==='jadeback'&&!(b.exposedUntil>s.tick)){
+   const head=!b.motion&&direct&&a.kind==='Hero'&&dist(a,b)<1.5&&Math.cos(Math.atan2(a.y-b.y,a.x-b.x)-(b.angle||0))>.7
+   if(!head)damage=Math.ceil(damage*.35)
+  }
   if(b.boss&&b.base){
    updateWard(b)
    if(b.ward&&a.kind==='Hero'&&!a.offline&&a.hp&&damage>0&&s.rules?.damage!==0){
@@ -3251,6 +3340,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    a.cd=cd;a.attack=s.tick;a.angle=Math.atan2(b.y-a.y,b.x-a.x)
    const style=a.specialty==='Mage'?'lightning':a.specialty==='Catapult'?'boulder':a.specialty==='Knight'||!a.specialty&&a.company==='Veteran Hall'?'cut':a.kind==='Hero'?heroStyle(a):a.kind==='Guard'?'thrust':a.kind==='Archer'||a.kind==='Tower'?'arrow':a.kind==='Ogre'||a.kind==='King'?'smash':a.kind==='Slime'?'splash':'claw'
    s.fx.push({x:a.x,y:a.y,X:b.x,Y:b.y,t:7,style,red:a.enemy})
+  }
+  if(!b.hp&&b.lord&&b.boss==='vesper'&&!b.reborn&&!b.eggUntil){
+   b.hp=Math.ceil(b.max*.045);b.eggUntil=s.tick+160
+   delete b.cast;delete b.motion;delete b.ward
+   b.exposedUntil=b.eggUntil
   }
   if(b.kind=='Hero'){b.hurt=s.tick;if(!b.hp){b.back=s.tick+160;b.skillEnd=0}}
   if(!b.hp){
@@ -3349,6 +3443,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      }else s.crowns++
      if(b.lord){
       for(const hero of s.players)if(!hero.offline&&dist(hero,b)<=12){
+       hero.wildTrophies??=[]
+       hero.wildTrophies.push(b.boss)
        const full=hero.hoard?.length>=18
        hero.shards=(hero.shards||0)+(full?36:12)
        if(!full)dropLoot(hero,5)
@@ -3453,6 +3549,145 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   f.cast={spell:'barrage',start:t,end:t+40,marks}
   return true
  }
+ // All trajectories run on the server clock. Clients only draw the current pose.
+ function wildMotion(f,t,guards){
+  if(!f.motion&&!f.physical&&!f.eggUntil)return false
+  const site=s.lairs.find(o=>o.index===f.shrine)
+  const victims=[...s.players,...guards.filter(isSoldier)].filter(o=>o.hp&&!o.offline)
+  let m=f.motion
+  const finish=duration=>{
+   delete f.motion
+   f.exposedUntil=t+duration
+   f.powerAt=t+duration+5
+  }
+  if(f.eggUntil){
+   if(t>=f.eggUntil){
+    delete f.eggUntil
+    f.reborn=true;f.hp=Math.ceil(f.max*.32)
+    f.physical=true;f.powerAt=t
+    announce('Vesper Phoenix · Reborn')
+   }
+   return true
+  }
+  if(!m){
+   if(!f.physical||f.cast||t<f.powerAt)return false
+   const target=nearest(f,s.players,12)||nearest(f,victims,12)
+   if(!target){
+    if(dist(f,site)>.4)move(f,site.x-f.x,site.y-f.y,.14)
+    return true
+   }
+   delete f.physical
+   const round=f.round||0
+   f.round=round+1
+   const angry=f.hp<=f.max/2||!!f.reborn
+   let kind={rimehart:round%2?'herd':'charge',caldera:['boulder','throw','club'][round%3],vesper:'flight',jadeback:round%2?'jet':'roll'}[f.boss]
+   const soldier=kind==='throw'&&nearest(f,guards.filter(isSoldier),6)
+   if(kind==='throw'&&!soldier)kind='club'
+   const strongest=kind==='club'&&angry&&victims.filter(o=>dist(f,o)<10).sort((a,b)=>b.max-a.max)[0]
+   const prey=strongest||target
+   const a=f.angle=Math.atan2(prey.y-f.y,prey.x-f.x)
+   const wind=angry?14:21
+   const duration={charge:24,herd:40,boulder:25,throw:30,club:46,flight:54,roll:54,jet:55}[kind]
+   m=f.motion={kind,start:t,go:t+wind,end:t+wind+duration,a,x:f.x,y:f.y,X:prey.x,Y:prey.y,hits:[],angry}
+   if(soldier){
+    m.grab=soldier.id
+    m.sx=soldier.x;m.sy=soldier.y
+   }
+   if(kind==='club'||kind==='boulder'){
+    const tree=kind==='club'
+    const resource=nearest(f,s.nodes.filter(o=>(tree?o.k===0:o.k===1||o.k===2)&&!(o.ready>t)),6)
+    if(resource){
+     m.x=resource.x;m.y=resource.y
+     resource.ready=t+600;dirty.add('nodes')
+    }
+   }
+   return true
+  }
+  const age=Math.min(t,m.end)-m.go,dx=Math.cos(m.a),dy=Math.sin(m.a)
+  if(age<0&&m.kind!=='throw')return true
+  const strike=(pt,r,damage,tag=0)=>{
+   for(const u of victims){
+    const key=u.kind+'-'+u.id+'-'+tag
+    if(dist(pt,u)>r||u.dash?.end>=t||m.hits.includes(key))continue
+    m.hits.push(key);hit(f,u,damage,0,false)
+    if(f.boss==='rimehart')u.chilled=t+40
+   }
+  }
+  const open=(x,y)=>pass(x,y)&&!blocks.has(cell(x,y))&&dist({x,y},site)<9
+  if(m.kind==='charge'||m.kind==='roll'){
+   const elk=m.kind==='charge',speed=elk?.36:.29
+   const x=f.x+speed*dx,y=f.y+speed*dy
+   const obstacle=!open(x,y)||s.nodes.some(o=>!(o.ready>t)&&o.k<=2&&dist(o,{x,y})<.63)
+   if(obstacle){
+    if(elk){finish(70);return true}
+    m.a+=Math.PI+.55;m.hits=[]
+   }else{f.x=x;f.y=y}
+   strike(f,1.18,elk?75:44)
+   if(elk&&age%3===0)(f.ice??=[]).push({x:f.x,y:f.y,end:t+85})
+  }else if(m.kind==='herd'){
+   for(const d of [-2.8,0,2.8]){
+    const r=age*.35-3
+    strike({x:m.x+dx*r-dy*d,y:m.y+dy*r+dx*d},.87,62)
+   }
+  }else if(m.kind==='boulder'){
+   if(t>=m.end)strike({x:m.X,y:m.Y},2.3,88)
+  }else if(m.kind==='throw'){
+   const g=guards.find(o=>o.id===m.grab&&o.hp)
+   if(g){
+    const q=Math.max(0,(age-10)/20)
+    const pull=Math.max(0,-age/(m.go-m.start))
+    const x=f.x+(m.sx-f.x)*pull+(m.X-f.x)*q,y=f.y+(m.sy-f.y)*pull+(m.Y-f.y)*q
+    g.lift=1.8*(1-pull)*(1-q)+Math.sin(q*Math.PI)*1.4
+    g.heldUntil=t+2
+    if(open(x,y)){g.x=x;g.y=y}
+    g.cd=3
+    if(t>=m.end)strike(g,2,70)
+   }
+  }else if(m.kind==='club'){
+   const prey=nearest(f,victims,12)
+   if(prey&&age<33){
+    m.a=f.angle=Math.atan2(prey.y-f.y,prey.x-f.x)
+    const speed=m.angry?.205:.15
+    if(dist(prey,f)>1&&open(f.x+speed*Math.cos(m.a),f.y+speed*Math.sin(m.a)))move(f,prey.x-f.x,prey.y-f.y,speed)
+   }
+   if(age>=34){
+    const a=m.a+(age-40)*.22
+    for(let r=.4;r<3.6;r+=.5)strike({x:f.x+r*Math.cos(a),y:f.y+r*Math.sin(a)},.8,82)
+   }
+  }else if(m.kind==='flight'){
+   m.feathers??=[]
+   if(age<32&&age%4===0){
+    const a=m.a+age*.36
+    for(const angle of [a,a+Math.PI])m.feathers.push({x:f.x,y:f.y,a:angle})
+   }
+   m.feathers=m.feathers.filter(b=>{
+    b.x+=.21*Math.cos(b.a);b.y+=.21*Math.sin(b.a)
+    strike(b,.63,27,1+Math.floor(age/14))
+    return dist(b,site)<12
+   })
+   if(age===29){
+    const goal=nearest(f,victims,9)
+    if(goal&&open(goal.x,goal.y)){m.X=goal.x;m.Y=goal.y}
+    else{m.X=site.x;m.Y=site.y}
+   }
+   if(age>39){
+    const q=(age-39)/15
+    f.x=m.x+(m.X-m.x)*q;f.y=m.y+(m.Y-m.y)*q
+    if(t>=m.end)strike(f,1.9,78)
+   }
+  }else if(m.kind==='jet'){
+   f.angle=m.a+age*.114
+   for(let r=.5;r<=9;r+=.45)strike({x:f.x+r*Math.cos(f.angle),y:f.y+r*Math.sin(f.angle)},.62,65)
+  }else if(m.kind==='retreat'){
+   if(dist(f,site)>.35)move(f,site.x-f.x,site.y-f.y,.14)
+  }
+  if(t>=m.end){
+   if(m.kind!=='retreat'&&f.hp<f.max*.35&&dist(f,site)>2){
+    f.motion={kind:'retreat',start:t,go:t,end:t+55,a:0}
+   }else finish(m.kind==='roll'?55:30)
+  }
+  return true
+ }
  // Lock each follow-up once. Changing direction after the warning beats the lead.
  function lordFollowup(f,t,targets){
   const step=(f.cast.step||1)+1
@@ -3493,7 +3728,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    default:return false
   }
-  f.cast={spell:'pursuit',step,start:t,end:t+(enraged?16:19),marks}
+  // The phoenix reignites the previous landing sites for one extra beat.
+  if(f.boss==='vesper'){
+   const fresh=marks.length
+   for(const old of f.cast.marks){
+    if(!old.ember&&!marks.some(m=>dist(old,m)<.75))marks.push({x:old.x,y:old.y,radius:1,inner:0,ember:true})
+    if(marks.length>=fresh+8)break
+   }
+  }
+  f.cast={spell:lordFinish[f.boss],step,start:t,end:t+(enraged?16:19),marks}
   return true
  }
  function patternAttack(f,t,guards){
@@ -3503,7 +3746,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const targets=[...s.players,...guards,...s.build]
   if(!f.cast){
    const target=nearest(f,s.players,9)||nearest(f,targets,8)
-   if(!target)return anchored
+   if(!target){
+    if(f.lord){
+     const den=s.lairs.find(o=>o.index===f.shrine)
+     if(dist(f,den)>.4)move(f,den.x-f.x,den.y-f.y,.14)
+    }
+    return anchored
+   }
    const cycle=lordSpells[f.boss]||bossPatterns[f.boss],spell=cycle[(f.turn||0)%cycle.length]
    f.turn=(f.turn||0)+1
    const marks=[],{x,y}=target
@@ -3519,6 +3768,34 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      for(let i=-2;i<=2;i++)spot(x+2*i*Math.sin(a),y-2*i*Math.cos(a),1.24)
      break
     case 'shell':spot(f.x,f.y,3);spot(f.x,f.y,9,5);break
+    case 'glacier':
+     ray(a-.24);ray(a+.24);spot(x,y,1.1);break
+    case 'hooves':
+     for(let i=-3;i<=3;i++)spot(x+i*1.45*Math.cos(a),y+i*1.45*Math.sin(a),i%2?1.25:.86)
+     break
+    case 'crater':
+     spot(x,y,1.6);spot(x,y,5,3.25);break
+    case 'rift':
+     for(let i=-5;i<=5;i++){
+      const bend=.85*Math.sin(i*1.45)
+      spot(x+i*Math.sin(a)+bend*Math.cos(a),y-i*Math.cos(a)+bend*Math.sin(a),1.08)
+     }
+     break
+    case 'spiral':
+     for(let i=0;i<12;i++)spot(x+.4*i*Math.cos(a+i*.65),y+.4*i*Math.sin(a+i*.65),.98)
+     break
+    case 'wings':
+     for(let i=-4;i<=4;i++){
+      const sweep=Math.abs(i)*.68
+      spot(x+sweep*Math.cos(a)+i*Math.sin(a),y+sweep*Math.sin(a)-i*Math.cos(a),1.03)
+     }
+     break
+    case 'lotus':
+     spot(f.x,f.y,1.6)
+     for(let i=0;i<6;i++)spot(f.x+3.5*Math.cos(a+i*Math.PI/3),f.y+3.5*Math.sin(a+i*Math.PI/3),1.3)
+     break
+    case 'tide':
+     spot(f.x,f.y,3.4,1.4);spot(f.x,f.y,7.8,5.2);break
     case 'beam':ray(a);break
     case 'rails':for(const d of [-2,0,2])ray(a,d);break
     case 'fan':for(const d of [-.54,0,.54])ray(a+d);break
@@ -3547,10 +3824,16 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    hit(f,u,f.lord?(f.cast.step?Math.round(power*.55):power):anchored?27:34+Math.min(24,Math.floor(s.day/5)),0,false)
    if(before===u.hp)continue
    if((f.boss==='aurora'||f.boss==='rimehart')&&u.kind==='Hero')u.chilled=t+45
+   if(f.lord&&f.boss==='caldera'&&u.kind==='Hero'&&u.hp){
+    const dx=u.x-f.x,dy=u.y-f.y
+    for(let j=0;j<4;j++)move(u,dx,dy,.25)
+   }
+   if(f.cast.spell==='drain'&&u.kind==='Hero')f.hp=Math.min(f.max,f.hp+2*(before-u.hp))
    if(f.boss==='bloom'||f.cast.spell==='flower')f.hp=Math.min(f.max,f.hp+12)
-   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:'lightning',red:true})
+   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:f.lord?f.boss:'lightning',red:true})
   }
   if(f.lord&&lordFollowup(f,t,targets))return true
+  if(f.lord)f.physical=true
   delete f.cast
   f.exposedUntil=t+26
   f.powerAt=t+(f.lord?30:f.hp<f.max/2?37:54)
@@ -3997,6 +4280,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const animal=s.units.find(u=>u.roaming&&u.shrine===site.index)||
     spawnBoss('Guardian',site.x,site.y,Math.round(5200+1500*siegeTier(s.day)),
      {legendary:true,lord:true,boss:site.boss,shrine:site.index,roaming:true})
+   animal.resting=s.night
+   animal.grazing=!s.night&&((t+site.index*93)%400<65)
    const phase=t*(site.index===3?.009:.021),r=s.night?.14:.76
    animal.x=site.x+r*Math.sin(phase)
    animal.y=site.y+.12+r*.43*Math.cos(2*phase)
@@ -4232,6 +4517,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   advanceCaravan()
   const tier=invasionTier(day)
   for(const u of s.units)if(u.enemy&&(tier||u.invasionTier))veteranEnemy(u,tier)
+  for(const u of s.units)if(u.ice){
+   u.ice=u.ice.filter(o=>o.end>t)
+   if(!u.ice.length)delete u.ice
+   else for(const hero of s.players)if(hero.hp&&!hero.offline&&u.ice.some(o=>dist(o,hero)<.67)){
+    hero.chilled=Math.max(hero.chilled||0,t+8)
+    const {x,y}=hero.input
+    if(x||y)hero.glide={x:Math.sign(+x||0),y:Math.sign(+y||0),end:t+5}
+   }
+  }
   let foes=[...s.units.filter(u=>u.enemy&&!peaceful(u)),...s.camps.filter(c=>!peaceful(c)&&!c.defenders&&(c.vault==null||c.room===3))],guards=s.units.filter(u=>!u.enemy)
   for(let p of s.players){
    if(p.offline)continue
@@ -4239,6 +4533,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(!p.hp){p.gather=null;if(t>=p.back)Object.assign(p,{hp:p.max,x:0,y:2});continue}
    let i=p.input;p.cd--;p.work=''
    if(p.dash?.end>=t)move(p,p.dash.x,p.dash.y,.42)
+   else if(p.glide?.end>t&&!i.x&&!i.y)move(p,p.glide.x,p.glide.y,.016*(p.glide.end-t))
    else move(p,Math.sign(+i.x||0),Math.sign(+i.y||0),.116*(p.chilled>t?.55:1)*(1+.08*p.talents[0]+(p.relic===0 ? .12 : 0))*trailSpeed(p))
    if(heroRank(p,s)>=5&&t%60===0)p.hp=Math.min(p.max,p.hp+2)
    const pulse=skillActive(p,t)&&(p.skillEnd-t)%20===19
@@ -4374,7 +4669,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
       if(b?.roaming&&s.rules?.boss!==0){
        const site=s.lairs.find(o=>o.index===b.shrine)
        site.active=true;site.alarmAt=t
-       delete b.roaming
+       delete b.roaming;delete b.resting;delete b.grazing
+       if(s.habitatTrial)b.physical=true
        b.powerAt=t+20
        foes.push(b)
        announce(bosses[b.boss][0]+' · '+bosses[b.boss][1])
@@ -4451,6 +4747,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   for(const squad of escorts.values())squad.sort((a,b)=>formationDepth(a)-formationDepth(b))
   for(let g of guards){
+   if(g.heldUntil>t)continue
+   if(g.heldUntil){delete g.lift;delete g.heldUntil}
    let p=s.players.find(p=>p.id===(g.guide??g.owner)),ranged=g.kind=='Archer'
    g.cd--
    if(isSoldier(g)&&g.hp<g.max&&t%20===0&&dist(g,home)<=3)g.hp=Math.min(g.max,g.hp+5)
@@ -4566,12 +4864,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   for(const u of s.units)if(!u.roaming&&peaceful(u)&&u.hp)allyStep(u,foes)
   const commander=foes.find(f=>f.captain)
   for(let f of foes){
-   if(!f.hp||f.kind=='Camp'||f.frozenUntil>t)continue
-   if(f.siegeTier&&siegeBarrage(f,t,guards))continue
-   if(f.boss==='vesper'&&!f.reborn&&f.hp<=f.max/2){
-    f.reborn=true;f.hp+=Math.floor(f.max*.3)
-    announce('Vesper Phoenix · Reborn')
-   }
+   if(!f.hp||f.kind=='Camp'||f.frozenUntil>t&&!f.motion&&!f.eggUntil)continue
+   if(f.lord&&wildMotion(f,t,guards))continue
+   if(!f.lord&&f.siegeTier&&siegeBarrage(f,t,guards))continue
    if((f.lord||bossPatterns[f.boss])&&patternAttack(f,t,guards))continue
    if(f.journeyId&&f.post){
     const goal=dist(f,f.post)>9?f.post:nearest(f,s.players,8)||nearest(f,guards,6)||f.post

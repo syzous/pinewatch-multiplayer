@@ -215,3 +215,23 @@ test('room reconnect reuses the current hero when session storage is blocked',()
  retry()
  assert.equal(new URL(urls[1]).searchParams.get('key'),'key-1')
 })
+
+test('Wild Lord movement and body rendering use finite coordinates and balanced canvas state',()=>{
+ let depth=0
+ const env={s:{tick:0},subTick:.5,stroke(){},oval(){},sprite(){},lordGlyph(){},spellGround(){},
+  championArt(){},drawFigure(){},familyFigures:{},bosses:{rimehart:['','','#fff']}}
+ const ctx={save(){depth++},restore(){depth--},translate:check,scale:check,rotate:check}
+ function check(...args){assert.ok(args.every(Number.isFinite))}
+ const paint=vm.runInNewContext(art.slice(art.indexOf('function lordActionArt'),art.indexOf('function championArt'))+
+  ';(c,u)=>{lordActionArt(c,u,0,0,50);lordBody(c,u,100,false)}',env)
+ for(const kind of ['charge','herd','roll','flight','jet','boulder','club','retreat','throw']){
+  const motion={kind,start:0,go:20,a:0,x:0,y:0,X:2,Y:3}
+  for(const tick of [0,20,35,60]){
+   env.s.tick=tick
+   paint(ctx,{x:0,y:0,boss:'rimehart',motion})
+   assert.equal(depth,0)
+  }
+ }
+ paint(ctx,{x:0,y:0,eggUntil:100})
+ assert.equal(depth,0)
+})

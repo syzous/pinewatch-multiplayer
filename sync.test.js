@@ -59,9 +59,10 @@ test('slow connections catch up and reconnect via a full independent snapshot',t
  const host=require('./server')
  function connect(key=''){
   const res=Object.assign(new EventEmitter(),{
-   setHeader(){},write(text){
+   setHeader(){},end(){},write(text){
     if(!text.startsWith('data: '))return
     const data=JSON.parse(text.slice(6))
+    if(data.replaced)return
     if(data.key){this.key=data.key;this.id=data.id;return}
     this.frame=data.s||patch(this.frame,data.p)
    }
@@ -102,7 +103,45 @@ test('slow connections catch up and reconnect via a full independent snapshot',t
  tick()
  assert.equal(resumed.id,b.id)
  assert.deepEqual(resumed.frame,a.frame)
+ function post(key,seq,x,status=204){
+  const req=Object.assign(new EventEmitter(),{method:'POST',url:'/input',headers:{'x-player':key}})
+  host(req,{writeHead(code){assert.equal(code,status)},end(){}})
+  req.emit('data',JSON.stringify({x,seq}))
+  req.emit('end')
+ }
+ const x=a.frame.players[0].x
+ post(a.key,9,1);post(a.key,10,1);post(a.key,11,0)
+ tick()
+ assert.equal(a.frame.players[0].ack,11)
+ assert.equal(a.frame.players[0].x,x)
+ post(a.key,12,1);tick()
+ const moving=a.frame.players[0].x
+ assert.ok(moving>x)
+ const clock=Date.now()
+ const time=t.mock.method(Date,'now',()=>clock+400)
+ tick()
+ assert.equal(a.frame.players[0].x,moving)
+ assert.equal(a.frame.players[0].ack,12)
+ time.mock.restore()
+ const replacement=connect(a.key)
+ assert.equal(replacement.id,a.id)
+ assert.notEqual(replacement.key,a.key)
+ post(a.key,13,1,403)
+ tick()
+ assert.equal(replacement.frame.players[0].x,moving)
+ assert.equal(replacement.frame.players.length,2)
  assert.equal(old.tick,0)
+ // A second defender can keep playing while one hero reconnects.
+ resumed.emit('close')
+ const last=replacement.frame.tick
+ tick()
+ assert.equal(replacement.frame.tick,last+1)
+ replacement.emit('close')
+ for(let i=0;i<40;i++)tick()
+ const back=connect(replacement.key)
+ tick()
+ assert.equal(back.frame.tick,last+2)
+ assert.equal(back.id,replacement.id)
 })
 
 test('wire updates preserve untouched entities across insertions, reordering, deletion and fog changes',()=>{

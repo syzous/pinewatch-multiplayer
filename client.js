@@ -187,9 +187,11 @@ function saveSolo(remove=false){
  }
 }
 function soloTick(){
+ if(document.hidden)return
  if(coach)return coach.tick()
  if(paused||s.over||!s.started)return
  game.step()
+ poseTick=s.tick;poseAt=performance.now()
  if(s.over||s.tick%100===0||s.beacon?.wonAt===s.tick)saveSolo()
 }
 function resumeSolo(){
@@ -764,7 +766,9 @@ if(room&&online){
  // The server keeps a dropped hero for 30 seconds; the key in this tab's session reclaims it.
  const keyName='pinewatch.key.'+room
  let mirror,stopped=false,retries=0,viaEvents=!window.WebSocket
- const savedKey=()=>{try{return sessionStorage.getItem(keyName)||''}catch{return ''}}
+ // Keep a live resume key even when browser storage is unavailable.
+ let resumeKey=''
+ try{resumeKey=sessionStorage.getItem(keyName)||''}catch{}
  const banner=document.createElement('div')
  banner.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9;padding:4px 12px;border-radius:8px;background:#000c;color:#fff;font:13px/1.5 system-ui,sans-serif;pointer-events:none'
  banner.hidden=true
@@ -772,9 +776,9 @@ if(room&&online){
  const message=text=>{
   let data=JSON.parse(text)
   if(data.full){stopped=true;banner.hidden=true;show('Room full','16 defenders are already playing. <a href="/">Return home</a>')}
-  else if(data.replaced){stopped=true;socket?.close();banner.hidden=true;show('Playing elsewhere','This hero is now controlled from another tab or window. <a href="/">Return home</a>')}
+  else if(data.replaced){stopped=true;token=null;resetPrediction();socket?.close();socket=null;banner.hidden=true;show('Playing elsewhere','This hero is now controlled from another tab or window. <a href="/">Return home</a>')}
   else if(data.key){
-   token=data.key;id=data.id;seq=Math.max(seq,data.seq||0);retries=0
+   token=resumeKey=data.key;id=data.id;seq=Math.max(seq,data.seq||0);retries=0
    mirror=null;resetPrediction();banner.hidden=true
    try{sessionStorage.setItem(keyName,token)}catch{}
    if(savedName)send('Rename',{name:savedName})
@@ -789,12 +793,13 @@ if(room&&online){
  const retry=()=>{
   token=null
   if(stopped)return
+  releaseControls();resetPrediction()
   if(retries>=5)return lost()
   banner.textContent='Connection lost · reconnecting…';banner.hidden=false
   setTimeout(connect,500*2**retries++)
  }
  const connect=()=>{
-  const query='?room='+encodeURIComponent(room)+'&size='+mapWidth(params.get('size'))+(savedKey()?'&key='+encodeURIComponent(savedKey()):'')
+  const query='?room='+encodeURIComponent(room)+'&size='+mapWidth(params.get('size'))+(resumeKey?'&key='+encodeURIComponent(resumeKey):'')
   // Server-sent events plus POST remain the fallback where WebSockets are blocked.
   if(viaEvents){
    const events=new EventSource('/events'+query)
@@ -818,7 +823,7 @@ function resetPrediction(){
  guess=null;trail=[];shift={x:0,y:0}
  sentAt.clear();roundTrip=null
  playback.length=0;at=frame=arrived=undefined;jitter=0
- ahead=aheadOf=null;blend=0
+ ahead=aheadOf=null;blend=0;poses.clear()
 }
 const wallSets=new WeakMap()
 function walls(state){
@@ -881,7 +886,12 @@ setInterval(()=>{
 function reconcile(state){
  measure(state)
  const me=guess&&state.players.find(o=>o.id===id)
- if(!me||me.ack==null)return
+ if(!me)return
+ // The server clears held input after a timeout, leaving no sequence to replay.
+ if(me.ack==null){
+  guess=null;trail=[];shift={x:0,y:0}
+  return
+ }
  trail=trail.filter(e=>e.seq>me.ack)
  const fixed={x:me.x,y:me.y},v=heroSpeed(me,state),blocked=walls(state)
  for(const e of trail)step(fixed,e.x,e.y,v,blocked)
@@ -913,7 +923,7 @@ function receive(state){
  reconcile(state)
 }
 function present(){
- if(!playback.length)return s!==game.s
+ if(!playback.length)return false
  const now=performance.now(),newest=playback.at(-1).tick,target=Math.min(10,3+2*jitter),behind=newest-at
  // Drift playback speed a few percent to hold the buffer near its target; far behind, play at double speed.
  if(at==null||behind>40||at>newest+2)at=newest-target
@@ -933,7 +943,7 @@ function present(){
  return true
 }
 function send(a,extra={},now=false){
- if(paused)return
+ if(paused||room&&online&&!token)return
  // Online, plain key state rides on the next prediction tick so each tick maps to one input.
  if(!a&&!now&&token){dirty=true;return}
  dirty=false
@@ -946,8 +956,11 @@ function send(a,extra={},now=false){
  return d
 }
 setInterval(()=>{if(token)send()},250)
-function clear(){for(let k in keys)delete keys[k];fire=false;send()}
-onblur=clear
+function clear(){
+ for(let k in keys)delete keys[k]
+ fire=false
+ send(undefined,{},true)
+}
 function show(title,body){
  clear();panel.querySelector('section').innerHTML='<h2>'+title+'</h2>'+body;panel.showModal()
 }
@@ -2023,7 +2036,12 @@ onkeydown=e=>{
  else if(k=='t'||k=='f')send(k=='t'?'Auto':'Switch')
  else if('wasder '.includes(k)){e.preventDefault();keys[k]=true;send(k==' '?'Strike':undefined)}
 }
-onkeyup=e=>{keys[e.key.toLowerCase()]=false;send()}
+onkeyup=e=>{
+ const k=e.key.toLowerCase()
+ if(!keys[k])return
+ keys[k]=false
+ send(undefined,{},!keys.w&&!keys.a&&!keys.s&&!keys.d)
+}
 world.onwheel=e=>zoom=Math.min(1.65,Math.max(.62,zoom-Math.sign(e.deltaY)*.1))
 function pointer(e){
  tx=e.clientX;ty=e.clientY;locate()
@@ -2033,7 +2051,9 @@ function locate(){
  hover=coach?.objectAt(mouse)||targets.findLast(v=>v.o!==p&&Math.abs(tx-v.x)<v.w*T*.45&&ty>v.y-(v.h*.86-.16)*T&&ty<v.y+.29*T)?.o
 }
 function cancel(){wallStart=null;drag=null;$('selection').style.display='none'}
-onblur=()=>{cancel();clear()}
+function releaseControls(){cancel();clear()}
+onblur=releaseControls
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls()})
 world.onpointermove=e=>{
  pointer(e)
  if(drag)Object.assign($('selection').style,{display:'block',left:Math.min(tx,drag.x)+'px',top:Math.min(ty,drag.y)+'px',width:Math.abs(tx-drag.x)+'px',height:Math.abs(ty-drag.y)+'px'})
@@ -2104,7 +2124,10 @@ const poses=new Map()
 function pose(o,ms){
  let key=o.kind+'-'+o.id
  let v=poses.get(key)
- const mine=room&&online&&guess&&o.kind==='Hero'&&o.id===id
+ const local=room&&online&&o.kind==='Hero'&&o.id===id
+ const mine=local&&guess
+ // When prediction pauses for a dash, never rewind to delayed world playback.
+ if(local&&!mine)o=playback.at(-1)?.players.find(hero=>hero.id===id)||o
  if(!v||!mine&&dist(v,o)>(room&&online?6:2)){
   v={stride:0,x:o.x,y:o.y,fromX:o.x,fromY:o.y,toX:o.x,toY:o.y,at:ms}
   poses.set(key,v)
@@ -2116,7 +2139,7 @@ function pose(o,ms){
   v.x=guess.px+(guess.x-guess.px)*k+shift.x
   v.y=guess.py+(guess.y-guess.py)*k+shift.y
  }else if(room&&online){
-  const n=ahead?.get(key),k=n&&dist(n,o)<=2?blend:0
+  const n=!local&&ahead?.get(key),k=n&&dist(n,o)<=2?blend:0
   const x=o.x+((n?.x??o.x)-o.x)*k,y=o.y+((n?.y??o.y)-o.y)*k
   // Interpolated motion is followed exactly; a larger gap from a stall closes over about 100 ms.
   const f=Math.hypot(x-ox,y-oy)>.5?1-Math.exp(-Math.max(0,ms-(v.shown??ms))/100):1
@@ -2125,7 +2148,7 @@ function pose(o,ms){
   v.y=oy+(y-oy)*f
  }else{
   if(v.toX!==o.x||v.toY!==o.y){
-   v.fromX=v.toX;v.fromY=v.toY;v.toX=o.x;v.toY=o.y;v.at=ms
+   v.fromX=v.toX;v.fromY=v.toY;v.toX=o.x;v.toY=o.y;v.at=Math.min(ms,poseAt??ms)
   }
   let alpha=Math.min(1,(ms-v.at)/50)
   v.x=v.fromX+(v.toX-v.fromX)*alpha
@@ -2201,7 +2224,7 @@ function draw(ms){
  // A failed frame must not stop all future rendering.
  requestAnimationFrame(draw)
  frames++
- if(room&&online&&!present())return
+ if(room&&online&&(!token||!present()))return
  if(poseTick!==s.tick){poseTick=s.tick;poseAt=ms}
  subTick=room&&online&&at!=null?Math.max(0,at-s.tick):Math.min(1,(ms-poseAt)/50)
  p=s.players.find(p=>p.id==id)
@@ -2220,8 +2243,8 @@ function draw(ms){
  if(moonlight<1)drawMeadow(c,terrain,T,w,h)
  targets=[]
  for(let o of [...(s.mines||[]),...s.nodes,...s.build,...s.camps,...s.chests,...visibleLoot(true),...(s.wildlife||[]),...s.units,...s.players]){
-  if(o.ready>s.tick||o.hp===0||!revealed(s,o))continue
-  let v=o.animal||o.kind=='Hero'||o.aid||o.enemy||(o.owner&&!o.period||isVillager(o))?pose(o,ms):o
+  if(o.offline||o.ready>s.tick||o.hp===0||!revealed(s,o))continue
+  let v=o===p?center:o.animal||o.kind=='Hero'||o.aid||o.enemy||(o.owner&&!o.period||isVillager(o))?pose(o,ms):o
   let x=camX+v.x*T,y=camY+v.y*T
   if(x< -2*T||x>w+2*T||y< -T||y>h+3*T)continue
   let [width,height]=o.kind==='Camp'&&o.faction?[2.8,2.35]:o.specialty?[['Catapult','Cavalry'].includes(o.specialty)?1.45:1,1.46]:o.ore!=null?[1.6,1.55]:o.region!=null?[2,1.6]:size(o.kind||goods[o.k])
@@ -2285,10 +2308,11 @@ function draw(ms){
   stroke(c,[s.cart,...s.cart.route].map(n=>[camX+n.x*T,camY+n.y*T]),'#ffdf87cc',3)
   c.restore()
  }
- for(const hero of s.players)if(skillActive(hero,s.tick)){
+ for(const hero of s.players)if(!hero.offline&&skillActive(hero,s.tick)){
   const color=heroClasses[hero.profession].color
-  spellGround(c,camX+hero.x*T,camY+hero.y*T,T*abilityRange(hero),color,.4+.2*Math.sin(ms/450))
-  const x=camX+hero.x*T,y=camY+hero.y*T
+  const shown=hero===p?center:poses.get('Hero-'+hero.id)||hero
+  const x=camX+shown.x*T,y=camY+shown.y*T
+  spellGround(c,x,y,T*abilityRange(hero),color,.4+.2*Math.sin(ms/450))
   for(let j=0;j<8;j++){
    const angle=ms*.002+j*Math.PI/4
    oval(c,x+Math.cos(angle)*T*.68,y+Math.sin(angle)*T*.3,T*.05,T*.05,color)
@@ -2749,7 +2773,7 @@ function paintMap(el,big=false){
   c.restore()
  }
  for(let o of [...(s.mines||[]),...s.nodes,...s.build,...s.units,...s.players,...s.camps,...s.chests,...visibleLoot(true)]){
-  if(o.ready>s.tick||!revealed(s,o))continue
+  if(o.offline||o.ready>s.tick||!revealed(s,o))continue
   const x=pos(o.x),y=pos(o.y),special=['King','Camp','Chest'].includes(o.kind)
   if(o.kind==='Camp'&&o.faction){
    oval(c,x,y,big?14:4,big?14:4,o.allied?'#6afad1':o.peace?'#ffd580':'#f67f61')

@@ -170,3 +170,48 @@ test('each habitat shelters its family during combat and keeps survivors after v
   assert.ok(returned.every(a=>a.y>0&&a.slot!==index*4))
  }
 })
+
+test('local dash uses the newest position while remote playback lags',()=>{
+ const hero={kind:'Hero',id:1,x:1,y:0}
+ const env={room:true,online:true,id:1,guess:null,playback:[{players:[{...hero,x:3}]}],
+  ahead:new Map([['Hero-1',{...hero,x:1.4}]]),blend:.5,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)}
+ const pose=vm.runInNewContext(client.slice(client.indexOf('const poses=new Map()'),client.indexOf('// One small, smoothed mask'))+';pose',env)
+ assert.equal(pose(hero,0).x,3)
+ assert.equal(pose(hero,16).x,3)
+})
+
+test('solo interpolation accounts for a late first frame after the tick',()=>{
+ const env={room:null,poseAt:50,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)}
+ const pose=vm.runInNewContext(client.slice(client.indexOf('const poses=new Map()'),client.indexOf('// One small, smoothed mask'))+';pose',env)
+ const hero={kind:'Hero',id:1,x:0,y:0}
+ pose(hero,0)
+ hero.x=.1
+ assert.equal(pose(hero,75).x,.05)
+ assert.equal(pose(hero,100).x,.1)
+})
+
+test('hidden solo tabs suspend simulation and resume without catch-up ticks',()=>{
+ const env={document:{hidden:true},coach:null,paused:false,s:{started:true,tick:1},
+  game:{step(){env.s.tick++}},performance:{now:()=>100}}
+ const tick=vm.runInNewContext(client.slice(client.indexOf('function soloTick()'),client.indexOf('function resumeSolo()'))+';soloTick',env)
+ tick()
+ assert.equal(env.s.tick,1)
+ env.document.hidden=false
+ tick()
+ assert.equal(env.s.tick,2)
+})
+
+test('room reconnect reuses the current hero when session storage is blocked',()=>{
+ const urls=[]
+ let retry
+ const env={room:'ABCDE',online:true,window:{WebSocket:true},location:{protocol:'http:',host:'localhost'},
+  document:{createElement:()=>({style:{}}),body:{append(){}}},
+  WebSocket:class{constructor(url){urls.push(url)}},params:new URLSearchParams(),
+  mapWidth:()=>129,sessionStorage:{getItem(){throw Error()},setItem(){throw Error()}},
+  releaseControls(){},resetPrediction(){},savedName:'',predict(){},setInterval(){},
+  setTimeout(fn){retry=fn},seq:0}
+ vm.runInNewContext(client.slice(client.indexOf('let socket,dirty'),client.indexOf('}else setInterval(soloTick'))+'}',env)
+ vm.runInNewContext("socket.onopen();socket.onmessage({data:JSON.stringify({key:'key-1',id:1})});socket.onclose()",env)
+ retry()
+ assert.equal(new URL(urls[1]).searchParams.get('key'),'key-1')
+})

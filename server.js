@@ -21,7 +21,14 @@ function join(name,link,key,size){
  if(old){
   // A second tab with the same key takes over; the first is told not to reconnect and closes itself.
   if(old.link){const prev=old.link;prev.send('{"replaced":true}');setTimeout(prev.close,1000).unref()}
-  Object.assign(old,{link,seen:Date.now(),sentState:null,queue:[]})
+  // Retire the previous tab's POST credentials as well as its socket.
+  if(old.link){
+   users.delete(old.key)
+   key=crypto.randomUUID()
+   users.set(key,old)
+  }
+  Object.assign(old,{key,link,seen:Date.now(),sentState:null,queue:[]})
+  old.room.game.input(old.id,{})
   old.room.game.connection(old.id,true)
   link.send(JSON.stringify({key,id:old.id,seq:Math.max(old.seq,old.nameSeq||0)}))
   return old
@@ -78,6 +85,10 @@ function receive(u,body){
     // One input per tick keeps the acknowledged input in step with the client's prediction.
     // A long backlog is applied at once so it never delays the hero by more than a few ticks.
     const queue=u.queue||=[]
+    // A release supersedes pending movement samples, never discrete actions.
+    if(!data.x&&!data.y&&!data.fire&&!data.e&&!data.r){
+     while(queue.length&&!queue.at(-1).a&&!queue.at(-1).reset&&!queue.at(-1).start)queue.pop()
+    }
     queue.push(data)
     while(queue.length>3)u.room.game.input(u.id,queue.shift())
    }
@@ -92,11 +103,12 @@ function host(req,res){
  const end=(code,msg='')=>{res.writeHead(code);res.end(msg)}
  if(req.method==='POST'){
   const u=users.get(req.headers['x-player'])
-  if(!u)return end(403)
+  if(!u?.link)return end(403)
+  const source=u.link
   u.seen=Date.now()
   let body=''
   req.on('data',chunk=>{body+=chunk;if(body.length>4096)req.destroy()})
-  req.on('end',()=>end(receive(u,body)?204:400));return
+  req.on('end',()=>end(source!==u.link?403:receive(u,body)?204:400));return
  }
  if(url.pathname==='/events'){
   const name=url.searchParams.get('room'),key=url.searchParams.get('key')
@@ -267,11 +279,21 @@ setInterval(()=>{
    if(!u.link&&now-u.gone>grace)leave(u)
    else if(u.link&&now-u.seen>u.link.timeout)u.link.close()
   }
-  if(!clients.size)continue
+  // Expire disconnected slots on wall time, but never simulate an empty room.
+  // Backpressured links are still connected and must continue to advance.
+  let connected=false
+  for(const u of clients.values())if(u.link){connected=true;break}
+  if(!connected)continue
   for(let u of clients.values()){
    u.actions=Math.min(20,u.actions+1)
    if(u.queue?.length)game.input(u.id,u.queue.shift())
-   else if(Date.now()-u.last>1000)game.input(u.id,{})
+   else if(now-u.last>1000)game.input(u.id,{})
+   else if(now-u.last>=350){
+    // Walking is refreshed every 50 ms. Stop after seven missed samples
+    // without canceling a held interaction or replaying its action.
+    const hero=game.s.players.find(p=>p.id===u.id)
+    if(hero?.input?.x||hero?.input?.y)hero.input={...hero.input,x:0,y:0}
+   }
   }
   room.network.routeMs=room.network.rebuilds=0
   const stepStarted=monitor&&performance.now()

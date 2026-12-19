@@ -152,3 +152,21 @@ test('ranged silhouettes differ without color and remain valid in every directio
  }
  assert.equal(shapes.size,9)
 })
+
+test('each habitat shelters its family during combat and keeps survivors after victory',()=>{
+ const scene=vm.runInNewContext(art.slice(art.indexOf('function familyScene('),art.indexOf('const familyFigures='))+';familyScene')
+ for(let index=0;index<4;index++){
+  const site={index}
+  const family=scene(site,40,false)
+  assert.deepEqual(Array.from(family,a=>a.slot).sort((a,b)=>a-b),[1,2,2,3].map(i=>index*4+i))
+  assert.notDeepEqual(family,scene(site,130,false))
+  site.active=true;site.alarmAt=40
+  const hidden=scene(site,80,false)
+  assert.equal(hidden.length,4)
+  assert.ok(hidden.every(a=>a.y<0&&a.slot!==index*4))
+  site.active=false;site.cleared=true;site.peaceAt=80
+  const returned=scene(site,190,true)
+  assert.equal(returned.length,4)
+  assert.ok(returned.every(a=>a.y>0&&a.slot!==index*4))
+ }
+})

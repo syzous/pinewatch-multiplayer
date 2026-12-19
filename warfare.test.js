@@ -115,3 +115,15 @@ test('siege shots mark the ground for two seconds and killing the gunner cancels
  }
 })
 
+
+test('midgame patrols bring shields then breachers on a fixed schedule',()=>{
+ for(const [day,batch,roles] of [[9,8,[]],[10,8,['shield']],[15,8,['shield','breaker']],[25,12,['shield','breaker']]]){
+  const {s,config,advance}=setup()
+  config({day,night:1,patrols:1,damage:0,enemyDamage:0})
+  const threat=8+Math.round(12*(day-8)/(day+8))
+  advance(batch*Math.max(30,85-5*threat)-1)
+  const ids=new Set(s.units.map(o=>o.id))
+  advance(1)
+  assert.deepEqual(s.units.filter(o=>!ids.has(o.id)&&o.nightRaid).map(o=>o.role),roles)
+ }
+})

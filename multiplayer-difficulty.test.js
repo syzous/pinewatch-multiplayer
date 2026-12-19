@@ -281,3 +281,25 @@ test('night 1315 threatens a distributed mixed army even with one healer per two
  assert.ok(army.some(u=>!u.hp))
  assert.ok(army.some(u=>u.hp))
 })
+
+test('opening nights add a fixed escort bonus and leave custom raids alone',()=>{
+ for(const [day,count] of [[1,4],[2,4],[3,4],[4,4],[5,5]]){
+  const {m,p,s}=team(1)
+  m.configure(p,{day,night:1})
+  assert.equal(s.raid.count,count)
+ }
+ const {m,p,s}=team(4)
+ m.configure(p,{day:1,night:1,escortCount:3})
+ assert.equal(s.raid.count,3)
+})
+
+test('the fourth opening patrol arrives as a pair on adjacent tiles',()=>{
+ const {m,p,s,advance}=team(1)
+ m.configure(p,{day:1,night:1})
+ advance(319)
+ const ids=new Set(s.units.map(u=>u.id))
+ advance(1)
+ const batch=s.units.filter(u=>u.enemy&&!ids.has(u.id))
+ assert.equal(batch.length,2)
+ assert.ok(Math.hypot(batch[0].x-batch[1].x,batch[0].y-batch[1].y)<1.2)
+})

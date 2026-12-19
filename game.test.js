@@ -120,6 +120,7 @@ test('capturing the banner before 28 seconds halves the second attack on the fla
   m.step()
   const arrivals=s.units.filter(u=>u.id>lastId&&u.escort===raid.leader)
   assert.equal(arrivals.length,expected)
+  assert.equal(arrivals.some(u=>u.role==='artillery'),!capture)
   assert.ok(arrivals.every(u=>u.flank))
   assert.equal(raid.reserves,undefined)
   assert.equal(raid.sent,expected)

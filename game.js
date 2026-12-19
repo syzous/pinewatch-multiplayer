@@ -71,7 +71,7 @@ function surveyed(rows,o){
 }
 const animalFood={Rabbit:4,Deer:8,Hen:2}
 const animalRange=(p,a)=>a.kind==='Hen'?2:p.gun?6:1.5
-const peaceful=o=>o.allied||o.peace
+const peaceful=o=>o.allied||o.peace||o.roaming
 const relation=c=>c.allied?'Allied':!c.peace?'Hostile':c.trust?'Friendly':'Neutral'
 const revealed=(s,o)=>o.peace&&o.kind==='Camp'?true:o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):o.enemy&&o.kind!=='Camp'?!!o.encounter||!!o.captain||o.role==='scout'||o.role==='artillery'&&!!o.rockfall||o.kind==='King'||surveyed(s.sight,o):
  o.kind==='Deposit'||o.k!=null||o.kind==='Camp'||o.kind==='Chest'?surveyed(s.chart,o):true
@@ -516,7 +516,9 @@ function veteranDamage(u,target,damage){
  const factor=target.kind==='Hero' ? .055 : isSoldier(target) ? .27 : target.kind==='Keep' ? .09 : .15
  return Math.round(damage*(1+Math.min(8,u.invasionTier)*factor))
 }
-const escortCount=(s,pressure,major)=>Math.min(14,2*partyCount(s)+Math.floor(threatLevel(s.day)/3)+pressure+(major?2:0))
+// Front-load the first approaches without multiplying the bonus per hero.
+const openingBonus=s=>s.practice||s.day>=5?0:s.day<=2?2:1
+const escortCount=(s,pressure,major)=>Math.min(14,2*partyCount(s)+Math.floor(threatLevel(s.day)/3)+pressure+(major?2:0)+openingBonus(s))
 const reserveDelay=28*20
 const reserveSize=r=>r.cleared?Math.floor(r.reserves/2):r.reserves
 const raidLanes=r=>[r,r.flank,r.third,r.ambush].filter(Boolean)
@@ -734,7 +736,7 @@ function blueprintLock(s,a){
 }
 function placementError(s,p,a,{x,y}){
  const edge=(s.width-1)/2
- if(s.lairs?.some(o=>!o.cleared&&o.x===x&&o.y===y))return 'Ancient shrine'
+ if(s.lairs?.some(o=>!o.cleared&&o.x===x&&o.y===y))return 'Wildlife habitat'
  if(s.shrines?.some(o=>!o.cleared&&o.x===x&&o.y===y))return 'Ancient shrine'
  const lock=blueprintLock(s,a)
  if(lock)return lock
@@ -1125,7 +1127,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const specialist=ranks>=2&&i%8===3?'artillery':ranks>=3&&i%8===5?'mender':ranks>=4&&i%8===7?'breaker':null
    const role=ambush?'raider':formation[i]||specialist||r.roles[i%4]
    const kind=role==='breaker'||role==='artillery'?'Ogre':role?'Imp':i%2?'Imp':'Slime'
-   const health=role==='breaker'?145:role==='shield'?95:role==='mender'?55:50
+   const health=role==='breaker'?145:role==='shield'?95:role==='artillery'?110:role==='mender'?55:50
    const faction=!ambush&&!specialist&&!formation[i]&&i%2===0?r.faction:undefined
    const hp=health+8*threatLevel(s.day)
    const escort=make(kind,origin.x+d.y*offset,origin.y+d.x*offset,Math.round(hp*(['goblin','wing','burrow','undead'].includes(faction)?.7:1)))
@@ -2056,16 +2058,67 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const far=()=>Math.floor(edge*.62+((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)*(edge*.38-5))
   const landmarks=[...s.shrines,...s.mines,...s.camps,...s.treasures,...s.build]
   const occupied=new Set(s.nodes.map(o=>cell(o.x,o.y)))
+  // Score the whole clearing, including the approach to each vault and bridge.
+  const routes=(s.roads||[]).map((end,i)=>{
+   const d=raidSides[i%4],depth=i<4?19:edge-5
+   return [{x:d.x*depth,y:d.y*depth},end]
+  })
+  for(const b of s.crossings)routes.push([b.vertical?{x:0,y:b.y}:{x:b.x,y:0},b])
+  function clearanceScore(x,y){
+   let score=0
+   for(const [a,b] of routes){
+    const dx=b.x-a.x,dy=b.y-a.y
+    const t=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1)))
+    score+=Math.max(0,6-Math.hypot(x-a.x-t*dx,y-a.y-t*dy))*3
+   }
+   for(let i=x-3;i<=x+3;i++)for(let j=y-4;j<=y+2;j++){
+    const k=cell(i,j)
+    if(flooded.has(k)||paved.has(k)||blocks.has(k))score+=3
+    if(occupied.has(k))score+=Math.abs(i-x)<3&&j>=y-2?4:1
+   }
+   return score
+  }
   wildLords.forEach((boss,index)=>{
+   let best,score=Infinity
    for(let attempt=0;attempt<180;attempt++){
     const x=far()*(index%2?1:-1),y=far()*(index<2?-1:1)
     if(!pass(x,y)||occupied.has(cell(x,y))||nearest({x,y},landmarks,5))continue
-    if(attempt<130&&s.nodes.some(o=>dist(o,{x,y})<2.8))continue
-    if(!pathTo({x,y},home).length)continue
-    s.lairs.push({index,x,y,boss,lord:true})
-    break
+    const penalty=clearanceScore(x,y)
+    if(penalty>=score||!pathTo({x,y},home).length)continue
+    best={index,x,y,boss,lord:true}
+    score=penalty
+    if(!score)break
    }
+   if(best)s.lairs.push(best)
   })
+ }
+ // Grow uneven stands of harvestable resources on existing terrain. Leave the
+ // family's paths and southern approach open, including on older saves.
+ if(!s.habitatGrowth){
+  const taken=new Set([...s.nodes,...s.chests,...s.crossings].map(o=>cell(o.x,o.y)))
+  const landmarks=[...s.camps,...s.mines,...s.shrines,...s.treasures]
+  const stands=[
+   [[-3,-2,0,0,2],[1,-3,2,0],[4,1,4]],
+   [[2,-2,0,0,4],[-2,-3,1,0],[-4,1,4,0]],
+   [[-1,-3,0,4,0],[3,-1,4,0],[-4,2,3]],
+   [[3,-2,3,0],[-3,-2,3,4,0],[4,2,4]]
+  ]
+  for(const site of s.lairs){
+   let seed=(s.townSeed||731)^cell(site.x,site.y)
+   const offset=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)%3)-1
+   const flip=offset()<0?-1:1
+   for(const [dx,dy,...kinds] of stands[site.index]){
+    for(const k of kinds)for(let attempt=0;attempt<9;attempt++){
+     const x=site.x+flip*(dx+offset()),y=site.y+dy+offset(),key=cell(x,y)
+     if(Math.abs(x-site.x)<3&&y>site.y-2)continue
+     if(!pass(x,y)||taken.has(key)||blocks.has(key)||paved.has(key)||nearest({x,y},landmarks,2.5))continue
+     s.nodes.push({x,y,k,ready:0})
+     taken.add(key)
+     break
+    }
+   }
+  }
+  s.habitatGrowth=true
  }
  survey()
  function publicView(previous){
@@ -2142,6 +2195,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(tier||traits.lord)boss.siegeTier=traits.lord?Math.max(3,siegeTier(s.day)):tier
   scaleBoss(boss)
   s.units.push(boss)
+  return boss
  }
  function scaleBoss(b){
   const n=partyCount(s)
@@ -2503,14 +2557,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(a==='Journey')return beginJourney(p,data)
   if(a==='Charter')return buyCharter(p,data)
   if(a==='Challenge'){
-   const site=nearest(p,[...s.shrines,...s.lairs].filter(o=>o.found&&!o.cleared&&!o.active),3)
+   const site=nearest(p,s.shrines.filter(o=>o.found&&!o.cleared&&!o.active),3)
    if(!site||s.rules?.boss===0)return
    site.active=true
-   if(site.lord){
-    site.alarmAt=s.tick
-    const hp=Math.round(5200+1500*siegeTier(s.day))
-    spawnBoss('Guardian',site.x,site.y,hp,{legendary:true,lord:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
-   }else spawnBoss('Guardian',site.x,site.y,510+35*threatLevel(s.day),{legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
+   spawnBoss('Guardian',site.x,site.y,510+35*threatLevel(s.day),{legendary:true,boss:site.boss,shrine:site.index,powerAt:s.tick+20})
    announce(bosses[site.boss][0]+' · '+bosses[site.boss][1])
    return
   }
@@ -2708,7 +2758,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(a=='Auto'){p.auto=!p.auto;if(!p.auto)p.gather=null;return}
   if(a=='Switch'){p.gun=!p.gun;p.cd=Math.max(p.cd,3);return}
   if(a==='Forage'){forage(p,data.target);return}
-  if(a=='Strike'){p.swing=true;return}
+  if(a=='Strike'){p.swing=true;p.swingTarget=data.target;return}
   if(a==='RecallWorkers'){
    if(typeof data.recall==='boolean')s.recallWorkers=data.recall
    return
@@ -3403,6 +3453,49 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   f.cast={spell:'barrage',start:t,end:t+40,marks}
   return true
  }
+ // Lock each follow-up once. Changing direction after the warning beats the lead.
+ function lordFollowup(f,t,targets){
+  const step=(f.cast.step||1)+1
+  const enraged=f.hp<=f.max/2||f.reborn
+  if(step>(enraged?3:2))return false
+  const nearby=s.players.filter(p=>p.hp&&!p.offline&&dist(f,p)<11)
+  const target=nearest(f,nearby,11)||nearest(f,targets,10)
+  if(!target)return false
+  const marks=[]
+  const spot=(x,y,radius,inner=0)=>marks.push({x,y,radius,inner})
+  function lead(p){
+   const dx=Math.sign(+p.input?.x||0),dy=Math.sign(+p.input?.y||0)
+   const ahead=(step===3?.65:1.1)/Math.max(1,Math.hypot(dx,dy))
+   return {x:p.x+dx*ahead,y:p.y+dy*ahead}
+  }
+  const {x,y}=lead(target)
+  const a=f.angle=Math.atan2(y-f.y,x-f.x)
+  const dx=Math.cos(a),dy=Math.sin(a)
+  switch(f.boss){
+   case 'rimehart':
+    // A narrow ice lane catches heroes who keep running straight.
+    for(let r=.3;r<12;r+=.8)spot(f.x+r*dx,f.y+r*dy,.93)
+    break
+   case 'caldera':
+    spot(x,y,1.55)
+    for(const side of [-1,1])spot(x+side*2.45*dx,y+side*2.45*dy,1.28)
+    break
+   case 'vesper':
+    for(const hero of nearby.length?nearby:[target]){
+     const aim=lead(hero)
+     spot(aim.x,aim.y,1.35)
+    }
+    break
+   case 'jadeback':{
+    const r=Math.hypot(x-f.x,y-f.y)
+    spot(f.x,f.y,r+1.15,Math.max(0,r-1.15))
+    break
+   }
+   default:return false
+  }
+  f.cast={spell:'pursuit',step,start:t,end:t+(enraged?16:19),marks}
+  return true
+ }
  function patternAttack(f,t,guards){
   const anchored=f.shrine!=null||!!f.journeyId
   if(f.exposedUntil>t)return true
@@ -3443,21 +3536,24 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      spot(x,y,1.35)
      for(let i=0;i<6;i++)spot(x+3*Math.cos(i*Math.PI/3),y+3*Math.sin(i*Math.PI/3),1.18)
    }
-   f.cast={spell,start:t,end:t+(f.hp<f.max/2?29:38),marks}
+   const windup=f.lord?(f.hp<=f.max/2||f.reborn?23:28):(f.hp<f.max/2?29:38)
+   f.cast={spell,start:t,end:t+windup,marks}
   }
   if(t<f.cast.end)return true
   for(const u of targets){
    if(!u.hp||u.dash?.end>=t||!f.cast.marks.some(m=>dist(m,u)>=m.inner&&dist(m,u)<m.radius))continue
    const before=u.hp
-   hit(f,u,f.lord?(f.boss==='caldera'&&f.hp<f.max/2?90:58):anchored?27:34+Math.min(24,Math.floor(s.day/5)),0,false)
+   const power=f.boss==='caldera'&&f.hp<f.max/2?90:58
+   hit(f,u,f.lord?(f.cast.step?Math.round(power*.55):power):anchored?27:34+Math.min(24,Math.floor(s.day/5)),0,false)
    if(before===u.hp)continue
    if((f.boss==='aurora'||f.boss==='rimehart')&&u.kind==='Hero')u.chilled=t+45
    if(f.boss==='bloom'||f.cast.spell==='flower')f.hp=Math.min(f.max,f.hp+12)
    s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:'lightning',red:true})
   }
+  if(f.lord&&lordFollowup(f,t,targets))return true
   delete f.cast
   f.exposedUntil=t+26
-  f.powerAt=t+(f.hp<f.max/2?37:54)
+  f.powerAt=t+(f.lord?30:f.hp<f.max/2?37:54)
   return true
  }
  function wildAttack(f,t,guards){
@@ -3891,9 +3987,19 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     const omen=site.index+(site.lord?4:0)
     if(p.omen!==omen){
      p.omen=omen
-     note(p,'A hidden shrine hums nearby'+' · '+(Math.abs(site.x-p.x)>Math.abs(site.y-p.y)?site.x>p.x?'East':'West':site.y>p.y?'South':'North'))
+     note(p,(site.lord?'Animal tracks nearby':'A hidden shrine hums nearby')+' · '+(Math.abs(site.x-p.x)>Math.abs(site.y-p.y)?site.x>p.x?'East':'West':site.y>p.y?'South':'North'))
     }
    }
+  }
+  // The adult stays in the world when combat starts. Its family is scenery.
+  if(s.rules?.boss!==0)for(const site of s.lairs){
+   if(!site.found||site.active||site.cleared)continue
+   const animal=s.units.find(u=>u.roaming&&u.shrine===site.index)||
+    spawnBoss('Guardian',site.x,site.y,Math.round(5200+1500*siegeTier(s.day)),
+     {legendary:true,lord:true,boss:site.boss,shrine:site.index,roaming:true})
+   const phase=t*(site.index===3?.009:.021),r=s.night?.14:.76
+   animal.x=site.x+r*Math.sin(phase)
+   animal.y=site.y+.12+r*.43*Math.cos(2*phase)
   }
   if(s.calendarDay!==day)startDay()
   advanceEvent(t)
@@ -3940,7 +4046,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const lane=raid.flank||raid
    raid.sent=reserveSize(raid)
    delete raid.reserves
-   sendEscorts(lane,raid.sent)
+   // A surviving captain coordinates siege support. Killing the captain
+   // cancels this detachment without suppressing paid faction troops.
+   const siege=day>=10&&!raid.cleared&&!s.practice
+   sendEscorts(lane,raid.sent,siege?['shield','artillery','breaker']:[])
    announce(raidSides[lane.side].name+' · '+raid.sent+' reinforcements'+(raid.cleared?' · Banner captured, force halved':''))
   }
   if(s.policyEnd)choosePolicy()
@@ -4059,6 +4168,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const ranks=extraRanks(day)
    const size=s.night?1+ranks+Math.min(.25,Math.max(0,day-15)/300)+extraHero*(partyCount(s)-1):1+Math.floor(ranks/2)
    const batch=s.night?Math.floor(elapsed/interval):0
+   // A second attacker follows the same lane every fourth opening patrol.
+   // Replace scattered patrols with small breach teams on a calendar cadence.
+   // One shared team per wave, independent of buildings and player count.
+   const breach=s.night&&!s.practice&&day>=10&&ranks<2&&batch%(day>=25?6:8)===0
+   const paired=s.night&&openingBonus(s)>0&&batch%4===0
    const count=Math.floor((batch+1)*size)-Math.floor(batch*size)
    const room=160-s.units.filter(u=>u.enemy).length
    for(let i=0;i<Math.min(count,room);i++){
@@ -4078,6 +4192,20 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     const role=s.night&&ranks>=2?(i===1?'shield':i===2&&batch%3===0?'artillery':i===3?'breaker':i===4?'mender':undefined):undefined
     if(role)kind=role==='artillery'||role==='breaker'?'Ogre':'Imp'
     s.units.push({...make(kind,axis?a:b,axis?b:a,(kind=='Ogre'?115:50)+8*threatLevel(s.day)),enemy:true,species,role,nightRaid:s.night&&ranks>0||undefined})
+    if(breach&&i===0){
+     const formation=day>=15?['shield','breaker']:['shield']
+     for(const [j,role] of formation.entries()){
+      if(count+j>=room)break
+      const offset=b+(b>0?-1:1)*(j+1),x=axis?a:offset,y=axis?offset:a
+      if(!pass(x,y)||blocks.has(cell(x,y)))continue
+      const heavy=role==='breaker'
+      s.units.push({...make(heavy?'Ogre':'Imp',x,y,(heavy?145:95)+8*threatLevel(day)),enemy:true,nightRaid:true,role})
+     }
+    }
+    if(paired&&i===0&&count<room){
+     const offset=b+(b>0?-1:1),x=axis?a:offset,y=axis?offset:a
+     if(pass(x,y)&&!blocks.has(cell(x,y)))s.units.push({...make('Imp',x,y,50+8*day),enemy:true})
+    }
    }
   }
   for(const b of s.build)if(b.period&&b.owner&&!b.paused){
@@ -4231,8 +4359,27 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     const quick=(p.profession===1||p.profession===5)&&skillActive(p,t)
     let range=p.gun?(quick?8:6)+(p.profession===1&&heroRank(p,s)>=10?1:0):1.35,manual=i.fire||p.swing
     let b=nearest(p,foes,range)
-    if(manual)b=nearest({x:i.x1,y:i.y1},foes.filter(f=>dist(p,f)<range),1.4)||b
     if(p.cd<=0){
+     if(manual){
+      const animals=s.rules?.boss===0?[]:s.units.filter(u=>u.roaming)
+      const clicked=p.swingTarget!=null&&s.units.find(u=>u.lord&&u.id===p.swingTarget&&u.hp)
+      delete p.swingTarget
+      if(clicked){
+       b=dist(p,clicked)<range?clicked:null
+       if(!b)note(p,'Move closer or press F for a ranged attack')
+      }else{
+       const choices=animals.length?foes.concat(animals):foes
+       b=nearest({x:i.x1,y:i.y1},choices.filter(f=>dist(p,f)<range),1.4)||nearest(p,choices,range)
+      }
+      if(b?.roaming&&s.rules?.boss!==0){
+       const site=s.lairs.find(o=>o.index===b.shrine)
+       site.active=true;site.alarmAt=t
+       delete b.roaming
+       b.powerAt=t+20
+       foes.push(b)
+       announce(bosses[b.boss][0]+' · '+bosses[b.boss][1])
+      }
+     }
      p.swing=false
      if(b)hit(p,b,heroPower(p,s)+(quick&&p.profession===5&&b.hp<b.max/2?18+6*mastery(p)+(heroRank(p,s)>=10?10:0):0),quick?(p.gun?5:3):(p.gun?9:6))
      else if(manual){
@@ -4416,7 +4563,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if(network&&routes&&(routeJob||routeDirty))advanceRoutes(16384)
   const attackBonus=Math.min(15,threatLevel(s.day))
-  for(const u of s.units)if(peaceful(u)&&u.hp)allyStep(u,foes)
+  for(const u of s.units)if(!u.roaming&&peaceful(u)&&u.hp)allyStep(u,foes)
   const commander=foes.find(f=>f.captain)
   for(let f of foes){
    if(!f.hp||f.kind=='Camp'||f.frozenUntil>t)continue

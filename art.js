@@ -827,29 +827,29 @@ function figureSheet(src,xs,ys,light){
  return sheet
 }
 // Wildlife follows the shared simulation clock, without extra network entities.
-// Adult, mate, two young and a companion. The young trail their parent.
+// The mate, two young and companion accompany the live adult unit.
 function familyScene(site,tick,night){
  const t=tick/20,group=site.index,slow=group===3?.42:1
  const alarm=site.active?Math.min(1,Math.max(0,(tick-site.alarmAt)/35)):0
  const returning=site.cleared?Math.max(0,1-(tick-site.peaceAt)/95):0
  const retreat=site.active?(Number.isFinite(alarm)?alarm:1):(returning||0)
  const residents=[]
- for(let i=site.active||site.cleared?1:0;i<5;i++){
+ for(let i=1;i<5;i++){
   const child=i===2||i===3,friend=i===4
   const slot=group*4+(child?2:friend?3:i)
-  const phase=t*slow*(friend?1.05:i===0?.42:.56)+(child?1-(i-1)*.5:i)
+  const phase=t*slow*(friend?1.05:.56)+(child?1-(i-1)*.5:i)
   const rest=night&&!friend
-  const range=rest?.14:friend?1.05:i===0?.76:.66
+  const range=rest?.14:friend?1.05:.66
   const dx=Math.cos(phase)
   let x=[0,-1.52,-1.94,-.94,1.84][i]+range*Math.sin(phase)
   let y=[.12,.25,1.15,1.48,.85][i]+range*.43*Math.cos(phase*2)
-  const refuge=friend?2.65:-2.5+i*.59
+  const refuge=friend?2.35:-3.05+i*.82
   x+=(refuge-x)*retreat
   y+=(-1.32+(i%2)*.46-y)*retreat
   const airborne=group===2&&(friend||!child&&!rest)
   const hop=friend&&group===3?Math.max(0,Math.sin(phase*3))*.27:0
   const lift=airborne?.28+.12*Math.sin(t*3+i):hop
-  const height=[1.95,1.12,.68,.56,.68][i]*(group===3?.82:1)
+  const height=[2.08,1.25,.78,.67,.83][i]*(group===3?.82:1)
   residents.push({slot,x,y,height,lift,face:retreat>.5?(x<0?1:-1):dx<0?-1:1,
    wing:airborne?.18*Math.sin(t*(friend?18:5)):0,
    stride:!airborne&&!rest&&retreat<.9&&Math.abs(dx)>.36?phase*9:0})
@@ -857,16 +857,22 @@ function familyScene(site,tick,night){
  return residents.sort((a,b)=>a.y-b.y)
 }
 const familyFigures=figureSheet('families.png',[0,360,654,943,1254],[0,337,636,946,1254],false)
-const habitatFigures=figureSheet('habitats.png',[0,627,1254],[0,596,1254],false)
+// Small drifting snowflakes, embers, petals and fireflies above the native terrain.
+const habitatLight=['#f4fcff','#ffad50','#ffbbef','#eaff86']
 function drawHabitat(c,site,x,y,T,tick,night){
  const index=site.index
  c.save();c.translate(x,y);c.scale(T,T)
- const tile=habitatFigures.tiles[index]
- if(tile&&habitatFigures.texture){
-  c.save()
-  c.globalAlpha=night?.78:1
-  c.drawImage(habitatFigures.texture,...tile,-3.85,-4.1,7.7,6.75)
-  c.restore()
+ if(!reduceNature.matches&&!site.active){
+  const time=tick/20
+  for(let i=0;i<14;i++){
+   const seed=i*17.32+site.x*.71+site.y*.53
+   const age=(time*(.12+.03*(i%3))+Math.abs(seed))%1
+   const dx=3.3*Math.sin(seed)+.48*Math.sin(time+seed)
+   const dy=1.45*Math.cos(seed*3)+(index%2?1-age:age)*2.6-1.85
+   c.globalAlpha=Math.sin(age*Math.PI)*(night?.91:.7)
+   oval(c,dx,dy,index===2?.075:.036,.031,habitatLight[index],seed+time)
+  }
+  c.globalAlpha=1
  }
  for(const a of familyScene(site,tick,night)){
   c.save();c.translate(a.x,a.y);c.scale(a.face,1)
@@ -2079,7 +2085,7 @@ function smithArt(c,x,y,w,h){
 // Layer articulated silhouettes around a common face so the tell stays readable at low zoom.
 function championArt(c,key,ms,walking){
  const index=wildLords.indexOf(key)
- if(index>=0&&drawFigure(c,familyFigures,index*4,index===3?1.8:2.15,0,.045*Math.sin(ms/250),key==='vesper'?.2*Math.sin(ms/190):0))return
+ if(index>=0&&drawFigure(c,familyFigures,index*4,index===3?1.8:2.15,walking&&index!==2?ms/(index===3?340:190):0,.045*Math.sin(ms/250),key==='vesper'?.2*Math.sin(ms/190):0))return
  const color=bosses[key][2],ink='#222039',gold='#ffce65'
  const beat=Math.sin(ms/145),stride=walking?Math.sin(ms/85):0
  const wings=['dragon','devourer','storm','wyrm'].includes(key)

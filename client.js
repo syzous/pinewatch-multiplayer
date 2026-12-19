@@ -57,7 +57,7 @@ function openMatch(){
   const habitat=state.lairs[Number(params.get('habitat'))-1]
   if(habitat){
    state.habitatTrial=true;habitat.found=true
-   hero.x=habitat.x;hero.y=habitat.y+2.35;hero.auto=false
+   hero.x=habitat.x;hero.y=habitat.y+2.35;hero.auto=false;hero.gun=true
    fresh.input(1,{start:true});fresh.step()
   }
  }else if(smithTrial){
@@ -1476,6 +1476,7 @@ function updateRaid(){
    [side+' captain'+(r.count?' + '+r.count+' escorts':'')+(flank?' · '+flank+' flank +'+r.flank.count:''),
     r.third?'Third front'+' · '+raidSides[r.third.side].name+' +'+r.third.count:'',
     warning,
+    r.reserves&&s.day>=10&&!r.cleared&&!s.practice?'Defeat the captain to stop siege support':'',
     r.faction?factions[r.faction].slice(0,2).join(' · '):'',
     r.force?.length?'Hostile formations · '+r.force.map(k=>raidRoles[k]).join(', '):'',
     r.force?.includes('artillery')?'Siege gunners target towers and training halls. Leave the circle or kill the gunner.':'',
@@ -2085,6 +2086,7 @@ world.onpointerup=e=>{
  else if(hover?.kind==='Freight')cartMenu(hover)
  else if(hover?.kind==='Cargo')send('RecoverCargo',{target:hover.id})
  else if(hover?.visitor)councilView()
+ else if(hover?.roaming){selected.clear();send('Strike',{target:hover.id,x1:hover.x,y1:hover.y})}
  else if(hover&&(peaceful(hover)||hover.aid))openDiplomacy()
  else if(hover?.kind==='Wagon')tradeMenu()
  else if(hover?.looted){
@@ -2656,7 +2658,7 @@ function hud(buildHint){
  if(!place&&s.cart&&!s.started)$('hint').textContent='Move to begin · M to find the wagon · Follow the gold route'
  if(!place&&hover?.animal&&p.hp&&!(p.until>s.tick&&p.msg!=='Protect the keep'))$('hint').textContent=hover.kind==='Hen'?'Click nearby hens for eggs · 2 food':'Click to hunt · '+animalFood[hover.kind]+' food · Range '+animalRange(p,hover)
  if(!place&&nightStart&&!s.started)$('hint').textContent='Night preview · Move to start the first wave'
- const boss=s.units.find(o=>o.kind==='Guardian'&&revealed(s,o)&&dist(p,o)<12)||s.units.find(o=>o.kind=='King')
+ const boss=s.units.find(o=>o.kind==='Guardian'&&!o.roaming&&revealed(s,o)&&dist(p,o)<12)||s.units.find(o=>o.kind=='King')
  if(s.keepTrial&&!place&&s.tick<180)$('hint').textContent='Click the Keep to upgrade · B for building groups · Watch the south gate'
  if(s.hunt&&!s.started)$('hint').textContent='Wild Hunt · Move to begin · Dodge the colored circles'
  if(p.chilled>s.tick&&!place)$('hint').textContent='Chilled · Movement −45% · '+((p.chilled-s.tick)/20).toFixed(1)+'s'
@@ -2667,18 +2669,23 @@ function hud(buildHint){
   $('quest').dataset.kind=k
   $('quest').replaceChildren(icon(k),document.createElement('span'))
  }
- const phase=boss&&(boss.cast?.spell==='barrage'?(boss.cast.repeat?'Second strike · Move troops now':'Spread troops · Leave marked ground'):boss.cast?'Dodge the spell!':boss.rockfall?(boss.spell==='spider'?'Webs · Move!':boss.spell==='dragon'?'Fire · Move!':'Rockfall · Move!'):boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':(boss.legendary?'Legendary · ':'')+(boss.mod?boss.mod+' ':'')+bosses[boss.boss||'bear'][0])
+ const phase=boss&&(boss.cast?.spell==='barrage'?(boss.cast.repeat?'Second strike · Move troops now':'Spread troops · Leave marked ground'):boss.cast?.step?(boss.cast.step===3?'Final strike!':'Follow-up strike!'):boss.cast?'Dodge the spell!':boss.rockfall?(boss.spell==='spider'?'Webs · Move!':boss.spell==='dragon'?'Fire · Move!':'Rockfall · Move!'):boss.exposedUntil>s.tick?'Exposed · 2× damage':boss.wind?'Slam · Dash!':(boss.legendary?'Legendary · ':'')+(boss.mod?boss.mod+' ':'')+bosses[boss.boss||'bear'][0])
  const deadline=boss&&(boss.cast?.end||boss.rockfall||boss.wind||boss.exposedUntil)
  const ward=boss?.ward
  const tactic=boss?.cast?.repeat?'Troop healing blocked for 3s · Hero healing works':ward?(ward.first?(ward.first===p.id?'Ally must strike':'Strike now to break shield')+' · '+Math.max(0,(ward.until-s.tick)/20).toFixed(1)+'s':'Shield −60% · Two heroes must hit within 5s'):
   boss?.vulnerable>s.tick?'Double damage'+' · '+((boss.vulnerable-s.tick)/20).toFixed(1)+'s':
+  boss?.cast?.step?({rimehart:'Sidestep the ice lane',caldera:'Move sideways past the fists',vesper:'Spread out and change direction',jadeback:'Move inward or outward'})[boss.boss]:
   boss?.siegeTier?'Army limit '+volleyRate(boss.siegeTier)+'% HP/s · Heroes bypass armor':
   boss?.party>1?'Heroes'+' ×'+boss.party+' · '+'Team strength'+' +'+boss.power+'% HP':''
  const timer=deadline>s.tick?' '+((deadline-s.tick)/20).toFixed(1)+'s':''
  $('quest').lastChild.innerHTML=goal?(goal.region!=null?'✦ '+regions[goal.region].name:goal===boss?phase+timer+(tactic?'<br><small>'+tactic+'</small>':'')+'<br><progress max="'+boss.max+'" value="'+boss.hp+'"></progress>':k=='Chest'?'Recover the cache':goal.vault!=null?'Explore the vault':'Raid a camp')+'<small>'+bearing(goal)+' · M for map</small>':'Explore the frontier<small>'+charted+'% charted · M</small>'
  if(!place&&goal&&goal.kind=='Chest'&&dist(p,goal)<1.6)$('hint').textContent=goal.region!=null?'Hold E to claim treasure · +30 XP':'Hold E to loot the team cache'
- const altar=[...s.shrines||[],...s.lairs||[]].find(o=>o.found&&!o.active&&!o.cleared&&dist(o,p)<3)
- if(altar&&p.hp&&!place&&s.rules?.boss!==0)$('hint').textContent=bosses[altar.boss][0]+(altar.lord?' · Enter to challenge · Mythical heirloom · +12 shards':' · Enter to challenge · +80 Gold · +30 Silver')
+ const altar=s.shrines?.find(o=>o.found&&!o.active&&!o.cleared&&dist(o,p)<3)
+ const animal=s.units.find(o=>o.roaming&&revealed(s,o)&&dist(o,p)<6)
+ if(p.hp&&!place&&s.rules?.boss!==0){
+  if(animal)$('hint').textContent=bosses[animal.boss][0]+' · '+(!p.gun&&dist(p,animal)>=1.35?'Move closer or press F for a ranged attack':'Click the animal or press Space to attack')
+  else if(altar)$('hint').textContent=bosses[altar.boss][0]+' · Enter to challenge · +80 Gold · +30 Silver'
+ }
  paintMap($('mini'))
  if(panel.open&&$('overview')){
   paintMap($('overview'),true)
@@ -2866,7 +2873,7 @@ function mapView(){
  const lords=$('lordGuide')
  lords.hidden=s.rules?.boss===0
  lords.open=!lords.hidden
- lords.insertAdjacentHTML('beforeend','<p>Search the four far corners. Press Enter within 3 tiles to fight.</p>')
+ lords.insertAdjacentHTML('beforeend','<p>Search the four far corners. Click a Wild Lord or press Space in range to attack.</p>')
  wildLords.forEach((key,index)=>{
   const site=s.lairs?.find(o=>o.index===index&&o.found)
   const [name,hint,tint]=bosses[key],row=document.createElement('div')

@@ -158,7 +158,7 @@ test('Wild Lords occupy separate hidden corners on every world size',()=>{
 test('Wild Lords require discovery, use distinct spells and grant one mythical reward per lair',()=>{
  for(const [i,spell] of ['antlers','fault','plumes','shell'].entries()){
   const {m,s,p,advance}=setup(),site=s.lairs[i]
-  Object.assign(p,{x:site.x,y:site.y})
+  Object.assign(p,{x:site.x,y:site.y,hp:500,max:500})
   const challenge=()=>m.input(1,{a:'Challenge'})
   challenge()
   assert.ok(!site.active)
@@ -167,7 +167,10 @@ test('Wild Lords require discovery, use distinct spells and grant one mythical r
   challenge();challenge()
   const f=s.units.find(u=>u.lord)
   assert.equal(s.units.filter(u=>u.lord).length,1)
-  assert.ok(f.max>=5200)
+  assert.ok(f.max>=5200&&f.roaming&&!site.active)
+  m.input(1,{a:'Strike',target:f.id,x1:f.x,y1:f.y})
+  advance(1)
+  assert.ok(site.active&&!f.roaming&&f.hp<f.max)
   advance(20)
   assert.equal(f.cast.spell,spell)
   if(i===2){
@@ -176,6 +179,13 @@ test('Wild Lords require discovery, use distinct spells and grant one mythical r
    assert.ok(f.hp>f.max/2&&f.reborn)
   }
   advance(f.cast.end-s.tick)
+  assert.equal(f.cast.step,2)
+  assert.ok(f.cast.marks.length&&!f.exposedUntil)
+  advance(f.cast.end-s.tick)
+  if(i===2){
+   assert.equal(f.cast.step,3)
+   advance(f.cast.end-s.tick)
+  }
   assert.ok(f.exposedUntil>s.tick)
   f.hp=1;p.auto=true;p.cd=0
   advance(1)
@@ -196,11 +206,80 @@ test('a full pack converts lord loot to shards and distant heroes receive no loc
  for(const hero of [p,q])Object.assign(hero,{x:site.x,y:site.y,auto:false})
  q.hoard=Array.from({length:18},(_,id)=>({id}))
  advance(10)
- m.input(1,{a:'Challenge'})
- s.units.find(u=>u.lord).hp=1
+ m.input(1,{fire:true})
+ advance(1)
+ assert.ok(site.active)
+ s.units.find(u=>u.lord).hp=1;p.cd=0
  p.auto=true;advance(1)
  assert.equal(q.shards,36)
  assert.equal(q.hoard.length,18)
  assert.equal(r.shards||0,0)
  assert.equal(r.hoard?.length||0,0)
+})
+
+test('Wild Lords roam peacefully until a hero lands an in-range strike',()=>{
+ const {m,s,p,advance}=setup(),site=s.lairs[0]
+ Object.assign(p,{x:site.x,y:site.y+3,auto:true,gun:true})
+ advance(10)
+ const animal=s.units.find(u=>u.roaming),x=animal.x
+ advance(25)
+ assert.notEqual(animal.x,x)
+ assert.equal(animal.hp,animal.max)
+ assert.ok(!site.active)
+ const restored=match(Math.random,m.save())
+ restored.step()
+ assert.equal(restored.s.units.filter(u=>u.roaming).length,1)
+ p.auto=false;p.gun=false
+ m.input(1,{a:'Strike',target:animal.id})
+ advance(6)
+ assert.ok(animal.roaming&&!site.active)
+ p.gun=true
+ m.input(1,{a:'Strike',target:animal.id})
+ advance(1)
+ assert.ok(site.active&&animal.hp<animal.max)
+})
+
+test('habitat growth uses free terrain once and keeps the family approach clear',()=>{
+ const {m,s}=setup()
+ const site=s.lairs[0]
+ s.nodes=[]
+ delete s.habitatGrowth
+ const grown=match(Math.random,m.save())
+ const nodes=grown.s.nodes
+ assert.ok(nodes.some(n=>Math.hypot(n.x-site.x,n.y-site.y)<5))
+ const occupied=new Set([...s.paths,...s.build,...s.crossings].map(o=>[o.x,o.y].join()))
+ for(const n of nodes){
+  const key=[n.x,n.y].join()
+  assert.ok(!occupied.has(key))
+  occupied.add(key)
+  assert.ok(!s.lairs.some(o=>Math.abs(n.x-o.x)<3&&Math.abs(n.y-o.y)<2))
+ }
+ assert.deepEqual(match(Math.random,grown.save()).s.nodes,nodes)
+})
+
+test('enraged Wild Lords lock their aim, punish standing still and allow a dodge',()=>{
+ for(let i=0;i<4;i++){
+  const {m,s,p,advance}=setup(),site=s.lairs[i]
+  Object.assign(p,{x:site.x,y:site.y+3,hp:500,max:500,gun:true})
+  advance(10)
+  const f=s.units.find(u=>u.roaming)
+  f.hp=Math.floor(f.max*.4)
+  m.input(1,{a:'Strike',target:f.id})
+  advance(21)
+  assert.equal(f.cast.end-s.tick,23)
+  advance(23)
+  assert.equal(f.cast.step,2)
+  const hp=p.hp
+  advance(16)
+  assert.ok(p.hp<hp)
+  assert.equal(f.cast.step,3)
+  const marks=JSON.stringify(f.cast.marks),before=p.hp
+  if(i===3)m.input(1,{x:0,y:1})
+  else m.input(1,{x:1,y:0})
+  advance(15)
+  assert.equal(JSON.stringify(f.cast.marks),marks)
+  advance(1)
+  assert.equal(p.hp,before)
+  assert.equal(f.exposedUntil-s.tick,26)
+ }
 })

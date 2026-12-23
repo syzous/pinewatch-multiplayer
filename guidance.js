@@ -102,7 +102,7 @@ function guideContent(context){
   const next=Object.values(specialties).filter(r=>r.base===base&&r.age>age).sort((a,b)=>a.age-b.age)[0]
   if(next)target=next.age
  }else if(context==='construction'){
-  const locked=[...$('actions').querySelectorAll('button[data-kind]:disabled')]
+  const locked=[...$('actions').querySelectorAll('button[data-kind]:disabled:not([hidden])')]
   const required=locked.map(btn=>+btn.dataset.required).filter(n=>n>keep.lv).sort()[0]
   if(required)keepLevel(required)
   const missing=new Set()

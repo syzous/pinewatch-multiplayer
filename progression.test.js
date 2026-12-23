@@ -37,7 +37,7 @@ test('upgrades enforce prices, age caps, stale levels and permanent tower choice
  assert.equal(tower.pathType,'Lightning')
  upgrade();upgrade();upgrade()
  assert.equal(tower.lv,7)
- assert.deepEqual(s.bag.slice(0,3),[1365,1680,1912])
+ assert.deepEqual(s.bag.slice(0,3),[1479,1794,1872])
 })
 test('mines scale with the map, obey fog, and guard rich deposits',()=>{
  for(const [size,total] of [[87,21],[129,30],[181,43],[257,63]]){
@@ -154,4 +154,250 @@ test('upgrade preview shows the real next stats, shortages and age gate',()=>{
  preview(b)
  assert.match(button.textContent,/Bronze Age/)
  assert.equal(button.disabled,true)
+})
+
+test('construction undo refunds once, protects starter buildings and respects ownership',()=>{
+ const m=start(),{s,input}=m
+ m.join(2)
+ const before=s.bag.slice()
+ const build=()=>input(1,{a:'Tower',x1:2,y1:1})
+ build()
+ const b=s.build.at(-1)
+ assert.equal(b.builder,1)
+ const remove={a:'Demolish',target:b.id,level:1,refund:[25,10]}
+ input(2,remove)
+ input(1,{...remove,target:s.build[0].id})
+ assert.ok(s.build.includes(b)&&s.build[0].kind==='Keep')
+ input(1,remove);input(1,remove)
+ assert.deepEqual(s.bag,before)
+ build()
+ remove.target=s.build.at(-1).id
+ s.tick+=301
+ input(1,remove)
+ assert.equal(s.build.at(-1).id,remove.target)
+ input(1,{...remove,refund:[12,5]})
+ assert.equal(s.bag[0],before[0]-13)
+})
+test('group upgrades reject stale or duplicate targets and never partially charge',()=>{
+ const {s,input}=start()
+ const walls=s.build.filter(o=>o.kind==='Wall'),b=walls[0]
+ const ids=walls.sort((a,c)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(c.x-b.x,c.y-b.y)||a.id-c.id).slice(0,3).map(o=>o.id)
+ const cmd={a:'UpgradeGroup',target:b.id,level:1,ids}
+ s.bag[2]=2
+ const before=s.bag.slice()
+ input(1,cmd)
+ assert.deepEqual(s.bag,before)
+ s.bag[2]=3
+ input(1,{...cmd,ids:[b.id,b.id]})
+ assert.equal(b.lv,1)
+ input(1,cmd);input(1,cmd)
+ assert.deepEqual(s.bag.slice(0,3),[82,37,0])
+ assert.equal(walls.filter(o=>o.lv===2).length,3)
+})
+test('right-click harvest targets the chosen node through idle network inputs',()=>{
+ const {s,input,step}=start()
+ const p=s.players[0]
+ p.auto=false
+ s.nodes=[{x:0,y:2,k:0,ready:0},{x:1,y:2,k:2,ready:0}]
+ input(1,{a:'Harvest',x1:1,y1:2})
+ for(let i=0;i<60;i++){input(1,{x:0,y:0});step()}
+ assert.ok(s.bag[2]>12)
+ assert.equal(s.bag[0],100)
+ assert.equal(p.harvest,null)
+})
+
+test('food and water budget training and production upgrades independently',()=>{
+ const {s,input}=start()
+ s.bag=[160,100,40,40,40]
+ for(const [a,x1,k] of [['Barracks',2,4],['Farm',-2,3]]){
+  input(1,{a,x1,y1:1})
+  const b=s.build.at(-1)
+  assert.equal(b.kind,a)
+  const before=s.bag.slice()
+  input(1,{a:'Upgrade',target:b.id,level:1})
+  assert.equal(b.lv,2)
+  assert.ok(s.bag[k]<before[k])
+  assert.equal(s.bag[k===4?3:4],before[k===4?3:4])
+ }
+})
+
+function civicTest(kind){
+ const m=start(),{s}=m
+ s.build[0].lv=4
+ s.bag=[160,100,40,40,40]
+ m.input(1,{a:kind,x1:2,y1:1})
+ const b=s.build.at(-1)
+ assert.equal(b.kind,kind)
+ return {...m,b}
+}
+test('well supplies water and infirmary spends it only for injuries',()=>{
+ const well=civicTest('Well')
+ well.s.bag[3]=0
+ well.b.serviceAt=1
+ well.step()
+ assert.equal(well.s.bag[3],4)
+ const {s,b,step}=civicTest('Infirmary')
+ const water=s.bag[3],p=s.players[0]
+ step()
+ assert.equal(s.bag[3],water)
+ p.hp=20;b.serviceAt=2
+ step()
+ assert.equal(s.bag[3],water-1)
+ assert.equal(p.hp,38)
+})
+test('refining respects silver capacity and pays from shared reserves',()=>{
+ const {input,s,b}=civicTest('Refinery')
+ const refine=()=>input(1,{a:'Refine',level:1,target:b.id})
+ s.bag=[0,12,999,2,0]
+ refine()
+ assert.equal(s.bag[1],12)
+ s.bag[2]=0
+ refine()
+ assert.deepEqual(s.bag,[0,0,4,0,0])
+})
+test('ballista prioritizes artillery outside its blind spot',()=>{
+ const {s,step}=civicTest('Ballista')
+ for(const b of s.build)b.cd=500
+ const foes=[2,6,8].map((d,i)=>({kind:'Ogre',enemy:true,id:990+i,hp:300,max:300,x:2,y:1+d,cd:50,role:i===1?'melee':'artillery'}))
+ s.units.push(...foes)
+ step()
+ assert.deepEqual(foes.map(u=>u.hp),[300,300,225])
+})
+test('only the strongest nearby windmill boosts each farm',()=>{
+ function harvest(levels,food=0){
+  const {s,b,step}=civicTest('Farm')
+  s.bag[4]=food
+  b.harvest=1
+  s.build.push(...levels.map((lv,i)=>({kind:'Windmill',id:900+i,hp:400,max:400,x:i+3,y:1,lv})))
+  step()
+  return s.bag[4]
+ }
+ assert.equal(harvest([1,2])-harvest([]),3)
+ assert.equal(harvest([1,2],40),40)
+})
+
+test('frontier hiring uses paid specialists and caps slots even with two players',()=>{
+ for(const [kind,role] of [['Stable','Cavalry'],['Tavern','Crossbowman']]){
+  const {s,b,input,join,step}=civicTest(kind)
+  join(2)
+  for(const id of [1,2,1])input(id,{a:'HireTroop',target:b.id,level:1})
+  step()
+  assert.deepEqual(s.units.filter(g=>g.source===b.id).map(g=>[g.owner,g.specialty]),[[1,role],[2,role]])
+ }
+})
+test('academy refuses double spending and keeps regular specialist orders separate',()=>{
+ const {s,b,input,step}=civicTest('Academy')
+ for(const drill of ['March','March','Force'])input(1,{a:'ArmyResearch',target:b.id,level:1,drill})
+ assert.ok(b.March&&b.Force)
+ assert.equal(s.bag[1],0)
+ step()
+})
+test('tavern bounty reserves payment until shared storage has space',()=>{
+ const {s,b,input,step}=civicTest('Tavern')
+ input(1,{a:'Bounty',target:b.id,level:1})
+ assert.equal(b.bounty,1)
+ s.cleared++
+ step()
+ assert.equal(b.bounty,1)
+ s.bag[2]=0
+ step();step()
+ assert.equal(s.bag[2],15)
+})
+test('signal beacon is independent of the final beacon event',()=>{
+ const {s,b,step}=civicTest('Signal Beacon')
+ for(let j=0;j<21;j++)step()
+ assert.ok(s.sight)
+ assert.equal(b.kind,'Signal Beacon')
+})
+function frontierSite(kind){
+ const m=start(),{s,input}=m
+ s.build[0].lv=5;s.bag=[160,100,40,40,40]
+ const place=(x,y)=>input(1,{a:kind,x1:x,y1:y})
+ place(2,1)
+ assert.notEqual(s.build.at(-1).kind,kind)
+ for(let y=-30;y<=30;y+=3)for(let x=-32;x<=32;x++){
+  Object.assign(s.players[0],{x,y})
+  place(x,y)
+  if(s.build.at(-1).kind===kind)return {...m,b:s.build.at(-1)}
+ }
+ assert.fail(kind)
+}
+test('riverbank port has one active voyage and delivers only once',()=>{
+ const {s,b,input,step}=frontierSite('Trading Port')
+ for(let i=0;i<2;i++)input(1,{a:'Ship',target:b.id,level:1})
+ assert.equal(b.arrival,600)
+ assert.equal(s.bag[0],110)
+ s.bag[1]=0
+ b.arrival=1
+ step();step()
+ assert.equal(s.bag[1],20)
+})
+test('citadel provides remote construction and attacks raiders',()=>{
+ const {s,b,input,step}=frontierSite('Citadel')
+ Object.assign(s.players[0],{x:0,y:2})
+ for(let i=1;i<=7&&s.build.at(-1)===b;i++)input(1,{a:'Wall',x1:b.x+i,y1:b.y})
+ assert.equal(s.build.at(-1).kind,'Wall')
+ const f={kind:'Ogre',enemy:true,id:998,x:b.x+3,y:b.y,hp:300,max:300,cd:30}
+ s.units.push(f);step()
+ assert.equal(f.hp,268)
+})
+
+test('distant harvest follows the gate and gathers once despite idle input packets',()=>{
+ const {s,input,step}=start(),p=s.players[0]
+ p.auto=false
+ s.nodes=[{x:5,y:7,k:0,ready:0}]
+ input(1,{a:'Harvest',x1:5,y1:7})
+ let crossed=false
+ for(let i=0;i<170;i++){
+  input(1,{x:0,y:0});step()
+  if(Math.round(p.y)===4){assert.equal(Math.round(p.x),0);crossed=true}
+ }
+ assert.ok(crossed)
+ assert.ok(s.bag[0]>100)
+ assert.ok(!p.approach&&!p.harvest)
+})
+test('repair approaches a wall, and keyboard movement cancels a previous job',()=>{
+ const {s,input,step}=start(),p=s.players[0]
+ const wall=s.build.find(b=>b.kind==='Wall'&&b.x===7&&b.y===3)
+ wall.hp-=90
+ s.units=[]
+ input(1,{a:'Repair',target:wall.id});step()
+ assert.ok(p.approach)
+ input(1,{x:-1});step()
+ assert.ok(!p.approach)
+ input(1,{a:'Repair',target:wall.id})
+ for(let i=0;i<100;i++)step()
+ assert.equal(wall.hp,wall.max)
+ assert.ok(Math.hypot(p.x-wall.x,p.y-wall.y)<=2)
+})
+test('soldier runs through a gate to retaliate against an archer unless ordered to hold',()=>{
+ for(const hold of [true,false]){
+  const {s,input,step}=start(),g=s.units.find(o=>o.kind==='Guard')
+  Object.assign(g,{x:5,y:3,post:{x:5,y:3},hold,hp:900,max:900})
+  for(const b of s.build)b.cd=500
+  const f={kind:'Goblin',enemy:true,faction:'elf',id:988,x:4,y:2,hp:300,max:300,cd:0}
+  s.units=[g,f]
+  input(1,{start:true})
+  step()
+  // The archer retreats behind the wall after its opening shot.
+  Object.assign(f,{x:5,y:6})
+  for(let i=0;i<135;i++)step()
+  assert.ok(g.hp<900)
+  if(hold){assert.equal(g.x,5);assert.equal(g.y,3);assert.equal(f.hp,300)}
+  else {assert.ok(g.y>4);assert.ok(f.hp<300)}
+ }
+})
+
+test('artillery damage outside patrol range prompts a counterattack and return to post',()=>{
+ const {s,input,step}=start(),g=s.units.find(o=>o.kind==='Guard')
+ Object.assign(g,{x:0,y:5,post:{x:0,y:5},hp:500,max:500})
+ const gun={kind:'Ogre',enemy:true,id:989,x:0,y:12,hp:10,max:10,role:'artillery',rockfall:1,marks:[{x:0,y:5}]}
+ s.units=[g,gun]
+ input(1,{start:true})
+ step()
+ assert.ok(g.hp<500)
+ for(let i=0;i<75;i++)step()
+ assert.equal(gun.hp,0)
+ for(let i=0;i<80;i++)step()
+ assert.ok(Math.hypot(g.x,g.y-5)<1)
 })

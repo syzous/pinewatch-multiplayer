@@ -154,7 +154,7 @@ test('ranged silhouettes differ without color and remain valid in every directio
 })
 
 test('each habitat shelters its family during combat and keeps survivors after victory',()=>{
- const scene=vm.runInNewContext(art.slice(art.indexOf('function familyScene('),art.indexOf('const familyFigures='))+';familyScene')
+ const scene=vm.runInNewContext(art.slice(art.indexOf('function familyScene('),art.indexOf('const wildPoses='))+';familyScene')
  for(let index=0;index<4;index++){
   const site={index}
   const family=scene(site,40,false)
@@ -219,13 +219,13 @@ test('room reconnect reuses the current hero when session storage is blocked',()
 test('Wild Lord movement and body rendering use finite coordinates and balanced canvas state',()=>{
  let depth=0
  const env={s:{tick:0},subTick:.5,stroke(){},oval(){},sprite(){},lordGlyph(){},spellGround(){},
-  championArt(){},drawFigure(){},familyFigures:{},bosses:{rimehart:['','','#fff']}}
+  championArt(){},drawFigure(){return true},wildPoses:{},familyFigures:{},bosses:{rimehart:['','','#fff']}}
  const ctx={save(){depth++},restore(){depth--},translate:check,scale:check,rotate:check}
  function check(...args){assert.ok(args.every(Number.isFinite))}
  const paint=vm.runInNewContext(art.slice(art.indexOf('function lordActionArt'),art.indexOf('function championArt'))+
   ';(c,u)=>{lordActionArt(c,u,0,0,50);lordBody(c,u,100,false)}',env)
  for(const kind of ['charge','herd','roll','flight','jet','boulder','club','retreat','throw']){
-  const motion={kind,start:0,go:20,a:0,x:0,y:0,X:2,Y:3}
+  const motion={kind,start:0,go:20,end:74,a:0,x:0,y:0,X:2,Y:3}
   for(const tick of [0,20,35,60]){
    env.s.tick=tick
    paint(ctx,{x:0,y:0,boss:'rimehart',motion})
@@ -234,4 +234,54 @@ test('Wild Lord movement and body rendering use finite coordinates and balanced 
  }
  paint(ctx,{x:0,y:0,eggUntil:100})
  assert.equal(depth,0)
+})
+
+test('boulder stays in the hands until release and turtle withdraws before rolling',()=>{
+ const frames=[]
+ const env={s:{tick:0},subTick:0,wildPoses:{},oval(){},championArt(){frames.push('idle')},
+  drawFigure(c,sheet,index){frames.push(index);return true}}
+ const draw=vm.runInNewContext(art.slice(art.indexOf('function airborneStone('),art.indexOf('function championArt('))+
+  ';(c,o)=>{lordBody(c,o,0,false);if(o.motion?.kind==="boulder")airborneStone(c,o.motion,0,0,40,s.tick)}',env)
+ const c={save(){},restore(){},translate(){},rotate(){},scale(){}}
+ const motion={kind:'boulder',start:0,go:30,end:55,a:0,x:0,y:0,X:3,Y:1}
+ for(const tick of [1,13,29,30,45]){env.s.tick=tick;draw(c,{motion})}
+ assert.deepEqual(frames,[0,1,1,2,6,'idle',6])
+ frames.length=0
+ motion.kind='roll'
+ for(const tick of [0,10,25,45]){env.s.tick=tick;draw(c,{motion})}
+ draw(c,{unfoldUntil:50})
+ assert.deepEqual(frames,['idle',7,8,8,7])
+})
+
+test('construction groups cover every blueprint once and respect tutorial and unlock filters',()=>{
+ const {catalogSections,plans,costs}=vm.runInNewContext(fs.readFileSync(require.resolve('./game.js'),'utf8')+
+  client.slice(client.indexOf('const buildingGroups='),client.indexOf('function constructionMenu()'))+
+  ';({catalogSections,plans,costs})')
+ const all=()=>true,none=()=>false
+ const menu=catalogSections('All',1,all,none)
+ const cards=[...menu.values()].flat()
+ assert.deepEqual(cards.sort(),Object.keys(costs).filter(k=>!['Reinforce','Blade','Vitality'].includes(k)).sort())
+ assert.deepEqual([...menu.keys()].slice(-4),['Keep Lv 2','Keep Lv 3','Keep Lv 4','Keep Lv 5'])
+ assert.deepEqual([...catalogSections('All',1,k=>k==='Wall',none).values()].flat(),['Wall'])
+ const defense=catalogSections('Defense',7,all,k=>k==='Ember Tower')
+ assert.deepEqual([...defense.get('Boss rewards')],['Ember Tower'])
+ const levels=[...defense.get('Defense')].map(k=>plans.get(k)?.[1]||1)
+ assert.deepEqual(levels,levels.slice().sort())
+})
+
+test('ready filter reacts to other players spending and replenishing shared wood',()=>{
+ const s={bag:[8],build:[{lv:1}]}
+ const heading={tagName:'H3'},empty={tagName:'P'}
+ const wall={dataset:{kind:'Wall',required:1},querySelector:()=>({dataset:{}})}
+ const actions={dataset:{ready:'true'},children:[heading,wall,empty]}
+ const buildGroups={dataset:{level:'1',relics:'undefined'},lastElementChild:{setAttribute(){}}}
+ const update=vm.runInNewContext(client.slice(client.indexOf('function updateConstruction()'),client.indexOf('function militaryView('))+';updateConstruction',{
+  s,panel:{open:true},coach:null,$:id=>({buildGroups,actions})[id],goods:['Wood'],costs:{Wall:[8]},blueprintLock:()=>'',price:String,affordable:()=>s.bag[0]>=8
+ })
+ for(const wood of [8,0,9]){
+  s.bag[0]=wood;update()
+  assert.equal(wall.hidden,wood<8)
+  assert.equal(heading.hidden,wood<8)
+  assert.equal(empty.hidden,wood>=8)
+ }
 })

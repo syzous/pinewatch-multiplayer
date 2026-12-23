@@ -30,7 +30,7 @@ function setupLessons(){
   return
  }
  if(saveEnabled&&!restored){
-  show('Pinewatch','<div id=startDefense translate=no></div><div id=startChoices class=choices></div>')
+  show('Pinewatch',worldBrief()+'<div id=startDefense translate=no></div><div id=startChoices class=choices></div>')
   $('startDefense').append(icon('Keep',2),lessonText('Defend your keep in a live match with optional tips. Practice has its own supplies and never changes your save.','Bảo vệ thành trong trận thật với gợi ý khi cần. Chế độ tập luyện có tài nguyên riêng và không ảnh hưởng bản lưu.'))
   lessonButton($('startChoices'),lessonText('Play solo','Chơi đơn'),resumeSolo).id='startSolo'
   addTutorialButton($('startChoices'))

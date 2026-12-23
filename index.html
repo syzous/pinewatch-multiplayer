@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 53 • 16 Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 57 • 16 Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -423,6 +423,29 @@ dialog:has(#heroSheet){width:min(890px,96vw)}
 #classes .locked strong{color:#ffcb84}
 @media(max-width:780px){#heroSheet #classes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){#heroSheet #classes{grid-template-columns:1fr}#heroTabs{grid-template-columns:repeat(3,1fr)}}
+dialog:has(#buildGroups){width:min(930px,96vw);padding:18px}
+#buildGroups{align-items:stretch;gap:5px;top:-18px;padding:10px 0;border-bottom:1px solid #88c6bd44}
+#buildGroups button{flex:1 0 auto;margin:0;padding:9px 10px;font-size:13px;white-space:nowrap}
+#buildGroups button:not([data-group]){border:1px solid #7fdac5;color:#adf6de;background:#103539}
+#buildGroups button:not([data-group])[aria-pressed=true]{background:#98efd2;color:#12343b}
+#actions.catalog{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#actions.catalog h3{margin:12px 0 1px}
+#actions.catalog button{display:flex;align-items:center;gap:10px;text-align:left;padding:11px;margin:0;background:#20474d;border:1px solid #81b7ac55;border-radius:12px}
+#actions.catalog button:hover:enabled{background:#2c5a5a;border-color:#ffcc70}
+#actions.catalog button:disabled{opacity:.82;background:#15353d}
+#actions.catalog button[hidden]{display:none}
+#actions.catalog canvas{width:54px;flex:none;margin:0}
+#actions.catalog b{font-size:15px;color:#ffe0a1}
+#actions.catalog small{display:block;color:#d0e4df;font-size:12px;margin:3px 0}
+#actions.catalog .cost{display:block;color:#a5efda;font-size:12px;line-height:1.45}
+#actions.catalog em:not(:empty){display:block;margin-top:4px;color:#ffb38d}
+#actions.catalog p{grid-column:1/-1}
+@media(max-width:790px){#actions.catalog{grid-template-columns:repeat(2,minmax(0,1fr))}#buildGroups{display:grid;grid-template-columns:repeat(4,1fr)}}
+@media(max-width:530px){#actions.catalog{grid-template-columns:1fr}#buildGroups button{padding:6px 2px;font-size:11px;white-space:normal}}
+.worldBrief{border:1px solid #86d9bd69;border-radius:12px;padding:12px 15px;margin:10px 0;background:#0d3036;text-align:left;font-size:14px;line-height:1.5}
+.worldBrief b,.worldBrief summary{color:#ffda88;font-weight:bold}
+.worldBrief summary{cursor:pointer}
+.comboHint{font-size:13px;color:#c4f9e9;border-top:1px solid #97e8d055;padding:6px 0}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>

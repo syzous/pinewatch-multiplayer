@@ -4,7 +4,7 @@ const root=__dirname
 let routePhase=0
 function createGame(size,network){
  routePhase=(routePhase+31)%80
- return match(Math.random,null,process.env.PINEWATCH_DEV==='1',size,routePhase,network)
+ return match(Math.random,null,process.env.PINEWATCH_DEV==='1',size,routePhase,network,true)
 }
 const match=require(root+'/game'),{diff,wireSnapshot,wireUpdate}=require(root+'/sync')
 const zlib=require('node:zlib')

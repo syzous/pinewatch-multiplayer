@@ -127,3 +127,72 @@ test('midgame patrols bring shields then breachers on a fixed schedule',()=>{
   assert.deepEqual(s.units.filter(o=>!ids.has(o.id)&&o.nightRaid).map(o=>o.role),roles)
  }
 })
+
+test('a paid wagon survives a save and delivers its sponsor’s trained specialist exactly once',()=>{
+ const {m,s,config}=setup()
+ s.realm='winter'
+ const c=s.camps.find(o=>o.faction&&!o.peace)
+ s.camps=[c]
+ c.warGold=20;c.warFood=10
+ config({day:11,night:0,waves:1,left:30,damage:0})
+ const order=s.raid.orders[0]
+ assert.equal(c.drill,1)
+ const restored=match(Math.random,m.save())
+ const state=restored.s
+ assert.ok(restored.publicView().units.some(o=>o.id===order.cart))
+ for(let i=0;i<600;i++)restored.step()
+ const troops=state.units.filter(u=>u.sponsor===c.id)
+ assert.equal(troops.length,1)
+ assert.equal(troops[0].role,order.role)
+ assert.equal(troops[0].drill,1)
+ assert.ok(!state.units.some(o=>o.role==='supply'))
+ assert.equal(state.camps[0].warGold,c.warGold)
+})
+test('intercepting a convoy pays silver and removes its specialists and troop budget',()=>{
+ const {s,m,c}=forecast(4)
+ const order=s.raid.orders[0],wagon=s.units.find(o=>o.id===order.cart)
+ const before=s.raid.budget,silver=s.bag[2]
+ const g=s.units.find(u=>u.owner===1)
+ m.input(1,{a:'Assault',ids:[g.id],target:wagon.id})
+ assert.equal(g.assault,wagon.id)
+ Object.assign(g,{x:wagon.x,y:wagon.y,cd:0})
+ wagon.hp=1
+ m.step()
+ assert.equal(s.bag[2],silver+4)
+ assert.equal(s.raid.budget,before-2)
+ assert.equal(s.raid.force.length,0)
+ for(let t=1;t<500;t++)m.step()
+ assert.ok(!s.units.some(u=>u.sponsor===c.id))
+ assert.equal(s.raid.budget,before-2)
+})
+test('a diplomatic truce or a missed supply deadline cancels the order without silver',()=>{
+ for(const truce of [true,false]){
+  const {s,m,c}=forecast(1)
+  const silver=s.bag[2]
+  if(truce)c.allied=true
+  else s.units.find(u=>u.role==='supply').frozenUntil=s.tick+700
+  for(let i=0;i<(truce?5:500);i++)m.step()
+  assert.ok(s.raid.orders[0].cancelled)
+  assert.equal(s.bag[2],silver)
+  assert.equal(s.raid.force.length,0)
+ }
+})
+test('scout intelligence belongs to its sponsor and expires after two more days',()=>{
+ const {s,config,advance}=setup()
+ s.realm='forest'
+ for(const c of s.camps){c.warGold=20;c.warFood=12}
+ config({day:11,waves:1,night:0,left:56,damage:0})
+ advance(20)
+ const f=s.units.find(u=>u.role==='scout')
+ f.x=0;f.y=-9
+ for(const x of [2,-2])s.build.push({id:900+x,kind:'Farm',hp:400,max:400,lv:1,x,y:-2})
+ advance(121)
+ const c=s.camps.find(o=>o.id===f.sourceCamp)
+ assert.equal(c.report.role,'forager')
+ assert.equal(c.report.expires,13)
+ assert.ok(!s.camps.some(o=>o!==c&&o.report))
+ advance(379)
+ assert.equal(s.raid.orders.find(o=>o.source===c.id).role,'forager')
+ config({day:14,left:25,waves:1})
+ assert.ok(!s.raid.orders.some(o=>o.role==='forager'))
+})

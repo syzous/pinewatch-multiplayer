@@ -95,3 +95,101 @@ test('shared upgrades cap at rank three and emergency repairs cannot be billed t
  for(let i=0;i<8;i++)m.step()
  assert.equal(s.build[0].hp,hp+40)
 })
+
+test('day three co-op signals need simultaneous presence and prevent conflicting assignments',()=>{
+ const {s,m,start,tick}=setup(2,3,257)
+ s.realm='forest'
+ start(1);assert.ok(!s.journey)
+ start(3)
+ const {sites,id}=s.journey
+ assert.equal(sites.length,2)
+ const claim=i=>m.input(i,{a:'Volunteer',target:id,label:'A'})
+ claim(1);claim(2)
+ assert.equal(sites[0].assigned,1)
+ const move=(i,o)=>Object.assign(s.players[i],{x:o.x,y:o.y})
+ move(0,sites[0]);tick(110)
+ assert.ok(!sites[0].done)
+ move(0,{x:0,y:0});move(1,sites[1]);tick(105)
+ assert.equal(sites[0].progress,0)
+ move(0,sites[0]);tick(100)
+ assert.equal(s.guild.seals,2)
+ assert.ok(!s.journey)
+})
+test('disconnected volunteers release their markers and solo heroes can finish sequentially',()=>{
+ const {s,m,p,start,tick}=setup(2)
+ start(3)
+ const {id,sites}=s.journey
+ m.input(2,{a:'Volunteer',target:id,label:'B'})
+ m.connection(2,false)
+ tick(1)
+ assert.equal(sites[1].assigned,undefined)
+ for(const site of sites){
+  Object.assign(p,{x:site.x,y:site.y})
+  tick(100)
+  assert.ok(site.done)
+ }
+ assert.equal(s.guild.wins,1)
+})
+test('refugees wait for an escort, survive reload, and make it through the gates',()=>{
+ const {m,s,p,start,tick}=setup()
+ start(4)
+ const site=s.journey.sites[0]
+ Object.assign(p,{x:site.x,y:site.y});tick(10)
+ assert.ok(site.rescued)
+ Object.assign(p,{x:0,y:2})
+ const x=site.x,y=site.y
+ tick(10);assert.deepEqual([site.x,site.y],[x,y])
+ const restored=match(Math.random,m.save()),r=restored.s
+ let ambushes=0
+ for(const villager of r.journey.sites){
+  for(let i=0;i<800&&!villager.done;i++){
+   Object.assign(r.players[0],{x:villager.x,y:villager.y})
+   restored.step()
+   if(villager.fighting){
+    ambushes++
+    for(const f of r.units)if(f.journeyId)f.hp=0
+   }
+  }
+  assert.ok(villager.done)
+ }
+ assert.equal(ambushes,2)
+ assert.equal(r.guild.seals,3)
+})
+test('siege crews block sabotage and victory stops artillery for 90 seconds',()=>{
+ const {s,p,start,tick}=setup()
+ start(5)
+ const {sites,id}=s.journey
+ for(const o of sites){
+  Object.assign(p,{x:o.x,y:o.y,auto:false})
+  tick(5)
+  assert.ok(o.guards>0)
+  assert.equal(o.progress,0)
+  for(const f of s.units)if(f.journeyId===id&&f.crew===o.label)f.hp=0
+  tick(60)
+  assert.ok(o.done)
+ }
+ assert.equal(s.guild.silenceUntil,s.tick+1800)
+ const gun={kind:'Ogre',id:9202,x:0,y:6,hp:900,max:900,enemy:true,role:'artillery',cd:40,rockfall:s.tick+4,marks:[{x:0,y:1}]}
+ s.units.push(gun)
+ tick(1)
+ assert.ok(!gun.rockfall)
+})
+
+test('a full party can split into four signal squads on a 257 map',()=>{
+ const {m,s,start,tick}=setup(16,3,257)
+ s.realm='isles'
+ start(3)
+ const j=s.journey
+ assert.equal(j.sites.length,4)
+ for(const [i,site] of j.sites.entries()){
+  m.input(i+1,{a:'Volunteer',target:j.id,label:site.label})
+  Object.assign(s.players[i],{x:site.x,y:site.y})
+ }
+ tick(99)
+ assert.ok(s.journey)
+ assert.deepEqual(m.publicView().journey.sites.map(o=>o.assigned),[1,2,3,4])
+ tick(1)
+ assert.equal(s.guild.seals,2)
+ start(5)
+ assert.ok(!s.journey)
+})

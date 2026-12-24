@@ -43,7 +43,7 @@ function survivalCampaign(game,t){
   phase:2100,enter(){s.guidedDefense=true;spawn(-101,'Ogre',-4.8,165,true);spawn(-102,'Imp',-8,65);spawn(-103,'Imp',-9,65)},focus:foe})
  add(2,'Repair',t('Walk beside the damaged north gate. Hold R to restore HP for free.','Đến sát cổng Bắc bị hỏng. Giữ R hồi máu miễn phí.'),()=>gate.hp===gate.max,t('North gate at full strength. No wood spent.','Cổng Bắc đầy máu. Không tốn gỗ.'),{site:gate})
  build(2,'Warehouse',-3,-2,t('B → Warehouse. Add beds for new villagers.','B → Nhà kho. Xây thêm chỗ ở cho dân.'),t('Two extra beds available.','Đã thêm hai chỗ ở.'))
- add(2,'Hire',t('Open L and hire a villager to work the mine later.','Mở L và thuê một dân làng để làm việc ở mỏ.'),()=>villagers(s).length>initialWorkers,t('Your workforce has grown.','Làng có thêm nhân công.'),{selector:'#hire'})
+ add(2,'Arrival',t('Watch the keep. Villagers arrive free every 20 seconds while beds are available.','Quan sát thành chính. Khi còn chỗ ở, cứ 20 giây sẽ có một dân làng miễn phí.'),()=>villagers(s).length>initialWorkers,t('Your workforce has grown.','Làng có thêm nhân công.'),{enter(){s.nextVillager=s.tick+80}})
  for(const index of [0,2])add(3,'Research',index?t('Near the keep, open U and research Hot meals. Two studies unlock Bronze.','Gần thành, mở U nghiên cứu Bữa ăn nóng. Hai nghiên cứu mở thời Đồ đồng.'):t('Return to the central keep. U → Stonework improves repairs.','Về gần thành chính. Mở U nghiên cứu kỹ thuật xây đá để sửa nhanh hơn.'),()=>s.studies.includes(index),index?t('Bronze Age reached. Mines and keep level 2 unlocked.','Đã vào thời Đồ đồng. Mở mỏ và thành cấp 2.'):t('Repairs now restore 45 HP instead of 30.','Mỗi lần sửa hồi 45 máu thay vì 30.'),{index,site:keep,selector:'#study'+index})
  add(3,'Upgrade',t('Click the keep and buy level 2 to unlock the smith.','Nhấp thành chính, nâng lên cấp 2 để mở lò rèn.'),()=>keep.lv>=2,t('Keep level 2. Blacksmith unlocked.','Thành cấp 2. Đã mở lò rèn.'),{site:keep,selector:'#upgradePreview button'})
  add(4,'ClaimMine',t('Leave through the north gate. Walk within 3 tiles of the mine and claim it.','Qua cổng Bắc. Đến cách mỏ tối đa 3 ô rồi chiếm mỏ.'),()=>building('Mine'),t('The silver mine belongs to you. It needs a worker.','Đã chiếm mỏ bạc. Cần cử người khai thác.'),{site:mine,selector:'#claimStatus'})
@@ -66,7 +66,7 @@ function survivalCampaign(game,t){
   s.origin=s.tick-((s.day-1)*3000+(current.phase||1))
   // Reserve building and research supplies even if a learner spent time exploring.
   const budget=current.build?costs[current.action]:({
-   Hire:hireCost,Research:studies[current.index]?.cost,Upgrade:upgradeCost(keep),
+   Research:studies[current.index]?.cost,Upgrade:upgradeCost(keep),
    Drill:specialties.Spearman.cost,AcceptOffer:friend.traded===6?[0,15]:[0,0,5]
   })[current.action]||[]
   const supplies=[]
@@ -136,7 +136,7 @@ function startSurvival(){
   location.assign(url)
  }
  const actions={
-  Hire:[t('Hire','Thuê dân'),economyView],
+  Arrival:[t('Village','Làng'),economyView],
   Research:[t('Research','Nghiên cứu'),guildView],
   Upgrade:[t('Inspect keep','Xem thành'),()=>inspect(s.build[0])],
   ClaimMine:[t('Open mine','Mở mỏ'),()=>mineMenu(run.mine)],

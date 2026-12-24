@@ -35,7 +35,7 @@ function openMatch(){
    saveEnabled=false
   }
  }
- const fresh=survivalMode?survivalMatch():match(Math.random,null,false,params.get('size'),0,null,saveEnabled||adventureTrial||warTrial)
+ const fresh=survivalMode?survivalMatch():match(Math.random,null,false,params.get('size'),0,null,saveEnabled||adventureTrial||warTrial,saveEnabled||!!room)
  fresh.join(1)
  if(tutorialMode)return fresh
  if(warTrial){
@@ -596,6 +596,11 @@ function drawRoads(c,x,y,z){
  }
  c.restore()
 }
+function arrivalText(count=villagers(s).length){
+ if(count>=villagerLimit(s))return uiText('Beds full · Build or upgrade a warehouse for 2 more beds')
+ const seconds=Math.ceil(Math.max(0,(s.nextVillager??s.tick+villagerTicks)-s.tick)/20)
+ return uiText('Keep · Next villager arrives free in')+' '+seconds+'s'
+}
 function economyView(){
  if(!s.mobileVillage)return
  show('Village economy',`<div id=economy>
@@ -604,7 +609,7 @@ function economyView(){
    <article><h3>Workforce</h3><div id=census></div>
     <div id=assignments></div>
     <button id=recallWorkers></button>
-    <button id=hire>Hire villager · 12 Gold + 4 Food</button>
+    <div id=arrival translate=no></div>
     <button id=selectWorkers>Select villagers</button><details><summary>Worker guide</summary><small id=shiftRule></small>
     <small>Select villagers and right-click to move. Right-click a resource to gather its type. Each local villager within 2 tiles adds 25% speed, up to 50%. Right-click a damaged building for free repairs every 2s per villager.</small></details>
    </article>
@@ -627,7 +632,6 @@ function economyView(){
  $('recallWorkers').onclick=()=>send('RecallWorkers',{recall:!s.recallWorkers})
  $('selectWorkers').onclick=()=>{panel.close();selectVillagers()}
  $('planMarket').onclick=()=>{panel.close();cancel();place='Market'}
- $('hire').onclick=()=>send('Hire')
  $('planStore').onclick=()=>{panel.close();cancel();place='Warehouse'}
  $('overviewBtn').onclick=()=>{panel.close();kingdomMenu()}
  updateEconomy()
@@ -658,8 +662,7 @@ function updateEconomy(){
  $('census').textContent=workers.length+' / '+beds+' beds · '+idle+' idle · '+workers.filter(u=>u.fix).length+' repairing'
  updateWorkforce(workers)
  $('selectWorkers').disabled=!workers.length
- $('hire').disabled=!p.hp||workers.length>=beds||hireCost.some((v,k)=>v>s.bag[k])
- $('hire').textContent=workers.length>=beds?'Expand storage for more beds':'Hire villager · 12 Gold + 4 Food'
+ $('arrival').textContent=arrivalText(workers.length)
  const list=$('workplaces'),key=jobs.map(b=>b.id).join(',')
  if(list.dataset.key!==key){
   list.dataset.key=key;list.replaceChildren()
@@ -2087,6 +2090,7 @@ function stats(b){
  if(b.harvest||b.gatherAt)text+='<br>'+jobStatus(b)+' · '+(b.helpers?b.helpers+' nearby · +'+b.helpers*25+'% speed':'Normal speed')
  const fixing=villagers(s).filter(u=>u.fix===b.id).length
  if(fixing)text+='<br>'+fixing+' repairing · '+repairPower(s)+' HP · Free repair'
+ if(b.kind==='Keep'||b.kind==='Warehouse')text+='<br>'+arrivalText()
  if(b.kind==='Warehouse')text+='<br>Provides '+(2*b.lv)+' beds · Upgrade adds 2 beds and storage'
  if(b.period){
   let count=s.units.filter(u=>u.source==b.id).length
@@ -2127,7 +2131,7 @@ function updateSupply(){
  $('meal').textContent=count?(short?'Short '+(demand-s.bag[4]):demand)+' food · Meal in '+seconds+'s':'No troops to feed'
  $('supply').classList.toggle('low',short||s.strength<100||s.rationTarget<100)
  $('bag').children[4].classList.toggle('low',short)
- $('danger').textContent=[regions[regionAt(p)]?.name,p.danger?dangerNames[p.danger]+' · Patrols of '+p.danger:''].filter(Boolean).join(' · ')
+ $('danger').textContent=gatheringDay(s)&&dist(p,{x:0,y:0})<=12?'Safe gathering until nightfall':[regions[regionAt(p)]?.name,p.danger?dangerNames[p.danger]+' · Patrols of '+p.danger:''].filter(Boolean).join(' · ')
  if($('planFarm'))$('planFarm').disabled=!affordable('Farm')
  if($('provisions')){
   $('mealGap').hidden=!short
@@ -2368,7 +2372,7 @@ function updateCouncil(){
  if(!root||!panel.open)return
  const faction=raidVisible(s)&&factions[s.raid.faction]
  const king=s.units.find(u=>u.kind==='King')
- const boss=king?.boss||(e?.key!=='legend'&&s.rules?.boss!==0&&bossFor(s.day))
+ const boss=king?.boss||(e?.key!=='legend'&&s.rules?.boss!==0&&bossFor(s.day,s))
  const prize={warlord:'Hawkeye Lodge · B',dragon:'Ember Tower · B',shadow:'Veil of dusk · H'}
  const price=e&&event[2]&&({merchant:[1,25],refugees:[4,12],fire:[3,5]})[e.key]
  const available=price&&p.hp&&s.bag[price[0]]>=price[1]

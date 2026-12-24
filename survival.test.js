@@ -23,7 +23,7 @@ test('play the six-day tutorial as one continuous match',()=>{
     walk(0,-4);tick(25);assert.ok(c.gate.hp<c.gate.max&&c.gate.hp>0);assert.ok(c.target.hp>0)
     send(null,{fire:true});break
    case 'Repair':assert.ok(c.gate.hp<c.gate.max);send(null,{r:true});break
-   case 'Hire':send(a);break
+   case 'Arrival':break
    case 'Research':walk(0,1);send(a,{index});break
    case 'Upgrade':send(a,{target:s.build[0].id,level:1});break
    case 'ClaimMine':walk(site.x,site.y+1);send(a,{target:site.id});break

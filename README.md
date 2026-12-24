@@ -10,7 +10,7 @@ Pinewatch is a cooperative fortress survival game for desktop browsers. Gather s
 
 Choose **Tập luyện** (Tutorial) on the start or solo resume screen. Both modes are optional and leave solo saves and multiplayer rooms alone.
 
-**Chiến dịch sinh tồn** runs six guided days in one local world. Scout the gate, gather wood, build a farm and tower, defend the gate, repair damage and hire help. Research Bronze Age technology, open a silver mine, escort a wagon, make an alliance and prepare for the Bear King. Time advances with objectives. Choose **Tiếp tục** after each result. Leaving or reloading resets this practice campaign.
+**Chiến dịch sinh tồn** runs six guided days in one local world. Scout the gate, gather wood, build a farm and tower, defend the gate, repair damage and welcome new villagers. Research Bronze Age technology, open a silver mine, escort a wagon, make an alliance and prepare for the Bear King. Time advances with objectives. Choose **Tiếp tục** after each result. Leaving or reloading resets this practice campaign.
 
 **Tập luyện tự do** lets you pick a specific skill. The 50 lessons run in an isolated local game. Click the highlighted controls and marked tiles or use the listed keys. The first lesson tracks four tiles of walking and one turn. Each result stays on screen until you choose **Tiếp tục** (Continue). **Thoát tập luyện** (Exit practice) returns to the start screen. Use the lesson list, Back, Retry or Skip to jump between exercises. A jump prepares a fresh practice world with the required progress and your chosen class. Reloading restarts at the last direct jump, or lesson one by default.
 
@@ -200,7 +200,7 @@ For the built version, use `PINEWATCH_DEV=1 node dist/server.js`. The first play
 
 For solo play, press **P → New run** and choose 87, 129, 181 or 257 tiles per side. Starting a new run replaces the current solo save. Older saves keep their original terrain. In multiplayer the first player sets the room size, and everyone sees the same terrain.
 
-Follow the winding dirt roads from the four gates. Stone bridges and the wooden crossings already on the map are permanent. For a shortcut, choose **B → Economy → Bridge** and click a river near your hero or outpost. You need 30 wood and a clear landing on both sides. Enemies can destroy these bridges. Units on a collapsing bridge move to a bank.
+New solo and multiplayer runs begin with just the keep and player heroes. Press **B** to build your first tower, barracks and farm before dark. The keep automatically welcomes a free villager every 20 seconds until beds fill. Open **L** to assign jobs. Each warehouse level adds two beds. Follow the winding dirt roads away from the keep. Stone bridges and the wooden crossings already on the map are permanent. For a shortcut, choose **B → Economy → Bridge** and click a river near your hero or outpost. You need 30 wood and a clear landing on both sides. Enemies can destroy these bridges. Units on a collapsing bridge move to a bank.
 
 Stand beside water and hold **E** to fish. Nearby chests and resource nodes take priority. With **T** enabled, an idle hero automatically gathers nearby resources or fills water from the bank when no enemies are within six tiles.
 
@@ -322,3 +322,7 @@ Open H to spend personal skill points near the Keep. Team progression still unlo
 Open I and select Báu vật (Heirlooms) near the Keep. Unequip an item before giving it to a nearby teammate. At Keep 11 you can craft with 12 shards.
 
 For a solo practice session open /index.html?server=1&empire=1 on the local server. This starts at Keep 7 and hero level 50 with spare equipment and supplies. Practice skips normal save loading and autosave.
+
+### Castle-only opening
+
+During Day 1, enemy hits cannot hurt your team or structures within 12 tiles of the keep. Wilderness patrols start at dusk. Extra resource clusters are available near the keep on new maps. The first three nights attack from one main front. Night patrols increase gradually, and the keep takes 65%, 35% and 15% less damage from enemy hits on Days 1, 2 and 3 respectively. Normal pressure resumes on Day 4. The first scheduled night boss arrives on Night 5. Exploration encounters remain active.

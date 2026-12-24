@@ -124,7 +124,7 @@ function lessonPlan(game){
  build('Tower','Defend a gate','Phòng thủ cổng','B → Tower. Place it on the gold square. Towers shoot automatically. Use walls to channel attackers.','B → Tháp. Đặt vào ô vàng. Tháp tự bắn. Dùng tường để dẫn địch vào tầm bắn.',3,2)
  build('Warehouse','Storage and housing','Kho và chỗ ở','B → Warehouse. Each level adds two beds and increases storage limits.','B → Kho. Mỗi cấp tăng sức chứa và thêm hai chỗ ở.',-2,-1)
  const initialWorkers=villagers(s).length
- task('Expand the village','Phát triển làng','Open L and hire a villager with gold and food.','Mở L và thuê một dân làng bằng vàng và thức ăn.',()=>villagers(s).length>initialWorkers,{menu:'economyBtn',target:'#hire',action:'Hire'})
+ task('Villagers arrive automatically','Dân làng tự đến','The keep welcomes a free villager every 20 seconds while beds are available. Watch the first arrival in 4 seconds here.','Khi còn chỗ ở, cứ 20 giây thành chính tự đón một dân làng miễn phí. Trong bài này, hãy chờ 4 giây.',()=>villagers(s).length>initialWorkers,{action:'Arrival',enter(){s.nextVillager=s.tick+80},run:()=>true})
  task('Give a job','Phân công','Open L. Use the first job list to assign a villager to gold. Recall workers before a raid.','Mở L. Trong danh sách việc đầu tiên, chọn vàng cho dân làng. Gọi dân về trước đợt tấn công.',()=>villagers(s)[0]?.job?.k===1,{menu:'economyBtn',target:'#assignments select',action:'Assign'})
  study(0,'Research','Nghiên cứu','Open U near the keep. Research Stonework for stronger repairs. Practice research takes one second.','Mở U gần thành. Nghiên cứu kỹ thuật xây đá để sửa nhiều máu hơn. Trong bài tập chỉ mất một giây.')
  study(2,'Reach Bronze','Lên thời Đồ đồng','Open U and research Hot meals. Each pair of completed studies advances the age and unlocks upgrades.','Mở U và nghiên cứu bữa ăn nóng. Mỗi hai nghiên cứu hoàn tất giúp lên thời và mở khóa nâng cấp.')
@@ -201,7 +201,7 @@ function lessonPlan(game){
 function prepareLesson(game,lesson){
  const {s}=game
  const floor=lesson.build?costs[lesson.build]:lesson.action==='Research'?studies[lesson.index].cost:
-  lesson.action==='Upgrade'?upgradeCost(s.build[0]):({Drill:[15,32,10],AcceptOffer:[0,25,8],Exchange:[20],Event:[0,25],Enchant:[0,0,10],Promote:[0,0,15],Hire:hireCost,Blade:costs.Blade})[lesson.action]
+  lesson.action==='Upgrade'?upgradeCost(s.build[0]):({Drill:[15,32,10],AcceptOffer:[0,25,8],Exchange:[20],Event:[0,25],Enchant:[0,0,10],Promote:[0,0,15],Blade:costs.Blade})[lesson.action]
  lesson.aid=[]
  floor?.forEach((amount,i)=>{
   const extra=amount-s.bag[i]
@@ -238,7 +238,7 @@ function lessonMeasure(l,s,p){
    return pair(p.profession===2?'Guard HP':'Target HP',p.profession===2?'Máu lính':'Máu quái',u.hp+' / '+u.max)
   }
   case 'Blade':return pair('Attack','Sát thương',heroPower(p,s))
-  case 'Hire':return pair('Villagers','Dân làng',villagers(s).length)
+  case 'Arrival':return pair('Villagers','Dân làng',villagers(s).length)
   case 'Assign':return pair('Job','Công việc',uiText(goods[villagers(s)[0]?.job?.k]||'Local duties'))
   case 'Research':return pair('Studies','Nghiên cứu',s.studies.length+' / 6')
   case 'Upgrade':return pair('Keep level','Cấp thành',keep.lv+' · '+keep.max+' HP')
@@ -316,7 +316,7 @@ function lessonResult(l,s,p,before){
   Farm:['Farm built. It produces food every 20 seconds.','Đã xây nông trại. Cứ 20 giây sẽ có thêm lương thực.'],
   Tower:['Tower built. It automatically shoots enemies in range.','Đã xây tháp canh. Tháp tự bắn địch trong tầm.'],
   Warehouse:['Warehouse built. You gained two beds and more storage.','Đã xây nhà kho. Làng có thêm hai chỗ ở và sức chứa.'],
-  Hire:['One new villager joined the village.','Làng có thêm một dân làng.'],
+  Arrival:['One new villager joined the village.','Làng có thêm một dân làng.'],
   Assign:['Your villager will gather gold during the day.','Dân làng sẽ thu thập vàng vào ban ngày.'],
   Upgrade:['Keep level 1 → 2. You can now build a blacksmith.','Thành chính cấp 1 → 2. Bạn đã có thể xây lò rèn.'],
   Blacksmith:['Blacksmith built. Equipment crafting is available in I.','Đã xây lò rèn. Mở I để rèn trang bị.'],
@@ -346,7 +346,7 @@ function lessonResult(l,s,p,before){
 // Keep the artwork in sync with the world sprites, including upgraded keeps.
 function lessonPicture(l,s,p){
  const art={Repair:'Keep',Gather:l.site?.kind==='Chest'?'Chest':'Wood',
-  Strike:l.site?.kind,Surge:'Imp',Hire:'Villager',
+  Strike:l.site?.kind,Surge:'Imp',Arrival:'Villager',
   Assign:villagers(s)[0]?.job?.k===1?'Gold':'Villager',Research:'Workshop',
   Upgrade:'Keep',Forge:'Archer',Formation:'Guard',Promote:'Guard',
   Drill:'Guard',Exchange:'Gold',AcceptOffer:'Camp',Event:'Market',Vote:'Chapel',

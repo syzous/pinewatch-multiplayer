@@ -132,7 +132,7 @@ function guideContent(context){
   if(s.heroLevel<maxHeroLevel)add('Chest','Team level '+s.heroLevel,'Earn shared XP from kills, camp caches and deliveries.')
  }else if(context==='village'){
   if(villagers(s).length>=villagerLimit(s))add('Warehouse','Expand storage for more beds','Each Warehouse level adds two beds.')
-  else rows.push(...resourceAdvice(s,hireCost))
+  else add('Keep','Villagers','The keep welcomes one free villager every 20 seconds while beds are available.')
  }
  if(target!=null&&target>age){
   rows.unshift(...ageRows(s,p,target))

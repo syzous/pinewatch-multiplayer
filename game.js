@@ -364,7 +364,10 @@ const endlessBosses=Object.keys(bosses).filter(key=>!shrineBosses.includes(key)&
 // Night bosses gain a fixed calendar tier independent of buildings or army size.
 const siegeTier=day=>Math.max(0,Math.log2(day/10))
 const volleyRate=tier=>Math.max(4.5,12-Math.floor(tier*2))
-const bossFor=day=>milestones[day]||(day>100&&day%5===0?endlessBosses[(day/5-21)%endlessBosses.length]:day%2?'bear':null)
+// Only standard castle-only campaigns get a building grace period.
+const gatheringDay=s=>s.keepOnly&&!s.practice&&s.day===1&&!s.night
+const settling=s=>s.keepOnly&&!s.practice&&s.day<=3
+const bossFor=(day,state)=>state&&settling(state)?null:milestones[day]||(day>100&&day%5===0?endlessBosses[(day/5-21)%endlessBosses.length]:day%2?'bear':null)
 const bossMods=['Haste','Armored','Fury']
 const countVotes=vote=>vote.cards.map((_,i)=>Object.values(vote.votes).filter(v=>v===i).length)
 
@@ -426,7 +429,7 @@ const tradeRank=u=>Math.min(3,Math.floor((u?.experience?.[u.job?.k]||0)/4))
 const workerGatherTime=(s,u)=>Math.max(1,Math.ceil(2*gatherTime(s)*(1-.1*tradeRank(u))))
 const workRadius=2
 const workSpeed=b=>1+(b.helpers||0)*.25
-const hireCost=[0,12,0,0,4]
+const villagerTicks=20*20
 const exchanges=[
  {from:0,cost:20,to:1,amount:5},{from:1,cost:10,to:0,amount:20},
  {from:1,cost:8,to:3,amount:4},{from:1,cost:10,to:4,amount:5},
@@ -702,7 +705,7 @@ function veteranDamage(u,target,damage){
  return Math.round(damage*(1+Math.min(8,u.invasionTier)*factor))
 }
 // Front-load the first approaches without multiplying the bonus per hero.
-const openingBonus=s=>s.practice||s.day>=5?0:s.day<=2?2:1
+const openingBonus=s=>settling(s)||s.practice||s.day>=5?0:s.day<=2?2:1
 const escortCount=(s,pressure,major)=>Math.min(14,2*partyCount(s)+Math.floor(threatLevel(s.day)/3)+pressure+(major?2:0)+openingBonus(s))
 const reserveDelay=28*20
 const reserveSize=r=>r.cleared?Math.floor(r.reserves/2):r.reserves
@@ -1071,7 +1074,7 @@ function devFields(s,p){
   escortCount:['Main escorts · 0 auto',s.rules?.escortCount??0,0,20]
  }
 }
-function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePhase=0,network=null,chronicles=false){
+function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePhase=0,network=null,chronicles=false,keepOnly=chronicles){
  const saved=checkpoint?JSON.parse(checkpoint):null
  const width=mapWidth(saved?saved.state?.width:size),edge=(width-1)/2,chartWords=Math.ceil(width/32)
  // A one-cell border lets the flood fill skip bounds checks. Zero means
@@ -1127,10 +1130,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  let home
  function newFortress(){
   home=build('Keep',0,0,1500)
-  for(let x=-7;x<=7;x++)for(let y=-4;y<=4;y++){
+  if(keepOnly)s.keepOnly=true
+  else for(let x=-7;x<=7;x++)for(let y=-4;y<=4;y++){
    if(Math.abs(x)==7||Math.abs(y)==4)build(x*y?'Wall':'Gate',x,y,x*y?240:720)
   }
-  // Four starting towers around the keep, each within range of the enemies at one gate.
   const roll=random()
   s.townSeed=Math.floor(roll*1000000)
   s.setting=s.townSeed%surroundings.length
@@ -1142,11 +1145,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   s.waterSeed=1+s.townSeed
   flooded=closedWater(s)
-  const towers=townTowers(s.townSeed)
-  for(const [x,y] of towers)build('Tower',x,y,400).starter=true
+  if(!keepOnly)for(const [x,y] of townTowers(s.townSeed))build('Tower',x,y,400).starter=true
   // A nearby spring and berry bush give each map a route to the first farm.
   const side=roll<.5?-1:1
   s.nodes.push({x:side*10,y:2,k:3,ready:0},{x:-side*10,y:-2,k:4,ready:0})
+  // Leave the central build plots and the main roads clear.
+  if(keepOnly)for(const [x,y,k] of [[-6,3,0],[-7,2,0],[6,-3,0],[7,-2,1],[-5,-4,2],[5,4,4],[-6,-3,3]]){
+   if(!flooded.has(cell(x,y)))s.nodes.push({x,y,k,ready:0})
+  }
   for(let i=0;i<260;i++){
    let x=Math.round(random()*42)-21,y=Math.round(random()*42)-21
    if(Math.abs(x)<=8&&Math.abs(y)<=5||s.nodes.some(n=>Math.abs(n.x-x)<=1&&Math.abs(n.y-y)<=1))continue
@@ -1381,6 +1387,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    return
   }
   if(r.leader)return
+  if(settling(s)&&!s.rules?.escortCount){
+   r.count=Math.min(14,n+s.day-1)
+   delete r.flank;delete r.third
+   return
+  }
   r.count=s.rules?.escortCount||escortCount(s,pressure,major)
   delete r.flank;delete r.third
   if(major||n>=2&&s.day>=3){
@@ -1456,7 +1467,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   scoutRaid()
   const r=s.raid,{name}=raidSides[r.side]
   checkOrders(r,true)
-  const hp=190+35*threatLevel(s.day)+95*(partyCount(s)-1)+25*r.pressure
+  const baseHp=190+35*threatLevel(s.day)+95*(partyCount(s)-1)+25*r.pressure
+  const hp=settling(s)?Math.round(baseHp*(.25+.2*s.day)):baseHp
   const start=raidPoint(r,edge)
   const captain={...make('Ogre',start.x,start.y,hp),enemy:true,captain:true,lane:s.day>1?rallyPoint(r):null}
   const pressure=siegePressure()
@@ -2867,11 +2879,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   let occupied=new Set([...s.units,...s.players].map(u=>cell(u.x,u.y)))
   let start=freeSpot(p.x,p.y,occupied)||{x:0,y:2}
   Object.assign(p,start,{id,rankLevel:s.heroLevel,profession:0,relic:-1,input:{},blade:1,auto:true,points:Math.min(talentCap,s.banners+talentLevels.filter(lv=>s.heroLevel>=lv).length),talents:talents.map(()=>0),msg:'Protect the keep',until:s.tick+60})
+  if(s.keepOnly&&s.build.length===1&&s.day===1){
+   p.msg='B · Build a tower or barracks before nightfall'
+   p.until=s.tick+200
+  }
   s.players.push(p)
   if(allowDev)s.devHost??=id
   for(let b of s.build)if(b.period&&!b.owner)b.owner=id
   occupied.add(cell(p.x,p.y))
-  if(s.players.length>peakPlayers)for(let j of [-1,1]){
+  if(!s.keepOnly&&s.players.length>peakPlayers)for(let j of [-1,1]){
    let slot=freeSpot(p.x+j,p.y,occupied)
    if(slot){
     occupied.add(cell(slot.x,slot.y))
@@ -2883,7 +2899,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   rosterChanged()
   if(!s.settled){
    s.settled=true
-   spawnVillager(0);spawnVillager(1)
+   if(!s.keepOnly){spawnVillager(0);spawnVillager(1)}
   }
   survey()
  }
@@ -3314,12 +3330,6 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     s.protectedDay=s.day
     announce('Farms protected until dawn')
    }
-   return
-  }
-  if(a==='Hire'){
-   const n=villagers(s).length
-   if(n>=villagerLimit(s))return note(p,'Expand your warehouse first')
-   if(pay(p,hireCost))spawnVillager(n)
    return
   }
   if(a==='Exchange'){
@@ -4031,6 +4041,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
  }
  function hit(a,b,damage,cd,direct=true){
+  if(a.enemy&&!b.enemy&&gatheringDay(s)&&dist(b,home)<=12)return
   if(b===home&&a.enemy&&(a.battery||a.role==='artillery')&&
      (dist(a,home)>keepSiegeRange||coverBetween(a,home)))return
   if(b.practiceTarget&&!network&&a.kind!=='Hero')return
@@ -4134,6 +4145,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(b.specialty==='Knight')damage=Math.ceil(damage*.7)
    else if(s.units.some(u=>u.specialty==='Knight'&&u.hp&&!u.hold&&dist(u,b)<=2))damage=Math.ceil(damage*.8)
   }
+  if(a.enemy&&b===home&&settling(s))damage=Math.ceil(damage*[1,.35,.65,.85][s.day])
   if(a.enemy&&b.reinforced)damage=Math.ceil(damage*.75)
   if(b.role==='artillery'&&b.escort&&s.raid.command===4&&!s.raid.cleared&&b.escort===s.raid.leader&&
      s.units.some(u=>u.hp&&u.escort===b.escort&&u.role==='shield'&&dist(u,b)<3))damage=Math.ceil(damage*.55)
@@ -5393,7 +5405,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(s.policyEnd)choosePolicy()
   if(s.journey)advanceJourney(t)
   if(beaconActive(s)&&t-s.beacon.start>=surgeTimes[s.beacon.wave])beaconWave()
-  const boss=s.worldEvent?.key==='legend'?null:bossFor(s.day)
+  const boss=s.worldEvent?.key==='legend'?null:bossFor(s.day,s)
   if(s.rules?.boss!==0&&phase===daylight+360&&boss&&!s.units.some(u=>u.kind==='King'&&u.hp)){
    const side=s.day%4===1?1:-1
    const mod=s.day>100&&s.day%5===0?pick(bossMods):undefined
@@ -5437,6 +5449,19 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   wildlifeStep(t)
   maintain(t)
   const workers=villagers(s)
+  // One shared keep queue, independent of connected hero count.
+  const beds=villagerLimit(s)
+  if(!home.hp||workers.length>=beds)delete s.nextVillager
+  else{
+   s.nextVillager??=t-1+villagerTicks
+   if(t>=s.nextVillager){
+    spawnVillager(workers.length)
+    workers.push(s.units.at(-1))
+    if(workers.length<beds)s.nextVillager=t+villagerTicks
+    else delete s.nextVillager
+    announce('A villager has arrived at the keep')
+   }
+  }
   scheduleGatherers(workers,t)
   if(t%20===0){if(!s.guidedDefense)dispatchRepairs(workers);localShifts(workers,t)}
   for(const u of workers){
@@ -5501,14 +5526,20 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    b.yieldAt=t
   }
   rations(t)
-  if(s.rules?.patrols!==0&&t%20===0)wilderness()
+  if(s.rules?.patrols!==0&&t%20===0){
+   if(!gatheringDay(s))wilderness()
+   else for(const p of s.players){p.danger=0;p.exposure=0}
+  }
   s.fx=s.fx.filter(f=>--f.t)
   // The assault replaces the first twelve seconds of scattered night spawns.
   const elapsed=phase-daylight
   if(s.night)nightSiege(elapsed,cycle-daylight,t)
-  const interval=Math.max(30,85-threatLevel(s.day)*5)
+  const grace=settling(s)
+  const interval=grace?[0,300,200,125][day]:Math.max(30,85-threatLevel(s.day)*5)
   const opening=s.day<=8
-  const spawn=s.night?elapsed>=240&&elapsed%interval===0&&(opening||cycle-phase>160):phase%320===100
+  const spawn=s.night
+   ?elapsed>=240&&elapsed%interval===0&&((opening&&!grace)||cycle-phase>160)
+   :grace?day>1&&phase%600===420:phase%320===100
   if(s.rules?.patrols!==0&&spawn){
    // Fractional batches alternate sizes so a second hero increases pressure
    // without doubling it. Leave the last eight seconds for cleanup.
@@ -5533,7 +5564,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     }
     if(blocks.has(cell(axis?a:b,axis?b:a)))continue
     let kind=random()<.18?'Ogre':random()<.5?'Slime':'Imp'
-    if(s.night&&(opening?elapsed%400===0:i===0&&elapsed%400<interval))kind='Flare'
+    if(grace&&day===1&&kind==='Ogre')kind='Imp'
+    if(s.night&&!grace&&(opening?elapsed%400===0:i===0&&elapsed%400<interval))kind='Flare'
     const zone=axis?(a>0?1:3):(a>0?2:0)
     const species=!s.night&&i===0&&random()<.55?[zone*2,zone*2+1,8+zone][Math.floor(random()*3)]:undefined
     if(species!=null)kind=[0,3,6].includes(species)?'Ogre':'Imp'
@@ -5707,8 +5739,9 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     if(clicked&&!fits(clicked))note(p,goods[clicked.k]+' storage full')
     p.harvest=null
    }
+   const safeGather=gatheringDay(s)&&dist(p,home)<=12
    const idle=p.auto&&!p.approach&&!p.harvest&&!i.e&&!i.x&&!i.y&&!i.fire&&!p.swing&&!i.r&&!p.repair&&!p.recalling&&
-    !(p.dash?.end>=t)&&!nearest(p,foes,6.01)
+    !(p.dash?.end>=t)&&(safeGather||!nearest(p,foes,6.01))
    const nearby=idle||i.e?s.nodes.filter(n=>n.ready<=t&&Math.abs(n.x-p.x)<1.5&&dist(n,p)<1.5):[]
    const resource=p.harvest?clicked:nearest(p,nearby.filter(fits),1.5)
    const fishing=i.e&&!resource&&!i.x&&!i.y&&!(p.dash?.end>=t)&&onShore(s,p)

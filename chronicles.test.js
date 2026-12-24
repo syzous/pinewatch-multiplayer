@@ -38,6 +38,7 @@ test('a co-op vote resolves when the last outstanding voter disconnects',()=>{
 })
 test('chronicle draft and active pair survive reload and regenerate damaged gates',()=>{
  const m=run(),{s}=m
+ m.input(1,{a:'Gate',x1:2,y1:1})
  s.blessings={gates:6,rampart:9}
  m.configure(s.players[0],{day:5})
  const restored=match(Math.random,m.save())
@@ -67,4 +68,83 @@ test('dragon tribute spends gold once or spawns a dragon at dusk',()=>{
   assert.equal(s.bag[1],gold?25:0)
   assert.equal(s.units.some(u=>u.boss==='dragon'),!gold)
  }
+})
+
+test('a new kingdom starts with only the keep, even after a saved room gains players',()=>{
+ const m=run()
+ const empty=s=>{
+  assert.deepEqual(s.build.map(b=>b.kind),['Keep'])
+  assert.equal(s.units.some(u=>u.owner||u.kind==='Villager'),false)
+ }
+ empty(m.s)
+ m.input(1,{start:true})
+ const room=match(Math.random,m.save(),false,87,0,{},true)
+ room.connection(1,true)
+ room.join(2)
+ empty(room.s)
+ for(const [a,x1,y1] of [['Tower',2,1],['Barracks',-2,1],['Farm',1,2]])room.input(1,{a,x1,y1})
+ assert.deepEqual(room.s.build.map(b=>b.kind),['Keep','Tower','Barracks','Farm'])
+})
+
+test('castle-only raids ramp up on one front and restore normal waves on Day 4',()=>{
+ for(const day of [1,2,3,4,5]){
+  const m=run(),{s}=m
+  m.join(2)
+  m.input(1,{start:true})
+  s.tick=(day-1)*3000+1799
+  s.day=day
+  m.step()
+  if(day<=3){
+   assert.equal(s.raid.count,day+1)
+   assert.ok(!s.raid.flank)
+  }else assert.ok(s.raid.flank)
+  s.tick+=359
+  m.step()
+  assert.equal(s.units.some(u=>u.kind==='King'),day===5)
+ }
+})
+
+test('free villagers share one saved keep timer and wait for warehouse beds',()=>{
+ let m=run()
+ const count=()=>m.s.units.filter(u=>u.kind==='Villager').length
+ const advance=n=>{for(let i=0;i<n;i++)m.step()}
+ m.s.bag.fill(0)
+ m.input(1,{start:true})
+ advance(220)
+ m=match(Math.random,m.save(),false,87,0,{},true)
+ m.connection(1,true)
+ m.join(2)
+ advance(179)
+ assert.equal(count(),0)
+ advance(1)
+ assert.equal(count(),1)
+ advance(400)
+ assert.equal(count(),2)
+ advance(401)
+ assert.equal(count(),2)
+ assert.equal(m.s.nextVillager,undefined)
+ m.s.bag=[40,15,0,0,0]
+ m.input(1,{a:'Warehouse',x1:2,y1:1})
+ advance(399)
+ assert.equal(count(),2)
+ advance(1)
+ assert.equal(count(),3)
+})
+
+test('Day 1 gathering avoids hunts and protects the keep area only until dusk',()=>{
+ const m=run(),{s}=m,p=s.players[0]
+ const tree=s.nodes.find(n=>n.k===0&&Math.hypot(n.x,n.y)<9)
+ assert.ok(tree)
+ Object.assign(p,{x:tree.x,y:tree.y,auto:true})
+ const wood=s.bag[0]
+ s.units.push({id:-99,enemy:true,kind:'Imp',x:p.x+.5,y:p.y,hp:10000,max:10000,cd:0})
+ m.input(1,{start:true})
+ for(let i=0;i<300;i++)m.step()
+ assert.ok(s.bag[0]>wood)
+ assert.equal(p.hp,p.max)
+ assert.equal(p.danger,0)
+ assert.ok(!s.units.some(u=>u.hunt===p.id))
+ s.tick=1799
+ for(let i=0;i<60;i++)m.step()
+ assert.ok(p.hp<p.max)
 })

@@ -909,18 +909,21 @@ if(room&&online){
  // Keep a live resume key even when browser storage is unavailable.
  let resumeKey=''
  try{resumeKey=sessionStorage.getItem(keyName)||''}catch{}
+ if(!resumeKey)try{resumeKey=localStorage.getItem(keyName)||''}catch{}
  const banner=document.createElement('div')
  banner.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9;padding:4px 12px;border-radius:8px;background:#000c;color:#fff;font:13px/1.5 system-ui,sans-serif;pointer-events:none'
  banner.hidden=true
  document.body.append(banner)
  const message=text=>{
   let data=JSON.parse(text)
-  if(data.full){stopped=true;banner.hidden=true;show('Room full','16 defenders are already playing. <a href="/">Return home</a>')}
+  if(data.saveError){stopped=true;banner.hidden=true;show('Party','Could not load the saved room.')}
+  else if(data.full){stopped=true;banner.hidden=true;show('Room full','16 defenders are already playing. <a href="/">Return home</a>')}
   else if(data.replaced){stopped=true;token=null;resetPrediction();socket?.close();socket=null;banner.hidden=true;show('Playing elsewhere','This hero is now controlled from another tab or window. <a href="/">Return home</a>')}
   else if(data.key){
    token=resumeKey=data.key;id=data.id;seq=Math.max(seq,data.seq||0);retries=0
    mirror=null;resetPrediction();banner.hidden=true
    try{sessionStorage.setItem(keyName,token)}catch{}
+   try{localStorage.setItem(keyName,token);localStorage.setItem('pinewatch.lastRoom',room)}catch{}
    if(savedName)send('Rename',{name:savedName})
   }
   else if(data.s||mirror){
@@ -1129,7 +1132,7 @@ $('party').onclick=()=>{
  <div><input id="nickname" placeholder="Player name" autocomplete="off" maxlength="32"><button>Save name</button></div>
  <small id="nameStatus" role="status">Up to 16 characters · visible to your party</small></form>
  <div id="roster" translate=no></div>
- ${online?(room?'<button id="copyInvite">Copy invite link</button><small id="inviteStatus"></small>':'<p>Start a fresh match for up to 16 players.</p>')+
+ ${online?(room?'<button id="saveRoom">Save room now</button><small id="roomSaved" role="status">Autosaves every 30 seconds. Rejoin with this room code.</small><button id="copyInvite">Copy invite link</button><small id="inviteStatus"></small>':'<button id="lastRoom" hidden></button><p>Start a fresh match for up to 16 players.</p>')+
  sizePicker()+'<button id="create">Create room</button><form id="joinRoom"><input id="code" aria-label="Room code" maxlength="5" placeholder="Room code" required pattern="[A-Za-z0-9]{5}"><button id="join">Join room</button></form>':'<p>Open the game on the Node.js server to play online.</p>'}</div>`)
  $('nickname').value=p?.displayName||savedName
  $('rename').onsubmit=e=>{
@@ -1149,6 +1152,26 @@ $('party').onclick=()=>{
  function enter(code){if(/^[A-Z0-9]{5}$/.test(code))location.href='/index.html?server=1&room='+code+'&size='+$('worldSize').value}
  $('create').onclick=()=>enter(crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(5,'0').slice(-5).toUpperCase())
  $('joinRoom').onsubmit=e=>{e.preventDefault();enter($('code').value.toUpperCase())}
+ if(!room)try{
+  const last=localStorage.getItem('pinewatch.lastRoom')
+  if(/^[A-Z0-9]{5}$/.test(last)){
+   const button=$('lastRoom')
+   button.hidden=false;button.textContent=uiText('Rejoin room')+' · '+last
+   button.onclick=()=>enter(last)
+  }
+ }catch{}
+ if(room)$('saveRoom').onclick=async e=>{
+  const button=e.currentTarget,status=$('roomSaved')
+  button.disabled=true
+  status.textContent=uiText('Saving…')
+  try{
+   const response=await fetch('/save-room',{method:'POST',headers:{'X-Player':token}})
+   if(response.status===204)status.textContent=uiText('Room saved')+' · '+room+' · '+new Date().toLocaleTimeString()
+   else if(response.status===409)status.textContent=uiText('Start a match before saving.')
+   else throw Error()
+  }catch{status.textContent=uiText('Save failed. Try again in a few seconds.')}
+  finally{button.disabled=false}
+ }
  if(room)$('copyInvite').onclick=async()=>{
   const link=location.origin+'/index.html?server=1&room='+room+'&size='+s.width
   try{await navigator.clipboard.writeText(link);$('inviteStatus').textContent='Link copied'}

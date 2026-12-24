@@ -56,6 +56,7 @@ test('slow connections catch up and reconnect via a full independent snapshot',t
   tick=fn
   return {unref(){}}
  })
+ process.env.PINEWATCH_SAVE_DIR=require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'pw-sync-'))
  const host=require('./server')
  function connect(key=''){
   const res=Object.assign(new EventEmitter(),{

@@ -1,4 +1,12 @@
 const vietnamese = {
+ "Save room now":"Lưu phòng ngay",
+ "Autosaves every 30 seconds. Rejoin with this room code.":"Tự lưu mỗi 30 giây. Dùng mã phòng này để chơi tiếp.",
+ "Rejoin room":"Vào lại phòng",
+ "Saving…":"Đang lưu…",
+ "Room saved":"Đã lưu phòng",
+ "Start a match before saving.":"Hãy bắt đầu trận đấu trước khi lưu.",
+ "Save failed. Try again in a few seconds.":"Lưu thất bại. Hãy thử lại sau vài giây.",
+ "Could not load the saved room.":"Không thể tải phòng đã lưu.",
  "Exploration":"Khám phá",
  "Settings":"Cài đặt",
  "Management":"Quản lý",

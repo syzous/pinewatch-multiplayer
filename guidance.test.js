@@ -26,9 +26,9 @@ test('level 2 explains Bronze in Vietnamese, opens research and returns to the s
  refreshGuidance()
  const [progress,location,one,two,action]=root.children
  assert.equal(progress.children[0].tag,'Keep')
- assert.equal(location.children[0].tag,'Hero')
- assert.equal(one.children[0].tag,'Wall')
- assert.equal(two.children[0].tag,'Food')
+ assert.equal(location.children[0].tag,'ResearchRange')
+ assert.equal(one.children[0].tag,'ResearchStone')
+ assert.equal(two.children[0].tag,'ResearchMeal')
  assert.match(uiText(progress.children[1].children[0].textContent),/Thời đồ đồng · 0 \/ 2 nghiên cứu/)
  assert.match(uiText(action.textContent),/Hội quán.*U/)
  assert.equal(ctx.s.research,undefined)

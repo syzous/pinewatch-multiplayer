@@ -285,3 +285,86 @@ test('ready filter reacts to other players spending and replenishing shared wood
   assert.equal(empty.hidden,wood>=8)
  }
 })
+
+test('kingdom silhouettes differ without colours or labels and animate independently',()=>{
+ const game=fs.readFileSync(require.resolve('./game.js'),'utf8')
+ const section=(src,start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)))
+ const {houses,courtHall,courtCitizen}=vm.runInNewContext(
+  section(game,'const courts=','const factions=')+
+  section(art,'const courtRows=','const armySlots=')+
+  section(art,'function courtCitizen','// In simulation ticks')+
+  ';({houses,courtHall,courtCitizen})',{
+   oval:(c,...args)=>c.ellipse(...args),stroke:(c,...args)=>c.line(...args)
+  })
+ function draw(key,kind,ms){
+  const ops=[]
+  const ctx=new Proxy({}, {get:(_,name)=>(...args)=>{
+   if(name!=='fillText')ops.push([name,...args.filter(a=>typeof a!=='string')])
+  }})
+  if(kind==='scout')courtCitizen(ctx,key,ms,true,false,false,false,0,true)
+  else courtHall(ctx,{faction:key,role:kind,bastion:kind==='tower',travel:ms/500},0,0,48,ms)
+  assert.equal(ops.filter(a=>a[0]==='save').length,ops.filter(a=>a[0]==='restore').length)
+  return JSON.stringify(ops)
+ }
+ for(const kind of ['capital','tower','supply','scout']){
+  assert.equal(new Set(houses.map(k=>draw(k,kind,0))).size,5)
+  for(const k of houses)assert.notEqual(draw(k,kind,0),draw(k,kind,450))
+ }
+})
+
+test('night bosses use distinct idle, held and release sprites',()=>{
+ const source=art.slice(art.indexOf('const bossAtlasKeys='),art.indexOf('function airborneStone('))
+ const {bossActor,keys}=vm.runInNewContext(source+';({bossActor,keys:bossAtlasKeys})',{
+  reduceNature:{matches:false},
+  figureSheet:texture=>({texture,tiles:Array.from({length:24},(_,i)=>[i,0,100,120])})
+ })
+ const frames=new Set()
+ const c={save(){},restore(){},translate(){},rotate(){},drawImage(sheet,x){frames.add(sheet+x)}}
+ for(const boss of keys){
+  for(const state of [{},{cast:{end:40}},{spellImpact:19}]){
+   assert.ok(bossActor(c,{boss,...state},100,0,20))
+  }
+ }
+ assert.equal(frames.size,48)
+})
+
+test('villagers only swing work tools at an active site or gathering job',()=>{
+ const tool=vm.runInNewContext(art.slice(art.indexOf('function workerTool('),art.indexOf('function workToolArt('))+';workerTool',
+  {workRadius:2,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)})
+ const b={id:12,x:0,y:0,hp:90,max:100,kind:'Mine'},s={build:[b]},u={x:1,y:0,workSite:12}
+ assert.equal(tool(u,s),'pick')
+ assert.equal(tool({...u,marching:true},s),undefined)
+ assert.equal(tool({...u,x:3},s),undefined)
+ assert.equal(tool({...u,fix:12},s),'hammer')
+ b.hp=100
+ assert.equal(tool({...u,fix:12},s),undefined)
+ for(const [k,name] of ['axe','pick','pick','bucket','basket'].entries()){
+  assert.equal(tool({job:{state:'Gathering',k}},s),name)
+  assert.equal(tool({job:{state:'Searching',k}},s),undefined)
+ }
+})
+
+test('upgrade bills show only shortages or the full affordable price',()=>{
+ const bill=vm.runInNewContext(client.slice(client.indexOf('const price=a=>'),client.indexOf('const affordable='))+client.slice(client.indexOf('function upgradeBill('),client.indexOf('function upgradePanel('))+';upgradeBill',
+  {goods:['Wood','Gold','Silver']})
+ assert.equal(bill([30,40,15],[29,55,10]),'Missing · 1 Wood · 5 Silver')
+ assert.equal(bill([30,40,0],[30,40,0]),'30 Wood · 40 Gold')
+})
+
+test('battle readout combines local hits, isolates heroes and heals, and resets on rewind',()=>{
+ const {view,record}=vm.runInNewContext(client.slice(client.indexOf('const battleReadout='),client.indexOf('function drawBattleReadout'))+';({view:battleReadout,record:recordBattle})')
+ const actors=['Guard','Guard','Hero','Imp','Guard'].map((kind,id)=>({o:{kind,id,x:0,y:0,hp:60,max:100,enemy:kind==='Imp'}}))
+ record(view,actors,10)
+ assert.equal(view.labels.length,0)
+ for(const {o} of actors)o.hp+=o.id===4?15:-10
+ record(view,actors,11)
+ record(view,actors,11)
+ assert.deepEqual(Array.from(view.labels,l=>l.delta),[-20,-10,-10,15])
+ assert.equal(view.impacts.size,4)
+ record(view,[],12)
+ record(view,actors,13)
+ assert.equal(view.labels.length,4)
+ record(view,actors,1)
+ assert.equal(view.labels.length,0)
+ assert.equal(view.impacts.size,0)
+})

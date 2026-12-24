@@ -35,7 +35,7 @@ function ageRows(state,hero,target,hall=false){
  const rows=[{art:'Keep',lv:state.build[0].lv,title:name+' · '+a.done+' / '+a.required+' projects completed',
   body:'Each age raises the building level cap. '+ages[a.current]+' Age · Lv '+ageCaps[a.current]+' → '+name+' · Lv '+ageCaps[target],
   progress:[a.done,a.required]}]
- rows.push({art:'Hero',title:a.nearby?'✓ Within research range':'Move within 3 tiles of the keep to start research.',
+ rows.push({art:'ResearchRange',title:a.nearby?'✓ Within research range':'Move within 3 tiles of the keep to start research.',
   body:'Complete any two projects per age. Research is shared by the whole team.'})
  if(target===3&&state.build[0].lv>=5){
   const levels=warehouseLevels(state)
@@ -123,7 +123,7 @@ function guideContent(context){
  }else if(context==='weather'){
   if(weatherFor(s).food<2&&s.protectedDay!==s.day)rows.push(...resourceAdvice(s,[0,0,0,4]))
  }else if(context==='talents'){
-  if(!p.points&&spentTalents(p)<talentCap)add('Ogre','Hero talents','Earn points at team levels 2, 5 and 8 or defeat a raid captain before dawn.')
+  if(!p.points&&spentTalents(p)<talentCap)add('TalentPoint','Hero talents','Earn points at team levels 2, 5 and 8 or defeat a raid captain before dawn.')
   if(spentTalents(p)&&dist(p,keep)>3)add('Keep','Return to keep','Return to the keep to refund points.',keep.lv)
  }else if(context==='trade'){
   if(!teamSoldiers().length)add('Barracks','No soldiers','Build a Barracks and wait for a guard to finish training.')
@@ -133,7 +133,6 @@ function guideContent(context){
  }else if(context==='village'){
   if(villagers(s).length>=villagerLimit(s))add('Warehouse','Expand storage for more beds','Each Warehouse level adds two beds.')
   else rows.push(...resourceAdvice(s,hireCost))
-  if(!hasMarket(s))add('Market','Market','Build a Market to unlock trading.')
  }
  if(target!=null&&target>age){
   rows.unshift(...ageRows(s,p,target))

@@ -196,3 +196,89 @@ test('scout intelligence belongs to its sponsor and expires after two more days'
  config({day:14,left:25,waves:1})
  assert.ok(!s.raid.orders.some(o=>o.role==='forager'))
 })
+
+test('battery moves through a breached lane before aiming a fresh shot at the keep',()=>{
+ const {s,advance,config}=setup()
+ config({day:20,damage:0})
+ s.raid.side=1
+ const keep=s.build[0],gate=s.build.find(o=>o.kind==='Gate'&&o.x===7&&o.y===0)
+ const gun={kind:'Ogre',enemy:true,id:-50,captain:true,battery:10,x:11,y:0,hp:1000,max:1000,cd:0}
+ s.units.push(gun)
+ gate.hp=1
+ advance(1)
+ assert.deepEqual(gun.marks,[{x:7,y:0}])
+ advance(40)
+ assert.equal(gate.hp,0)
+ const hp=keep.hp
+ advance(41)
+ assert.equal(keep.hp,hp)
+ assert.ok(gun.x<11)
+ for(let i=0;i<120&&!gun.rockfall;i++)advance(1)
+ assert.ok(gun.rockfall)
+ assert.ok(Math.hypot(gun.x,gun.y)<=4.5)
+ assert.equal(gun.rockfall-s.tick,40)
+ advance(39)
+ assert.equal(keep.hp,hp)
+ advance(1)
+ assert.ok(keep.hp<hp)
+})
+test('mortar splash respects keep range and intact gate cover',()=>{
+ for(const [y,blocked] of [[7,true],[4.4,true],[3,false]]){
+  const {s,advance,config}=setup()
+  config({day:20,damage:0})
+  const keep=s.build[0],hp=keep.hp
+  s.units.push({kind:'Ogre',role:'artillery',enemy:true,id:-51,storm:true,siegeMortar:true,x:0,y,hp:1000,max:1000,cd:0,marks:[{x:0,y:1}],rockfall:s.tick+1})
+  advance(1)
+  assert.equal(keep.hp===hp,blocked)
+ }
+})
+
+test('V59 forecasts cover each commander and omen once per cycle and survive roster changes',()=>{
+ const leaders=new Set(),omens=new Set()
+ for(let day=10;day<15;day++){
+  const {m,s,p}=setup()
+  m.configure(p,{day,night:0,left:20})
+  const {command,omen}=s.raid
+  leaders.add(command);omens.add(omen)
+  m.join(2)
+  m.configure(p,{night:1})
+  assert.equal(s.raid.omen,omen)
+  const leader=s.units.find(u=>u.captain)
+  assert.equal(leader.command,command)
+  const guard=s.units.filter(u=>u.escort===leader.id)
+  assert.ok([guard.some(u=>u.role==='breaker'),guard.some(u=>u.pursuer),
+   guard.some(u=>u.role==='forager'),guard.some(u=>u.beast==='Ram'),guard.some(u=>u.role==='artillery')][command])
+ }
+ assert.deepEqual([...leaders].sort(),[0,1,2,3,4])
+ assert.deepEqual([...omens].sort(),[0,1,2,3,4])
+})
+test('treasure commander pays once and interrupts the escort barrage',()=>{
+ const {m,p,s,advance}=setup()
+ m.configure(p,{day:20,night:1})
+ s.raid.omen=4
+ const leader=s.units.find(u=>u.captain),escort=s.units.find(u=>u.escort===leader.id)
+ Object.assign(leader,{x:p.x+.4,y:p.y,hp:1})
+ Object.assign(escort,{role:'artillery',rockfall:s.tick+30,marks:[{x:0,y:0}]})
+ const gold=s.bag[1],silver=s.bag[2]
+ m.input(1,{a:'Strike',x1:leader.x,y1:leader.y,target:leader.id})
+ advance(1)
+ assert.ok(s.raid.cleared)
+ assert.equal(escort.fallBack,s.tick+50)
+ assert.equal(escort.rockfall,undefined)
+ assert.ok(s.bag[1]>=gold+50&&s.bag[2]>=silver+12)
+ const after=s.bag.slice(1,3)
+ advance(3)
+ assert.deepEqual(s.bag.slice(1,3),after)
+})
+
+test('defensive rally assigns a common opening volley and manual orders release it',()=>{
+ const {m,p,s,input}=setup()
+ m.configure(p,{day:10,night:1,troops:2,count:6})
+ const archers=s.units.filter(u=>u.owner&&u.kind==='Archer')
+ input('Rally')
+ assert.equal(archers.length,6)
+ assert.ok(archers.every(u=>u.volleyAt===s.tick+24))
+ input('Hold',{ids:[archers[0].id],x1:0,y1:0})
+ assert.equal(archers[0].volleyAt,undefined)
+ assert.equal(archers[1].volleyAt,s.tick+24)
+})

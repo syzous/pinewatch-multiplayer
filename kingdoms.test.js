@@ -106,6 +106,9 @@ test('trade requires discovery, is shared daily and unlocks a persistent allianc
  const unknown=s.camps.find(o=>o.faction&&!m.publicView().camps.some(q=>q.id===o.id))
  order('RealmTrade',1,unknown.id)
  assert.equal(s.bag[2],50)
+ Object.assign(p,{x:c.x,y:c.y+4})
+ m.survey()
+ Object.assign(p,{x:0,y:2})
  m.step()
  order('RealmTrade');order('RealmTrade',2);order('Alliance')
  assert.equal(s.bag[2],42)
@@ -274,4 +277,197 @@ test('neutral guards move away from visitors and reserve hospitality for trading
  p.hp=50
  for(let i=0;i<20;i++)m.step()
  assert.equal(c.visitDay,s.day)
+})
+
+test('kingdom search sectors contain capitals and war practice shows their exact pins',()=>{
+ const m=world(),s=m.s
+ for(const contact of m.publicView().contacts){
+  const capital=s.camps.find(o=>o.id===contact.id)
+  assert.ok(Math.abs(capital.x-contact.sector[0]*16)<=8)
+  assert.ok(Math.abs(capital.y-contact.sector[1]*16)<=8)
+ }
+ s.warTrial=true
+ const view=m.publicView()
+ assert.equal(view.contacts.length,0)
+ assert.equal(view.camps.filter(o=>o.faction).length,s.camps.filter(o=>o.faction).length)
+})
+
+test('district occupation is continuous, interrupts food production and survives reload',()=>{
+ const m=world(),{s}=m,p=s.players[0]
+ const c=s.camps.find(c=>!c.peace&&c.town?.some(b=>b.kind==='Farm'))
+ const farm=c.town.find(b=>b.kind==='Farm')
+ const stand=b=>Object.assign(p,{x:b.x,y:b.y,hp:1000,auto:false})
+ c.warFood=9
+ stand(farm)
+ for(let i=0;i<50;i++)m.step()
+ stand({x:0,y:2});m.step()
+ stand(farm)
+ for(let i=0;i<60;i++)m.step()
+ assert.ok(!farm.disabled)
+ for(let i=0;i<21;i++)m.step()
+ assert.ok(farm.disabled)
+ assert.equal(c.warFood,0)
+ assert.deepEqual(match(Math.random,m.save()).s.camps.find(o=>o.id===c.id).town,c.town)
+})
+
+test('capitals build different projects, resume after saving and fortify over eight days',()=>{
+ let seed=871
+ const m=match(()=>((seed=seed*16807%2147483647)/2147483647),null,true,257)
+ m.join(1)
+ m.configure(m.s.players[0],{day:1,night:0,daySeconds:15,nightSeconds:10,left:15,waves:0,patrols:0,boss:0})
+ m.input(1,{start:true})
+ m.step()
+ const cities=m.s.camps.filter(c=>c.town)
+ assert.ok(cities.every(c=>c.town.length===2&&c.stage===0))
+ assert.ok(new Set(cities.map(c=>c.project.kind)).size>=3)
+ const saved=match(Math.random,m.save())
+ const peaceful=cities.find(c=>c.peace)
+ const city=saved.s.camps.find(c=>c.id===peaceful.id)
+ assert.deepEqual(city.project,peaceful.project)
+ const first=city.project.kind
+ saved.join(1)
+ saved.input(1,{start:true})
+ for(let i=0;i<3501;i++)saved.step()
+ assert.ok(city.town.some(b=>b.kind===first))
+ assert.ok(city.town.length>=6)
+ assert.equal(city.stage,7)
+ assert.equal(new Set(city.town.map(b=>[b.x,b.y].join(','))).size,city.town.length)
+})
+
+test('solo frontiers leave room for both fortress perimeters on every map size',()=>{
+ for(const size of [87,129,181,257])for(let i=1;i<=6;i++){
+  let seed=i*371
+  const m=match(()=>((seed=seed*16807%2147483647)/2147483647),null,false,size,0,null,true)
+  m.join(1)
+  const cities=m.s.camps.filter(c=>c.faction)
+  assert.equal(cities.length,5)
+  for(const c of cities){
+   assert.ok(Math.hypot(c.x,c.y)>=Math.max(22,Math.round((size-1)*.21)))
+   assert.ok(cities.every(d=>d===c||Math.hypot(c.x-d.x,c.y-d.y)>=16))
+  }
+  m.input(1,{start:true})
+  m.step()
+  const friendly=m.publicView().camps.filter(c=>c.peace)
+  assert.equal(friendly.length,2)
+  assert.ok(friendly.every(c=>c.project))
+ }
+})
+
+test('hostile gates stop a hero until breached and persist through reload',()=>{
+ const m=world(),{s}=m,p=s.players[0],c=s.camps[0]
+ s.camps=[c];s.units=[];s.build=s.build.filter(b=>b.kind==='Keep')
+ Object.assign(c,{x:0,y:8,stage:7,next:9999,defenders:2,town:[]})
+ Object.assign(p,{x:0,y:1,auto:false})
+ for(let i=0;i<20;i++)m.walkPractice(p,{x:0,y:1})
+ assert.ok(p.y<1.5)
+ m.input(1,{fire:true,x1:0,y1:2})
+ for(let i=0;i<120;i++)m.step()
+ assert.ok(Object.values(c.damageMap||{}).includes(-1))
+ for(let i=0;i<20;i++)m.walkPractice(p,{x:0,y:1})
+ assert.ok(p.y>2.5)
+ const loaded=match(Math.random,m.save())
+ assert.deepEqual(loaded.s.camps[0].damageMap,c.damageMap)
+})
+
+test('two players pay only once for a temporary truce and guards resume at expiry',()=>{
+ const m=world(),{s}=m,p=s.players[0],c=s.camps[0]
+ m.join(2)
+ Object.assign(p,{x:c.x,y:c.y+2})
+ m.survey()
+ s.bag[2]=30
+ for(const id of [1,2])m.input(id,{a:'Truce',target:c.id})
+ assert.equal(s.bag[2],18)
+ assert.equal(c.truceUntil,3)
+ assert.ok(c.peace)
+ m.configure(p,{day:3})
+ assert.ok(!c.peace)
+ assert.ok(s.units.filter(o=>o.camp===c.id).every(o=>!o.peace))
+})
+
+test('workers spend only their own stores and deliver crops to the capital',()=>{
+ const m=world(),{s}=m,c=s.camps.find(o=>o.peace)
+ m.step()
+ assert.equal(c.stores.wood,9)
+ assert.equal(c.stores.food,7)
+ assert.ok(c.crew.some(w=>w.type==='food'&&w.route.length))
+ for(let i=0;i<360;i++)m.step()
+ assert.ok(c.stores.food>7)
+})
+
+test('mine settlements pay their owner and lose their tower after annexation',()=>{
+ const m=world(),{s}=m,c=s.camps[0],mine=s.mines[0]
+ mine.domain=c.id
+ c.stores={wood:20,food:20,gold:0}
+ c.tech=3
+ s.tick=8*3000-1
+ m.step()
+ assert.equal(mine.hamlet.owner,c.id)
+ assert.equal(c.stores.gold,3)
+ const tower=s.units.find(u=>u.hamlet&&u.border===mine.id)
+ assert.ok(tower?.hp)
+ mine.domain=s.camps[1].id
+ m.step()
+ assert.ok(!tower.hp)
+})
+test('rivals form a coalition against the leading kingdom on day six',()=>{
+ const m=world(),{s}=m,c=s.camps[0]
+ c.holdings=3
+ s.tick=5*3000-1
+ m.step()
+ assert.equal(s.camps.filter(o=>o.coalitionTarget===c.id).length,2)
+})
+
+test('friendly and allied ramparts stop movement, allow gates and clear a newly built wall',()=>{
+ const m=world(),{s}=m,p=s.players[0],c=s.camps.find(o=>o.peace)
+ s.camps=[c];s.units=[];s.build=[s.build[0]]
+ Object.assign(c,{x:0,y:8,stage:7,town:[],next:9999})
+ for(const allied of [false,true]){
+  Object.assign(c,{peace:!allied,allied})
+  for(const x of [1,0]){
+   Object.assign(p,{x,y:1})
+   for(let i=0;i<18;i++)m.walkPractice(p,{x:0,y:1})
+   if(x)assert.ok(p.y<1.5)
+   else assert.ok(p.y>2.5)
+  }
+  Object.assign(p,{x:1,y:2})
+  m.step()
+  assert.notEqual(Math.round(p.y),2)
+  assert.ok(!c.damageMap)
+ }
+})
+
+test('peaceful barracks train after level three, stop when occupied and respect the cap',()=>{
+ const m=world(),{s}=m,c=s.camps.find(o=>o.peace)
+ const hall={kind:'Barracks',x:c.x+2,y:c.y}
+ c.town.push(hall)
+ c.level=3;c.stores={wood:15,food:30,gold:20}
+ const count=()=>s.units.filter(u=>u.hp&&u.camp===c.id).length
+ const initial=count()
+ for(let day=4;day<=20;day++){
+  hall.disabled=day===5
+  s.tick=(day-1)*3000-1
+  m.step()
+  assert.equal(c.defenders,count())
+  if(day<=5)assert.equal(count(),initial+1)
+ }
+ assert.ok(count()>initial+2&&count()<=14)
+})
+
+test('alarm calls sentries to a struck wall, leaves a reserve and expires',()=>{
+ const m=world(),{s}=m,p=s.players[0],c=s.camps[0]
+ s.camps=[c];s.units=[];s.build=[s.build[0]]
+ Object.assign(c,{x:0,y:8,stage:7,town:[],next:9999,defenders:7})
+ Object.assign(p,{x:1,y:1,auto:false,hp:1000,max:1000})
+ for(let i=0;i<7;i++)s.units.push({id:900+i,kind:i===0?'Archer':'Imp',enemy:true,faction:c.faction,camp:c.id,post:{x:0,y:8},x:1,y:i===0?5:8,hp:80,max:80,cd:0})
+ m.input(1,{fire:true,x1:1,y1:2})
+ m.step()
+ assert.ok(c.alarm?.until>s.tick)
+ assert.equal(s.units.filter(u=>u.watch?.alert).length,5)
+ assert.equal(s.units.filter(u=>u.camp===c.id&&u.watch?.reserve).length,2)
+ assert.ok(p.hp<1000)
+ m.input(1,{fire:false})
+ Object.assign(p,{x:0,y:-9})
+ for(let i=0;i<165;i++)m.step()
+ assert.ok(!c.alarm)
+ assert.ok(s.units.some(u=>u.watch&&!u.watch.alert&&!u.watch.reserve))
 })

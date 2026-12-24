@@ -2,9 +2,9 @@ const http=require('node:http'), fs=require('node:fs'),crypto=require('node:cryp
 const files=require('./assets')
 const root=__dirname
 let routePhase=0
-function createGame(size,network){
+function createGame(size,network,checkpoint=null){
  routePhase=(routePhase+31)%80
- return match(Math.random,null,process.env.PINEWATCH_DEV==='1',size,routePhase,network,true)
+ return match(Math.random,checkpoint,process.env.PINEWATCH_DEV==='1',size,routePhase,network,true)
 }
 const match=require(root+'/game'),{diff,wireSnapshot,wireUpdate}=require(root+'/sync')
 const zlib=require('node:zlib')
@@ -13,7 +13,60 @@ const validRoom=name=>/^[A-Z0-9]{5}$/.test(name||'')
 // A dropped player keeps their hero this long, so a reconnect or reload resumes the run.
 const grace=30000
 const resumes=(name,key)=>!!key&&users.get(key)?.name===name
-const full=(name,key)=>!resumes(name,key)&&(rooms.get(name)?.clients.size||0)>=match.partySize
+// Room files are private server data, outside the static asset allowlist.
+const path=require('node:path')
+const saveDir=process.env.PINEWATCH_SAVE_DIR||path.resolve('.pinewatch-rooms')
+const saveFile=name=>path.join(saveDir,name+'.json')
+const writes=new Map()
+function enqueue(name,task){
+ const pending=(writes.get(name)||Promise.resolve()).then(task).catch(err=>{
+  console.error('Room checkpoint failed',err.code||err.message)
+  return false
+ })
+ writes.set(name,pending)
+ pending.then(()=>{if(writes.get(name)===pending)writes.delete(name)})
+ return pending
+}
+function saveRoom(room){
+ const {game,name}=room
+ if(!game.s.started||game.s.over)return Promise.resolve(false)
+ const seats=Array.from(room.clients.values(),u=>[u.id,u.key])
+ const json='{"seats":'+JSON.stringify(seats)+',"game":'+game.save()+'}'
+ const file=saveFile(name)
+ room.nextSave=Date.now()+30000
+ return enqueue(name,async()=>{
+  await fs.promises.mkdir(saveDir,{recursive:true,mode:0o700})
+  await fs.promises.writeFile(file+'.tmp',json,{mode:0o600})
+  await fs.promises.rename(file+'.tmp',file)
+  room.savedAt=Date.now()
+  return true
+ })
+}
+function restoreRoom(name){
+ if(rooms.has(name))return
+ let data
+ try{data=fs.readFileSync(saveFile(name),'utf8')}
+ catch(err){if(err.code==='ENOENT')return;throw err}
+ const {game:checkpoint,seats}=JSON.parse(data)
+ const network={monitor}
+ const game=createGame(checkpoint.state.width,network,JSON.stringify(checkpoint))
+ const room={name,network,game,clients:new Map(),serial:++roomSerial,nextSave:Date.now()+30000}
+ for(const [id,key] of seats){
+  if(typeof key!=='string'||users.has(key)||room.clients.has(id)||!game.s.players.some(p=>p.id===id))throw Error('Invalid seat')
+  room.clients.set(id,{name,room,key,id,link:null,gone:0,seq:0,actions:20})
+ }
+ if(room.clients.size!==game.s.players.length)throw Error('Incomplete seats')
+ for(const u of room.clients.values())users.set(u.key,u)
+ rooms.set(name,room)
+}
+function releaseRoom(room){
+ for(const u of room.clients.values())users.delete(u.key)
+ rooms.delete(room.name)
+}
+function spareSeat(room){
+ return [...room.clients.values()].filter(u=>!u.link&&Date.now()-u.gone>grace).sort((a,b)=>a.gone-b.gone)[0]
+}
+const full=(name,key)=>!resumes(name,key)&&(rooms.get(name)?.clients.size||0)>=match.partySize&&!spareSeat(rooms.get(name))
 // A connection supplies send(text), busy(), ping(), close() and a silence timeout in ms;
 // SSE and WebSocket share everything else.
 function join(name,link,key,size){
@@ -36,9 +89,13 @@ function join(name,link,key,size){
  let room=rooms.get(name)
  if(!room){
   const network={monitor}
-  room={game:createGame(size,network),network,clients:new Map(),serial:++roomSerial}
+  room={name,nextSave:Date.now()+30000,game:createGame(size,network),network,clients:new Map(),serial:++roomSerial}
  }
- if(room.clients.size>=match.partySize)return null
+ if(room.clients.size>=match.partySize){
+  const expired=spareSeat(room)
+  if(!expired)return null
+  leave(expired)
+ }
  rooms.set(name,room)
  const id=Array.from({length:match.partySize},(_,i)=>i+1).find(i=>!room.clients.has(i))
  key=crypto.randomUUID()
@@ -51,6 +108,7 @@ function detach(user,link){
  if(!user||user.link!==link)return
  user.link=null;user.sentState=null;user.gone=Date.now();user.queue=[]
  user.room.game.connection(user.id,false)
+ if(![...user.room.clients.values()].some(c=>c.link))saveRoom(user.room)
 }
 function leave(user){
  if(!user||!users.delete(user.key))return
@@ -74,7 +132,7 @@ function receive(u,body){
    if(data.reset&&u.room.game.s.over){
     const old=u.room.game.s.players
     const g=u.room.game=createGame(u.room.game.s.width,u.room.network)
-    u.room.last=null
+    u.room.last=null;u.room.finished=false;u.room.savedAt=0
     for(const c of u.room.clients.values()){
      c.queue=[];c.sentState=null
      g.join(c.id)
@@ -104,6 +162,14 @@ function host(req,res){
  if(req.method==='POST'){
   const u=users.get(req.headers['x-player'])
   if(!u?.link)return end(403)
+  if(url.pathname==='/save-room'){
+   const room=u.room
+   if(!room.game.s.started||room.game.s.over)return end(409)
+   if(room.manual&&Date.now()-room.manual<3000)return end(429)
+   room.manual=Date.now()
+   saveRoom(room).then(ok=>end(ok?204:503))
+   return
+  }
   const source=u.link
   u.seen=Date.now()
   let body=''
@@ -113,6 +179,7 @@ function host(req,res){
  if(url.pathname==='/events'){
   const name=url.searchParams.get('room'),key=url.searchParams.get('key')
   if(!validRoom(name))return end(400)
+  try{restoreRoom(name)}catch{return end(503)}
   res.setHeader('Content-Type','text/event-stream')
   res.setHeader('Cache-Control','no-store, no-transform')
   res.setHeader('X-Accel-Buffering','no')
@@ -188,6 +255,7 @@ function upgrade(req,socket){
   ...deflate?['Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover']:[],'',''].join('\r\n'))
  socket.setNoDelay(true)
  socket.on('error',()=>socket.destroy())
+ try{restoreRoom(name)}catch{socket.end(frame(1,Buffer.from('{"saveError":true}')));return}
  if(full(name,player)){socket.end(frame(1,Buffer.from('{"full":true}')));return}
  let zip,out=[],pending=0
  if(deflate){
@@ -276,14 +344,19 @@ setInterval(()=>{
  for(const room of rooms.values()){
   const {game,clients}=room
   for(const u of [...clients.values()]){
-   if(!u.link&&now-u.gone>grace)leave(u)
-   else if(u.link&&now-u.seen>u.link.timeout)u.link.close()
+   if(u.link&&now-u.seen>u.link.timeout)u.link.close()
   }
   // Expire disconnected slots on wall time, but never simulate an empty room.
   // Backpressured links are still connected and must continue to advance.
   let connected=false
   for(const u of clients.values())if(u.link){connected=true;break}
-  if(!connected)continue
+  if(!connected){
+   if(!writes.has(room.name)&&[...clients.values()].every(u=>now-u.gone>grace)){
+    if(!game.s.started||game.s.over||room.savedAt>=Math.max(...Array.from(clients.values(),u=>u.gone)))releaseRoom(room)
+    else if(now>=room.nextSave)saveRoom(room)
+   }
+   continue
+  }
   for(let u of clients.values()){
    u.actions=Math.min(20,u.actions+1)
    if(u.queue?.length)game.input(u.id,u.queue.shift())
@@ -298,6 +371,10 @@ setInterval(()=>{
   room.network.routeMs=room.network.rebuilds=0
   const stepStarted=monitor&&performance.now()
   game.step()
+  if(game.s.over&&!room.finished){
+   room.finished=true
+   enqueue(room.name,()=>fs.promises.rm(saveFile(room.name),{force:true}))
+  }else if(game.s.started&&!game.s.over&&now>=room.nextSave)saveRoom(room)
   const stepMs=monitor&&performance.now()-stepStarted
   if(monitor)stepCost+=stepMs
   // Clients reconcile predicted movement against the last input the server applied.

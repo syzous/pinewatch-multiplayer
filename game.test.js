@@ -138,11 +138,12 @@ test('opening and short nights skip reserves, while late captain health levels o
  assert.ok(raid(100).hp>raid(9).hp)
  assert.equal(raid(500).hp,raid(9999).hp)
 })
-test('night 101 defeats a starter fortress but remains survivable with upgrades',()=>{
+test('night 101 overwhelms passive light defenses but a fortified garrison can survive',()=>{
  const runDefense=require('./balance')
  assert.equal(runDefense(1,0,101).survived,false)
  for(const n of [1,4]){
-  const outcome=runDefense(n,4,101)
+  assert.equal(runDefense(n,4,101).survived,false)
+  const outcome=runDefense(n,4,101,730,1,true)
   assert.ok(outcome.survived)
   assert.ok(outcome.lost>0)
  }

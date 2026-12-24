@@ -303,3 +303,152 @@ test('the fourth opening patrol arrives as a pair on adjacent tiles',()=>{
  assert.equal(batch.length,2)
  assert.ok(Math.hypot(batch[0].x-batch[1].x,batch[0].y-batch[1].y)<1.2)
 })
+
+test('night ten warns for six seconds, splits the garrison and sends combined arms',()=>{
+ const {m,p,s,advance}=team(4)
+ m.configure(p,{day:10,night:1,damage:0,enemyDamage:0})
+ advance(119)
+ assert.ok(!s.raid.push)
+ advance(1)
+ const {at,sides}=s.raid.push
+ assert.equal(at-s.tick,120)
+ assert.equal(new Set(sides).size,2)
+ m.input(1,{a:'Rally',front:'push'})
+ const posts=s.units.filter(u=>u.kind==='Guard').map(u=>u.post)
+ assert.ok(posts.some(a=>posts.some(b=>Math.hypot(a.x-b.x,a.y-b.y)>=6)))
+ advance(119)
+ assert.ok(!s.units.some(u=>u.storm))
+ advance(1)
+ const wave=s.units.filter(u=>u.storm)
+ for(const u of wave){
+  const base=['shield','breaker'].includes(u.role)?225:140
+  assert.equal(u.max,5*(base+8*9))
+ }
+ assert.deepEqual(new Set(wave.map(u=>u.front)),new Set(sides))
+ for(const role of ['shield','breaker','artillery','mender'])assert.ok(wave.some(u=>u.role===role))
+ assert.ok(!s.raid.push)
+})
+test('siege pushes respect early nights, disabled waves and party disconnects',()=>{
+ for(const [day,waves] of [[9,1],[10,0],[10,1]]){
+  const {m,p,s,advance}=team(6)
+  m.configure(p,{day,night:1,waves,damage:0,enemyDamage:0})
+  advance(120)
+  if(day===10&&waves){
+   assert.equal(s.raid.push.sides.length,3)
+   for(let i=2;i<=6;i++)m.connection(i,false)
+   advance(1)
+   assert.equal(s.raid.push.sides.length,1)
+  }else assert.ok(!s.raid.push)
+ }
+})
+
+test('night ten warlord leads movement, locks aim and replans after a miss',()=>{
+ const {m,s,p,b,advance}=siegeTest(10,0)
+ Object.assign(p,{x:19,y:16})
+ m.input(1,{x:1,y:0})
+ advance(11)
+ const cast=b.cast
+ assert.equal(cast.tactic,'intercept')
+ assert.ok(cast.marks[0].x>p.x+1.9)
+ const hp=p.hp
+ m.input(1,{x:-1,y:0})
+ advance(cast.end-s.tick)
+ assert.equal(p.hp,hp)
+ assert.ok(b.cast.repeat)
+ assert.ok(b.cast.marks[0].x<p.x)
+ assert.ok(cast.marks[0].x>21)
+})
+test('tower disruption waits for impact and disables firing for four seconds',()=>{
+ const {s,b,advance}=siegeTest(10,0)
+ const tower=s.build.find(o=>o.kind==='Tower')
+ Object.assign(tower,{x:20,y:16,cd:45})
+ const hp=tower.hp
+ advance(11)
+ assert.equal(b.cast.tactic,'disrupt')
+ advance(b.cast.end-s.tick-1)
+ assert.equal(tower.hp,hp)
+ advance(1)
+ assert.ok(tower.hp<hp)
+ assert.equal(tower.cd,80)
+ assert.ok(b.exposedUntil>s.tick)
+})
+
+test('siege preview links open the requested night and spawn its boss',()=>{
+ const client=require('node:fs').readFileSync(require.resolve('./client'),'utf8')
+ const startup=client.slice(0,client.indexOf('function saveSolo'))
+ for(const [day,boss] of [[10,'warlord'],[20,'lich'],[50,'titan']]){
+  const game=require('node:vm').runInNewContext(startup+'\nopenMatch()',{
+   match,URLSearchParams,location:{search:'?server=1&siege=1&day='+day},
+   room:null,tutorialMode:false,survivalMode:false,nightStart:false,siegeStart:true
+  })
+  assert.equal(game.s.day,day)
+  const army=game.s.units.filter(u=>u.owner&&!u.enemy&&!u.period)
+  assert.equal(army.length,day===10?8:day===20?40:52)
+  if(day>=20)assert.equal(army.filter(u=>u.kind==='Healer').length,4)
+  if(day===20){
+   assert.equal(game.s.build.filter(b=>b.period).length,11)
+   assert.ok(army.every(u=>u.source&&u.lv===3))
+  }
+  assert.ok(game.s.night&&game.s.siegeTrial&&!game.s.started)
+  game.input(1,{x:1})
+  for(let i=0;i<361;i++)game.step()
+  assert.equal(game.s.units.find(u=>u.kind==='King')?.boss,boss)
+ }
+})
+
+test('night 20 solo escalates to three fronts and rewards intercepting supplies',()=>{
+ for(const cleared of [false,true]){
+  const {m,p,s,advance}=team(1)
+  m.configure(p,{day:20,night:1,damage:0,enemyDamage:0})
+  s.raid.cleared=cleared
+  advance(120)
+  assert.equal(s.raid.push.sides.length,cleared?1:2)
+  advance(120)
+  const mortars=s.units.filter(u=>u.siegeMortar)
+  assert.equal(mortars.length,cleared?1:2)
+  assert.ok(mortars.every(u=>u.role==='artillery'))
+  advance(260)
+  assert.equal(s.raid.push.sides.length,cleared?1:3)
+ }
+})
+
+test('help calls identify the caller, use server coordinates and expire after seven seconds',()=>{
+ const {m,p,s,advance}=team(2)
+ m.input(1,{a:'Ping',help:true,x1:20,y1:20})
+ m.input(2,{a:'Ping',x1:4,y1:3})
+ assert.deepEqual(m.publicView().pings,[{id:1,x:p.x,y:p.y,help:true,end:140},{id:2,x:4,y:3,end:140}])
+ advance(140)
+ assert.equal(s.pings.length,0)
+})
+
+test('late shrine guardians gain siege protection and retain wound share on reconnect',()=>{
+ for(const day of [10,20,50]){
+  const {m,p,s}=team(1)
+  m.configure(p,{day,night:0})
+  const site=s.shrines[0]
+  site.found=true
+  Object.assign(p,{x:site.x,y:site.y})
+  m.input(1,{a:'Challenge'})
+  const boss=s.units.find(u=>u.kind==='Guardian'&&u.shrine===site.index)
+  assert.equal(boss.siegeTier||0,Math.log2(day/10))
+  if(day===10)assert.equal(boss.max,825)
+  else assert.ok(boss.max>1600)
+  const hp=boss.hp=Math.floor(boss.max*.4)
+  m.join(2)
+  assert.ok(boss.hp>hp)
+  m.connection(2,false)
+  assert.equal(boss.hp,hp)
+ }
+})
+
+test('day 20 veteran growth preserves wounds and avoids double scaling storm troops',()=>{
+ const {m,s,p,advance}=team(1)
+ m.configure(p,{day:20,night:0,damage:0,enemyDamage:0})
+ const unit={id:-23,kind:'Ogre',enemy:true,x:13,y:0,max:100,hp:50,cd:50,role:'shield'}
+ const storm={...unit,id:-24,storm:true}
+ s.units.push(unit,storm)
+ advance(3)
+ assert.equal(unit.max,204)
+ assert.equal(unit.hp,102)
+ assert.ok(storm.max<105)
+})

@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 57 • 16 Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 61 • 16 Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -59,7 +59,10 @@ dialog:has(#overview){width:min(820px,96vw);background:#10373b}
 #actions.talents{grid-template-columns:1fr}
 #actions.talents button{display:flex;text-align:left;justify-content:flex-start;gap:15px}
 #actions.talents canvas{margin:0;width:55px}
-#actions.talents button:disabled{opacity:.65}
+#actions.talents button:disabled{opacity:1;background:#193a42;cursor:default}
+#actions.talents button:disabled b{color:#e6cf9b}
+#actions.talents button:disabled small{color:#b2cbc8}
+dialog:has(#heroSheet) #actions button:first-child canvas{display:block;width:38px}
 #journeyBoard{display:grid;gap:7px;padding:14px;background:#092d34;border:1px solid #c5ab6a;border-radius:15px;margin-bottom:16px}
 #journeyBoard header{display:flex;justify-content:space-between;color:#ffdf91;gap:10px;flex-wrap:wrap}
 #journeyBoard p{margin:4px 0;font-size:14px}
@@ -446,6 +449,175 @@ dialog:has(#buildGroups){width:min(930px,96vw);padding:18px}
 .worldBrief b,.worldBrief summary{color:#ffda88;font-weight:bold}
 .worldBrief summary{cursor:pointer}
 .comboHint{font-size:13px;color:#c4f9e9;border-top:1px solid #97e8d055;padding:6px 0}
+#partyGuide{right:18px;bottom:180px;color:#bdff92;font-size:13px;z-index:4}
+#partyGuide[hidden]{display:none}
+#partyGuide.urgent{color:#ffcfac;border-color:#ff985d;background:#622e24}
+#mapPlayers{max-height:180px;overflow:auto;display:grid;gap:4px}
+#mapPlayers button,#callHelp{width:100%;min-height:33px;justify-content:flex-start;padding:6px 9px;font-size:12px;overflow-wrap:anywhere}
+#callHelp{margin-top:6px;color:#ffd891}
+/* Command panels */
+#panel{max-height:94dvh;overscroll-behavior:contain;scrollbar-color:#65918a #103339}
+#panel #close{position:sticky;top:0;z-index:3;width:36px;height:36px;padding:0}
+#panel h2{padding-right:42px;min-height:36px}
+#panel:has(:is(.talents,.squadActions)){width:690px}
+#panel:has(#provisions){width:510px}
+#panel:has(:is(.talents,.squadActions,#provisions,#economy,#strategy)){padding:18px;font-size:14px}
+#panel :is(#ledger,#strategy) details,#panel section>details{margin:8px 0;color:#c7e1df;font-size:13px}
+#panel summary{cursor:pointer;color:#9ce4d4;padding:5px 0}
+#panel summary:hover{color:#ffda88}
+#actions:is(.squadActions,.talents){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#actions.squadActions{grid-template-columns:repeat(3,minmax(0,1fr))}
+#actions.squadActions h3{grid-column:1/-1;margin:4px 0 0;color:#ffda88;font:700 16px Georgia;border-bottom:1px solid #8fc3be44;padding-bottom:4px}
+#actions:is(.squadActions,.talents) button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:9px;padding:10px;font-size:14px;border-radius:12px;line-height:1.35}
+#actions:is(.squadActions,.talents) small{color:#c6e5de;font-size:12px;margin-top:3px}
+#actions:is(.squadActions,.talents) canvas{width:38px;margin:0;flex:none}
+#actions.squadActions .promotion{grid-column:span 2}
+#actions.squadActions .current{border-color:#ffd580;background:#205e56}
+.formationDiagram{display:grid;grid-template:repeat(3,7px)/repeat(3,7px);gap:3px;padding:3px}
+.formationDiagram i{border-radius:50%;background:#ffdb93}
+#actions.talents button>div{flex:1}
+#actions.talents button>div:after{content:"";display:block;height:5px;margin-top:8px;border-radius:4px;background:repeating-linear-gradient(90deg,transparent 0 calc(33.333% - 3px),#29545a calc(33.333% - 3px) 33.333%),linear-gradient(90deg,#ffda88 calc(var(--rank)*100%/3),#123438 0)}
+#talentStatus,#provisions{padding:12px;background:#0c2d32;border-radius:10px;line-height:1.8}
+.talents+.choices{margin:12px 0 6px}
+#mealGap{color:#ffb28e;margin-top:8px}
+#panel :is(#planFarm,#reserveGold){width:100%;font-size:14px}
+#panel #planFarm:enabled{background:#ffce7d;color:#17353c}
+#panel:has(#economy){width:850px}
+#ledger{align-items:start}
+#ledger #deals+h3{margin-top:14px;border-top:1px solid #ffffff30;padding-top:12px}
+#assignments{max-height:30vh;overflow:auto}
+#overviewBtn{font-size:13px;margin-top:12px}
+#panel:has(#strategy){width:960px}
+#strategy{grid-template-columns:minmax(0,1fr) minmax(300px,38%);gap:14px}
+#overview{align-self:start;margin:0 auto;width:min(100%,70dvh)}
+#strategy aside{min-width:0;background:#0b2c33;border-radius:12px;padding:10px}
+#mapNav{display:flex;gap:4px;margin-bottom:10px}
+#mapNav button{flex:1;font-size:12px;padding:7px 3px;margin:0;border-radius:8px;white-space:normal}
+#mapNav button[aria-pressed=true]{background:#ffcf81;color:#14363b}
+#mapPages{max-height:calc(70dvh - 74px);overflow:auto;overscroll-behavior:contain;padding-right:6px;overflow-wrap:anywhere}
+#strategy #raidInfo{color:#d3e8e2;line-height:1.7}
+#strategy #raidTitle{color:#ffba87}
+@media(max-width:720px){
+ #strategy{grid-template-columns:1fr}
+ #overview{width:min(100%,42dvh)}
+ #mapPages{max-height:32dvh}
+ #actions.squadActions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:550px){
+ #actions:is(.talents,.squadActions){grid-template-columns:1fr}
+ #actions.squadActions .promotion{grid-column:auto}
+ #stores>div{grid-template-columns:28px 1fr;padding:6px}
+ #stores canvas{width:28px}
+}
+/* Keep council navigation outside the live report scroll area. */
+#panel:has(#councilBody){width:800px;padding:18px;font-size:14px}
+#councilNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
+#councilNav button{font-size:14px;white-space:normal;padding:9px 4px;margin:0;border-radius:10px}
+#councilNav button[aria-pressed=true]{background:#ffcf81;color:#14363b}
+#voteTimer:not(:empty),#eventMark:not(:empty){margin-left:5px;color:#ffda88}
+#councilNav [aria-pressed=true] span{color:#754119}
+#councilPages{height:min(475px,calc(90dvh - 155px));overflow:auto;overscroll-behavior:contain;scrollbar-color:#65918a #103339}
+#councilPages>div>article:first-child{margin-top:0}
+#councilPages article>b{display:block;font:700 18px Georgia;margin-bottom:7px}
+#councilPages small{line-height:1.5;font-size:13px}
+#councilPages #ballot button{padding:10px;white-space:normal;font-size:14px}
+#councilPages #ballot canvas{width:44px;height:44px}
+#councilPages #ballot small{font-size:11px}
+#councilPages summary{font-weight:bold}
+#councilPages .worldBrief{padding:9px 12px}
+#councilPages .realmGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+#councilPages .realm{background:#21494e;border-radius:10px;padding:12px}
+#councilPages .realm button{background:#10353d}
+#eventStatus{color:#9ce4d4}
+#resolveEvent:enabled{background:#ffcf81;color:#14363b}
+#councilScout article>div{padding:6px 0;border-top:1px solid #ffffff20}
+@media(max-width:580px){
+ #councilNav,#councilPages .realmGrid{grid-template-columns:1fr 1fr}
+ #councilPages .realmGrid{grid-template-columns:1fr}
+ #councilPages{height:max(135px,calc(90dvh - 215px))}
+}
+/* Keep the middle of the battlefield clear. */
+.playHud #team{top:14px;right:12px;gap:5px}
+.playHud #team button{padding:6px 10px;min-height:38px;font-size:13px}
+.playHud #time,.playHud #bag{top:12px;height:46px}
+.playHud #time{left:12px;min-width:136px;font-size:14px}
+.playHud #bag{gap:13px;padding:4px 12px}
+.playHud #bag canvas{width:32px;height:32px}
+.playHud #bag span{font-size:14px}
+#settingsDock{position:relative}
+#settingsList:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:6px;position:absolute;right:0;top:46px;padding:10px;border-radius:12px;background:#102f36;box-shadow:0 6px 20px #05192488;width:216px}
+.playHud #team:has(#settingsList:not([hidden])){z-index:8}
+#commandDock{top:70px;left:12px;flex-direction:column;align-items:flex-start;gap:7px;max-width:235px;pointer-events:none}
+#commandDock button{pointer-events:auto;position:static;zoom:1;min-width:0;max-width:100%;min-height:34px;padding:7px 10px;font-size:13px;line-height:1.35;text-align:left}
+#commandDock button[hidden],#commandDock #danger:empty{display:none}
+#commandDock #danger{position:static;zoom:1;padding:6px 10px}
+#commandDock #commandToggle{color:#ffdb92;gap:9px;min-width:136px;justify-content:flex-start}
+#commandToggle:after{content:'▾';margin-left:auto}
+#commandToggle[aria-expanded=true]:after{content:'▴'}
+#offerDot{color:#85f4cb;font-size:11px}
+#commandDock:has(#commandList[hidden]) :is(#campaign:not(.siege),#council:not(.voting):not(.eventLive),#trade:not(.active)){display:none}
+#commandDock:has(#commandList:not([hidden])){background:#102f36fa;box-shadow:0 8px 24px #07191d66;border:1px solid #69938e;border-radius:15px;padding:10px;width:235px;max-height:calc(100dvh - 92px);overflow-y:auto;pointer-events:auto;z-index:7}
+#commandList:not([hidden]),#management{display:contents}
+#commandDock:has(#commandList:not([hidden])) button{width:100%;justify-content:flex-start;border-radius:9px;background-color:#22494f}
+#commandDock b{font-size:12px;margin:6px 4px 0;color:#98d9c9}
+#commandDock canvas{width:30px;height:30px}
+#commandDock small{font-size:11px}
+.playHud #supply{top:70px;right:12px;padding:6px 10px;font-size:12px;gap:6px}
+.playHud #supply canvas{width:25px;height:25px}
+.playHud #supply progress{height:5px;margin:1px 0}
+.playHud #orders{right:12px;top:134px;gap:7px;max-width:245px}
+.playHud #orders button{min-height:32px;max-width:100%;padding:6px 9px;font-size:12px}
+.playHud #raid{order:-1;min-width:0}
+.playHud #raid canvas{width:32px;height:32px}
+.playHud #life{left:12px;bottom:12px;padding:8px 10px;line-height:19px}
+.playHud #life div{gap:6px;white-space:nowrap;font-size:12px}
+.playHud #life section{width:160px}
+.playHud #map{bottom:12px;right:12px}
+.playHud #bar{bottom:12px;gap:3px;max-width:calc(100% - 390px);overflow-x:auto}
+.playHud #bar button{min-width:60px;padding:6px;font-size:12px}
+.playHud #hint{bottom:108px}
+@media(max-width:1220px){
+ .playHud #bag small,.playHud #settingsToggle span{display:none}
+ .playHud #bag span{display:flex;gap:4px}
+ .playHud #bag{gap:10px}
+ .playHud #bag canvas{width:27px;height:27px}
+ .playHud #bar button{min-width:54px;padding-inline:5px}
+}
+@media(max-width:1060px){
+ .playHud #bar{max-width:calc(125vw - 390px)}
+ .playHud #bag{gap:7px}
+ .playHud #bag span{font-size:13px}
+ .playHud #bag canvas{width:24px;height:24px}
+}
+@media(max-width:850px){
+ .playHud #bar{max-width:calc(153vw - 250px);left:auto;right:12px;transform:none}
+ .playHud #hint{left:50%}
+}
+@media(max-width:560px){
+ .playHud #bag{top:64px;max-width:148vw;overflow:auto}
+ .playHud #supply,#commandDock{top:120px}
+ .playHud #orders{top:184px}
+ .playHud #bar{max-width:147vw}
+ .playHud #life{bottom:111px}
+ .playHud #hint{display:none}
+}
+#settingsList #sound:after{content:"Sound"}
+#settingsList #help:after{content:"Help"}
+#settingsList #language:after{content:"Tiếng Việt"}
+html:lang(vi) #settingsList #sound:after{content:"Âm thanh"}
+html:lang(vi) #settingsList #help:after{content:"Trợ giúp"}
+html:lang(vi) #settingsList #language:after{content:"English"}
+.playHud #settingsList #language{font-size:12px}
+.playHud #bag{max-width:calc(100vw - 510px);overflow-x:auto;scrollbar-width:thin}
+@media(max-width:1220px){.playHud #bag{max-width:calc(100vw - 410px)}}
+@media(max-width:1060px){.playHud #bag{max-width:calc(125vw - 410px)}}
+@media(max-width:850px){.playHud #bag{max-width:calc(153vw - 410px)}}
+@media(max-width:560px){.playHud #bag{max-width:148vw}}
+/* The whole card is a single hit target, including both native progress bars. */
+#life *{pointer-events:none}
+#life #hudTrophy[hidden]{display:none}
+#life #hudTrophy{font-size:12px}
+#life:hover,#life:focus-visible{border-color:#ffcf7b;background:#205159}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -454,8 +626,13 @@ dialog:has(#buildGroups){width:min(930px,96vw);padding:18px}
 <button class=float id=trade hidden><span><span id=tradeName>Caravans</span><small id=tradeDetail>Sightings · V</small><progress id=wagonHP max=200 hidden></progress></span></button>
 <button id=council class=float>✦ Fortress council · K</button><div id=danger class="float box"></div>
 <button id=campaign class=float><span><span id=campaignTitle>The Last Beacon</span><small id=campaignState>Objectives · J</small></span></button>
-<div id=team class=float><button id=pause title="Pause and save (P)" aria-label="Pause and save">Ⅱ</button><button id=party>Party 1/16</button><button id=sound aria-label="Sound settings">♫</button><button id=dev hidden title="Developer controls (F2)">Dev</button><button id=language translate=no type=button>EN</button><button id=help title="Controls">?</button></div>
-<div id=life class="float box"></div><div id=hint class=float></div><div id=bar class="float box"></div>
+<button id=partyGuide class=float translate=no hidden></button><div id=team class=float><button id=pause title="Pause and save (P)" aria-label="Pause and save">Ⅱ</button><button id=party>Party 1/16</button><button id=sound aria-label="Sound settings">♫</button><button id=dev hidden title="Developer controls (F2)">Dev</button><button id=language translate=no type=button>EN</button><button id=help title="Controls">?</button></div>
+<div id=life class="float box" role=button tabindex=0 aria-keyshortcuts="H"><section>
+ <div id=heroMeter><b id=hudHero></b><span id=hudXP></span></div>
+ <div id=hudTrophy hidden></div>
+ <div><b>Hero</b><span id=heroHealth></span></div><progress id=heroHealthBar></progress>
+ <div><b>Keep</b><span id=keepHealth></span></div><progress id=keepHealthBar></progress>
+</section></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=51></script><script src=i18n.js?v=1></script><script src=game.js?v=51></script><script src=art.js?v=51></script><script src=night.js?v=51></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=1></script><script src=client.js?v=51></script></html>
+<script src=vi.js?v=61></script><script src=i18n.js?v=1></script><script src=game.js?v=61></script><script src=art.js?v=61></script><script src=night.js?v=61></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=1></script><script src=client.js?v=61></script></html>

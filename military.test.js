@@ -196,3 +196,51 @@ test('advanced recruits keep their company and gain distinct combat roles',()=>{
   assert.ok(recruit(kind,plan,range)[0]>0)
  }
 })
+
+test('right-click hero attack locks a moving enemy and stops at weapon range',()=>{
+ for(const gun of [true,false]){
+  const {s,input,step}=academy(),p=s.players[0]
+  Object.assign(p,{x:0,y:0,gun})
+  const decoy=foe(s,p,1),target=foe(s,p,7,{hp:5000,max:5000})
+  input(1,{a:'Assault',target:target.id,ids:[]})
+  for(let i=0;i<80;i++)step()
+  const range=gun?6:1.35
+  assert.ok(target.hp<5000)
+  assert.equal(decoy.hp,500)
+  assert.ok(target.x-p.x<range&&target.x-p.x>range-.2)
+  target.x+=2
+  for(let i=0;i<25;i++)step()
+  assert.ok(target.x-p.x<range&&target.x-p.x>range-.2)
+  input(1,{x:-1})
+  step()
+  assert.ok(!p.approach)
+ }
+})
+test('mixed assault stops archers behind melee and keeps the hero stationary',()=>{
+ const {s,input,step}=academy(),p=s.players[0]
+ const squad=['Guard','Archer'].map((kind,i)=>({id:700+i,owner:1,kind,x:0,y:2,hp:100,max:100,cd:0,lv:1}))
+ s.units.push(...squad)
+ const target=foe(s,squad[0],7,{hp:5000,max:5000})
+ const x=p.x
+ input(1,{a:'Assault',ids:[700,701],target:target.id})
+ for(let i=0;i<65;i++)step()
+ assert.equal(p.x,x)
+ assert.ok(squad.every(u=>u.attack>0))
+ assert.ok(target.x-squad[0].x>1&&target.x-squad[0].x<1.3)
+ assert.ok(target.x-squad[1].x>4.8&&target.x-squad[1].x<5)
+ target.hp=0
+ step()
+ assert.ok(squad.every(u=>!u.assault))
+})
+
+test('following soldiers reserve distinct destinations around blocked formation slots',()=>{
+ const {s,input,step}=academy(),p=s.players[0]
+ Object.assign(p,{x:0,y:0,heading:{x:1,y:0},formation:'Line'})
+ const group=Array.from({length:5},(_,i)=>({kind:'Guard',owner:1,id:800+i,x:4,y:0,hp:100,max:100,lv:1,cd:0}))
+ s.units.push(...group)
+ input(1,{a:'Follow',x1:0,y1:0,ids:group.map(g=>g.id)})
+ step()
+ const goals=group.map(g=>g.path.at(-1))
+ assert.ok(goals.every(Boolean))
+ assert.equal(new Set(goals.map(o=>o.x+','+o.y)).size,5)
+})

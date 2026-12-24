@@ -1,7 +1,7 @@
 // Run the real simulation with repeatable late-game loadouts. Setup materials
 // stand in for earlier days. No resources or units are granted during the run.
 const match=require('./game')
-function runDefense(players,upgrades,day,seed=730,nights=1){
+function runDefense(players,upgrades,day,seed=730,nights=1,fortified=false){
  const game=match(()=>((seed=seed*16807%2147483647)/2147483647))
  const {s}=game,keep=s.build[0]
  for(let id=1;id<=players;id++)game.join(id)
@@ -12,6 +12,9 @@ function runDefense(players,upgrades,day,seed=730,nights=1){
  if(upgrades){
   s.studies=upgrades>=3||nights>1?[0,1,2,3]:[0,2]
   s.bag=[5000,5000,1000,500,500]
+  if(fortified){
+   for(let x=-5;x<=5;x++)for(const y of [-3,3])game.input(1,{a:'Tower',x1:x,y1:y})
+  }
   for(const b of s.build){
    if(b===keep||b.kind==='Tower')improve(b,upgrades)
    if(upgrades>=3&&['Gate','Wall'].includes(b.kind))game.input(1,{a:'Reinforce',target:b.id})
@@ -20,7 +23,15 @@ function runDefense(players,upgrades,day,seed=730,nights=1){
    p.gun=true
    game.configure(p,{level:10,blade:1+upgrades,Bow:Math.min(4,upgrades),Armor:3,Shield:3})
   }
-  game.configure(hero,{troops:2,count:upgrades*2,Archers:3,Guards:3})
+  game.configure(hero,{troops:2,count:fortified?16:upgrades*2,Archers:3,Guards:3})
+  if(fortified)for(let i=0;i<3;i++)game.configure(hero,{troops:2,count:12})
+  if(fortified){
+   for(const ally of s.players.slice(1))game.configure(ally,{troops:2,count:16})
+   for(const u of s.units)if(u.owner&&u.kind==='Archer'){
+    u.lv=4;u.company='Hawkeye Lodge';u.veteran=true
+   }
+   game.configure(hero,{Archers:4})
+  }
   if(nights>1){
    for(const [a,x1,y1] of [['Farm',-2,1],['Lodge',2,1],['Sawmill',2,2],['Workshop',-2,2],['Chapel',2,0]]){
     game.input(1,{a,x1,y1})

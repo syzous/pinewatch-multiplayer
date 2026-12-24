@@ -27,10 +27,111 @@ function enqueue(name,task){
  pending.then(()=>{if(writes.get(name)===pending)writes.delete(name)})
  return pending
 }
-function saveRoom(room){
+// Recovery secrets survive socket key rotation. Legacy rooms derive one per seat.
+function recovery(key){
+ return crypto.createHash('sha256').update('pinewatch-seat:'+key).digest('hex').slice(0,24)
+}
+async function history(name){
+ const files=await fs.promises.readdir(saveDir)
+ return files.filter(f=>f.startsWith(name+'-')&&f.endsWith('.backup.json')).sort().reverse()
+}
+async function archive(name,json){
+ const file=name+'-'+Date.now()+'-'+crypto.randomBytes(4).toString('hex')+'.backup.json'
+ await fs.promises.writeFile(path.join(saveDir,file+'.tmp'),json,{mode:0o600})
+ await fs.promises.rename(path.join(saveDir,file+'.tmp'),path.join(saveDir,file))
+ const auto=(await history(name)).filter(f=>/^[A-Z0-9]{5}-\d{13}-/.test(f))
+ for(const old of auto.slice(12))await fs.promises.unlink(path.join(saveDir,old))
+}
+// Exports contain private seats. Only the originating installation can read them.
+function vaultKey(){
+ const file=path.join(saveDir,'.vault')
+ try{fs.writeFileSync(file,crypto.randomBytes(32),{flag:'wx',mode:0o600})}
+ catch(e){if(e.code!=='EEXIST')throw e}
+ return fs.readFileSync(file)
+}
+function pack(data){
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',vaultKey(),iv)
+ const body=Buffer.concat([cipher.update(JSON.stringify(data)),cipher.final()])
+ return Buffer.concat([iv,cipher.getAuthTag(),body]).toString('base64')
+}
+function unpack(text){
+ const buf=Buffer.from(text,'base64')
+ const decipher=crypto.createDecipheriv('aes-256-gcm',vaultKey(),buf.subarray(0,12))
+ decipher.setAuthTag(buf.subarray(12,28))
+ return JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)),decipher.final()]))
+}
+async function saves(req,res,url,end){
+ const name=url.searchParams.get('room'),action=url.pathname.slice(7)
+ const key=req.headers['x-player'],code=req.headers['x-recovery']
+ res.setHeader('Cache-Control','no-store')
+ const reply=obj=>end(200,JSON.stringify(obj))
+ if(!validRoom(name)||(!key&&!code))return end(403)
+ const read=async file=>JSON.parse(await fs.promises.readFile(path.join(saveDir,file),'utf8'))
+ const live=rooms.get(name)
+ let seats
+ if(live)seats=Array.from(live.clients.values(),u=>[u.id,u.key,u.recovery])
+ else{
+  const file=fs.existsSync(saveFile(name))?name+'.json':(await history(name))[0]
+  if(file)seats=(await read(file)).seats
+ }
+ const matches=([id,k,c])=>key===k||code===(c||recovery(k))
+ const seat=seats?.find(matches)
+ if(action==='summary'){
+  if(!seat)return end(403)
+  const state=live?.game.s||(await read(name+'.json')).game.state
+  return reply({day:state.day,size:state.width,host:seat[0]===1})
+ }
+ if(action==='recover'){
+  if(!seat)return end(403)
+  if(!live&&!fs.existsSync(saveFile(name)))return end(409)
+  return reply({key:seat[1]})
+ }
+ if(action!=='import'&&seat?.[0]!==1)return end(403)
+ const files=action==='import'?[]:await history(name)
+ // A reused five-character room name must not transfer ownership of its history.
+ const owned=data=>data.seats.some(([id,k,c])=>id===1&&(c||recovery(k))===(seat[2]||recovery(seat[1])))
+ if(action==='history'){
+  const list=[]
+  for(const file of files){
+   const snapshot=await read(file)
+   if(!owned(snapshot))continue
+   const {game}=snapshot
+   list.push({file,day:game.state.day,tick:game.state.tick,time:(await fs.promises.stat(path.join(saveDir,file))).mtimeMs})
+  }
+  return reply(list)
+ }
+ let data
+ if(action==='import'){
+  if(!code)return end(403)
+  let body=''
+  for await(const chunk of req){
+   body+=chunk
+   if(body.length>8000000)return end(413)
+  }
+  data=unpack(body)
+  if(data.name!==name||!data.seats.some(row=>row[0]===1&&matches(row)))return end(403)
+ }else{
+  const file=url.searchParams.get('file')
+  if(!files.includes(file))return end(404)
+  data=await read(file)
+  if(!owned(data))return end(403)
+  if(action==='export')return end(200,pack({...data,name}))
+  if(action!=='restore')return end(400)
+ }
+ // Fork rather than overwrite a running game. Keep hero codes, rotate all session keys.
+ const game=createGame(data.game.state.width,{},JSON.stringify(data.game))
+ if(game.s.tick!==data.game.state.tick||!game.s.started||game.s.over)return end(422)
+ const fresh=data.seats.map(([id,k,c])=>[id,crypto.randomUUID(),c||recovery(k)])
+ const hostKey=fresh.find(row=>row[0]===1)[1]
+ let fork
+ do{fork=crypto.randomBytes(5).toString('hex').slice(0,5).toUpperCase()}while(rooms.has(fork)||fs.existsSync(saveFile(fork)))
+ fs.writeFileSync(saveFile(fork),JSON.stringify({game:data.game,seats:fresh}),{flag:'wx',mode:0o600})
+ reply({room:fork,key:hostKey})
+}
+function saveRoom(room,manual=false){
  const {game,name}=room
  if(!game.s.started||game.s.over)return Promise.resolve(false)
- const seats=Array.from(room.clients.values(),u=>[u.id,u.key])
+ const seats=Array.from(room.clients.values(),u=>[u.id,u.key,u.recovery])
  const json='{"seats":'+JSON.stringify(seats)+',"game":'+game.save()+'}'
  const file=saveFile(name)
  room.nextSave=Date.now()+30000
@@ -39,6 +140,10 @@ function saveRoom(room){
   await fs.promises.writeFile(file+'.tmp',json,{mode:0o600})
   await fs.promises.rename(file+'.tmp',file)
   room.savedAt=Date.now()
+  if(manual||!room.nextBackup||room.savedAt>=room.nextBackup){
+   await archive(name,json)
+   room.nextBackup=Date.now()+300000
+  }
   return true
  })
 }
@@ -51,9 +156,9 @@ function restoreRoom(name){
  const network={monitor}
  const game=createGame(checkpoint.state.width,network,JSON.stringify(checkpoint))
  const room={name,network,game,clients:new Map(),serial:++roomSerial,nextSave:Date.now()+30000}
- for(const [id,key] of seats){
+ for(const [id,key,secret] of seats){
   if(typeof key!=='string'||users.has(key)||room.clients.has(id)||!game.s.players.some(p=>p.id===id))throw Error('Invalid seat')
-  room.clients.set(id,{name,room,key,id,link:null,gone:0,seq:0,actions:20})
+  room.clients.set(id,{name,room,key,id,recovery:secret||recovery(key),link:null,gone:0,seq:0,actions:20})
  }
  if(room.clients.size!==game.s.players.length)throw Error('Incomplete seats')
  for(const u of room.clients.values())users.set(u.key,u)
@@ -64,11 +169,30 @@ function releaseRoom(room){
  rooms.delete(room.name)
 }
 function spareSeat(room){
- return [...room.clients.values()].filter(u=>!u.link&&Date.now()-u.gone>grace).sort((a,b)=>a.gone-b.gone)[0]
+ return [...room.clients.values()].filter(u=>u.id!==1&&!u.link&&Date.now()-u.gone>grace).sort((a,b)=>a.gone-b.gone)[0]
 }
 const full=(name,key)=>!resumes(name,key)&&(rooms.get(name)?.clients.size||0)>=match.partySize&&!spareSeat(rooms.get(name))
 // A connection supplies send(text), busy(), ping(), close() and a silence timeout in ms;
 // SSE and WebSocket share everything else.
+// Selection and join run in one event-loop turn, so a second click cannot
+// displace a connected player. Only the server resolves a seat to its key.
+function selectHero(name,url,key,send){
+ const room=rooms.get(name),pick=url.searchParams.get('pick')
+ if(!room||!pick||pick==='new'||resumes(name,key))return key
+ const seat=room.clients.get(Number(pick))
+ if(seat&&!seat.link){
+  users.delete(seat.key)
+  seat.key=crypto.randomUUID()
+  users.set(seat.key,seat)
+  return seat.key
+ }
+ const heroes=room.game.s.players.map(({id,displayName,profession})=>({
+  id,displayName,profession,busy:!!room.clients.get(id)?.link
+ }))
+ if(pick==='ask'&&heroes.every(h=>h.busy))return key
+ send(JSON.stringify({heroes,day:room.game.s.day,canJoin:heroes.length<match.partySize}))
+ return false
+}
 function join(name,link,key,size){
  const old=resumes(name,key)&&users.get(key)
  if(old){
@@ -83,7 +207,7 @@ function join(name,link,key,size){
   Object.assign(old,{key,link,seen:Date.now(),sentState:null,queue:[]})
   old.room.game.input(old.id,{})
   old.room.game.connection(old.id,true)
-  link.send(JSON.stringify({key,id:old.id,seq:Math.max(old.seq,old.nameSeq||0)}))
+  link.send(JSON.stringify({key,id:old.id,recovery:old.recovery,seq:Math.max(old.seq,old.nameSeq||0)}))
   return old
  }
  let room=rooms.get(name)
@@ -99,9 +223,9 @@ function join(name,link,key,size){
  rooms.set(name,room)
  const id=Array.from({length:match.partySize},(_,i)=>i+1).find(i=>!room.clients.has(i))
  key=crypto.randomUUID()
- const user={link,name,room,id,key,last:Date.now(),seen:Date.now(),seq:0,actions:20}
+ const user={link,name,room,id,key,recovery:recovery(key),last:Date.now(),seen:Date.now(),seq:0,actions:20}
  room.clients.set(id,user);users.set(key,user);room.game.join(id)
- link.send(JSON.stringify({key,id}))
+ link.send(JSON.stringify({key,id,recovery:user.recovery}))
  return user
 }
 function detach(user,link){
@@ -160,14 +284,16 @@ function host(req,res){
  if(req.url==='/'){res.writeHead(302,{Location:'/index.html?server=1'});res.end();return}
  const end=(code,msg='')=>{res.writeHead(code);res.end(msg)}
  if(req.method==='POST'){
+  if(url.pathname.startsWith('/saves/'))return saves(req,res,url,end).catch(()=>end(400))
   const u=users.get(req.headers['x-player'])
   if(!u?.link)return end(403)
   if(url.pathname==='/save-room'){
+   if(u.id!==1)return end(403)
    const room=u.room
    if(!room.game.s.started||room.game.s.over)return end(409)
    if(room.manual&&Date.now()-room.manual<3000)return end(429)
    room.manual=Date.now()
-   saveRoom(room).then(ok=>end(ok?204:503))
+   saveRoom(room,true).then(ok=>end(ok?204:503))
    return
   }
   const source=u.link
@@ -177,12 +303,14 @@ function host(req,res){
   req.on('end',()=>end(source!==u.link?403:receive(u,body)?204:400));return
  }
  if(url.pathname==='/events'){
-  const name=url.searchParams.get('room'),key=url.searchParams.get('key')
+  const name=url.searchParams.get('room');let key=url.searchParams.get('key')
   if(!validRoom(name))return end(400)
   try{restoreRoom(name)}catch{return end(503)}
   res.setHeader('Content-Type','text/event-stream')
   res.setHeader('Cache-Control','no-store, no-transform')
   res.setHeader('X-Accel-Buffering','no')
+  key=selectHero(name,url,key,text=>res.end('data: '+text+'\n\n'))
+  if(key===false)return
   if(full(name,key))return res.end('data: {"full":true}\n\n')
   let stream=res
   if(/\bgzip\b/.test(req.headers['accept-encoding']||'')){
@@ -244,7 +372,7 @@ function frame(opcode,payload,compressed=false){
 }
 const tail=Buffer.from([0,0,255,255])
 function upgrade(req,socket){
- const url=new URL(req.url,'http://localhost'),key=req.headers['sec-websocket-key'],name=url.searchParams.get('room'),player=url.searchParams.get('key')
+ const url=new URL(req.url,'http://localhost'),key=req.headers['sec-websocket-key'],name=url.searchParams.get('room');let player=url.searchParams.get('key')
  if(url.pathname!=='/ws'||!key||req.headers.upgrade?.toLowerCase()!=='websocket'||!validRoom(name)){
   socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');return
  }
@@ -256,6 +384,8 @@ function upgrade(req,socket){
  socket.setNoDelay(true)
  socket.on('error',()=>socket.destroy())
  try{restoreRoom(name)}catch{socket.end(frame(1,Buffer.from('{"saveError":true}')));return}
+ player=selectHero(name,url,player,text=>socket.end(frame(1,Buffer.from(text))))
+ if(player===false)return
  if(full(name,player)){socket.end(frame(1,Buffer.from('{"full":true}')));return}
  let zip,out=[],pending=0
  if(deflate){

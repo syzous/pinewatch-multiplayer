@@ -158,7 +158,13 @@ The build copies the server, browser scripts, HTML, sprites and audio into `dist
 2. Share the invite link or five-character room code. For two-player testing, open the invite in another browser profile.
 3. On the same network, use the host computer's LAN address in place of `localhost` on other devices. All players must connect to the same server.
 
-Rooms use WebSockets with an HTTP event-stream fallback. A static host alone supports solo play. Online play requires the Node server. Rooms live in memory and disappear on server restart. A disconnected player has 30 seconds to reconnect in the same tab. Normal solo runs autosave in browser storage.
+Rooms use WebSockets with an HTTP event-stream fallback. A static host alone supports solo play. Online play requires the Node server. Started multiplayer rooms save every 30 seconds and on final disconnect. Player 1 hosts the room. When all 16 seats are occupied, an offline guest seat can be reassigned after 30 seconds.
+
+### Multiplayer saves and changing tunnels
+
+Open the invite or enter the room code. Returning browsers can resume automatically. On a new tunnel pick your previous hero from the portraits, or choose **New hero**. Online heroes are unavailable. Use trusted groups only. Anyone with the invite can claim an offline hero, including Player 1 with host privileges. Open **Party → Saved rooms** for backups. The saved rooms list uses this browser's remembered rooms on the current origin.
+
+The host can save immediately. **Host history** holds the latest 12 scheduled (roughly every five minutes) and manual snapshots combined. Restore creates a separate room. Share its new room code with friends who can recover their original seats. To import a downloaded .pinewatch file, supply its original room code and host recovery code. Keep the server's private .pinewatch-rooms directory including .vault backed up separately. Without this key encrypted downloads cannot be imported. Set PINEWATCH_SAVE_DIR to a persistent private directory when hosting. Never publish the directory. Normal solo runs autosave in browser storage.
 
 All players share supplies and soldiers. The latest command wins. **Follow** tracks the hero who issued it.
 

@@ -898,6 +898,7 @@ if(!tutorialMode){
 }
 const survivalMode=tutorialMode&&params.get('survival')==='1'
 let coach
+let personalCode
 let game=openMatch(),s=game.s,id=1,token,seq=0,place='',mouse={},fire=false,p=s.players[0],camX,camY,zoom=1
 const online=location.pathname=='/index.html'&&location.search.includes('server=1')
 if(!room&&savedName)p.displayName=savedName
@@ -907,7 +908,7 @@ if(room&&online){
  const keyName='pinewatch.key.'+room
  let mirror,stopped=false,retries=0,viaEvents=!window.WebSocket
  // Keep a live resume key even when browser storage is unavailable.
- let resumeKey=''
+ let resumeKey='',pick='ask'
  try{resumeKey=sessionStorage.getItem(keyName)||''}catch{}
  if(!resumeKey)try{resumeKey=localStorage.getItem(keyName)||''}catch{}
  const banner=document.createElement('div')
@@ -916,15 +917,22 @@ if(room&&online){
  document.body.append(banner)
  const message=text=>{
   let data=JSON.parse(text)
-  if(data.saveError){stopped=true;banner.hidden=true;show('Party','Could not load the saved room.')}
+  if(data.heroes){
+   stopped=true;banner.hidden=true
+   chooseReturningHero(data,value=>{pick=value;resumeKey='';stopped=false;connect()})
+  }
+  else if(data.saveError){stopped=true;banner.hidden=true;show('Party','Could not load the saved room.')}
   else if(data.full){stopped=true;banner.hidden=true;show('Room full','16 defenders are already playing. <a href="/">Return home</a>')}
   else if(data.replaced){stopped=true;token=null;resetPrediction();socket?.close();socket=null;banner.hidden=true;show('Playing elsewhere','This hero is now controlled from another tab or window. <a href="/">Return home</a>')}
   else if(data.key){
+   if(data.recovery)personalCode=data.recovery
+   const resumeKeyBefore=resumeKey
    token=resumeKey=data.key;id=data.id;seq=Math.max(seq,data.seq||0);retries=0
    mirror=null;resetPrediction();banner.hidden=true
    try{sessionStorage.setItem(keyName,token)}catch{}
    try{localStorage.setItem(keyName,token);localStorage.setItem('pinewatch.lastRoom',room)}catch{}
-   if(savedName)send('Rename',{name:savedName})
+   if(savedName&&(pick==='new'||(pick==='ask'&&!resumeKeyBefore)))send('Rename',{name:savedName})
+   pick='ask'
   }
   else if(data.s||mirror){
    mirror=data.s||patch(mirror,data.p)
@@ -942,7 +950,7 @@ if(room&&online){
   setTimeout(connect,500*2**retries++)
  }
  const connect=()=>{
-  const query='?room='+encodeURIComponent(room)+'&size='+mapWidth(params.get('size'))+(resumeKey?'&key='+encodeURIComponent(resumeKey):'')
+  const query='?room='+encodeURIComponent(room)+'&pick='+pick+'&size='+mapWidth(params.get('size'))+(resumeKey?'&key='+encodeURIComponent(resumeKey):'')
   // Server-sent events plus POST remain the fallback where WebSockets are blocked.
   if(viaEvents){
    const events=new EventSource('/events'+query)
@@ -954,7 +962,8 @@ if(room&&online){
   socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'+query)
   socket.onopen=()=>opened=true
   socket.onmessage=e=>message(e.data)
-  socket.onclose=()=>{socket=null;if(stopped)return;if(opened||retries)retry();else{viaEvents=true;connect()}}
+  const current=socket
+  socket.onclose=()=>{if(socket!==current)return;socket=null;if(stopped)return;if(opened||retries)retry();else{viaEvents=true;connect()}}
  }
  connect()
  setInterval(predict,50)
@@ -1126,12 +1135,125 @@ function updateParty(){
   return row
  }))
 }
+function chooseReturningHero(data,choose){
+ const vi=document.documentElement.lang==='vi'
+ show((vi?'Chọn anh hùng':'Choose your hero')+' · '+room,
+  '<p>'+(vi?'Ngày ':'Day ')+data.day+' · '+(vi?'Chọn nhân vật bạn đã chơi lần trước.':'Pick the hero you played last time.')+'</p><div id="returnHeroes" translate=no></div>')
+ const grid=$('returnHeroes')
+ let chosen=false
+ panel.addEventListener('close',()=>{if(!chosen)location.href='/index.html?server=1'},{once:true})
+ function option(value,title,disabled,profession){
+  const b=document.createElement('button')
+  b.disabled=disabled
+  if(profession!=null){
+   const portrait=document.createElement('canvas')
+   portrait.width=portrait.height=64
+   const draw=()=>{if(b.isConnected&&!heroSprite(portrait.getContext('2d'),profession,0,0,0,64,64))setTimeout(draw,250)}
+   b.append(portrait);requestAnimationFrame(draw)
+  }
+  b.append(document.createTextNode(title))
+  b.onclick=()=>{chosen=true;panel.close();choose(value)}
+  grid.append(b)
+ }
+ for(const h of data.heroes){
+  const name='P'+h.id+(h.displayName?' · '+h.displayName:'')+' · '+uiText(heroClasses[h.profession].name)
+  option(h.id,name+(h.busy?(vi?' · Đang chơi':' · Playing'):''),h.busy,h.profession)
+ }
+ if(data.canJoin)option('new',vi?'+ Tạo anh hùng mới':'+ New hero')
+}
+function setupSaves(){
+ const box=$('savedRooms')
+ const label=(vi,en)=>document.documentElement.lang==='vi'?vi:en
+ const status=box.querySelector('small'),list=box.querySelector('.backupList')
+ const input=box.querySelector('input'),secret=box.querySelector('input[type=password]')
+ input.value=room||''
+ const button=(parent,text,fn)=>{
+  const b=document.createElement('button')
+  b.type='button';b.textContent=text;parent.append(b)
+  b.onclick=async()=>{
+   b.disabled=true;status.textContent=''
+   try{await fn()}catch{status.textContent=label('Kiểm tra mã phòng, mã cá nhân và tệp lưu trên máy chủ này.','Check the room, personal code and save file on this server.')}
+   finally{b.disabled=false}
+  }
+ }
+ const request=async(action,name,file='',body)=>{
+  const code=secret.value.trim().replace(/-/g,'').toLowerCase()
+  const headers=code?{'X-Recovery':code}:{'X-Player':name===room?token:localStorage.getItem('pinewatch.key.'+name)}
+  const r=await fetch('/saves/'+action+'?'+new URLSearchParams({room:name,file}),{method:'POST',headers,body})
+  if(!r.ok)throw Error()
+  return action==='export'?r.blob():r.json()
+ }
+ function enter(name,key){
+  sessionStorage.setItem('pinewatch.key.'+name,key)
+  location.href='/index.html?server=1&room='+name
+ }
+ const name=()=>input.value.trim().toUpperCase()
+ const controls=box.querySelector('nav')
+ button(controls,label('Lịch sử của chủ phòng','Host history'),async()=>{
+  const n=name()
+  list.replaceChildren()
+  const rows=await request('history',n)
+  if(!rows.length)status.textContent=label('Chưa có bản sao.','No backups yet.')
+  for(const row of rows){
+   const item=document.createElement('div')
+   item.textContent=n+' · '+label('Ngày ','Day ')+row.day+' · '+new Date(row.time).toLocaleString()
+   list.append(item)
+   button(item,label('Mở phòng mới','Restore to new room'),async()=>{
+    const fork=await request('restore',n,row.file)
+    enter(fork.room,fork.key)
+   })
+   button(item,label('Tải về','Download'),async()=>{
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(await request('export',n,row.file))
+    a.download=row.file.replace('.json','.pinewatch');a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+   })
+  }
+ })
+ button(box,label('Nhập vào phòng mới','Import to new room'),async()=>{
+  const file=box.querySelector('input[type=file]').files[0]
+  if(!file||!secret.value.trim())throw Error()
+  const fork=await request('import',name(),'',file)
+  enter(fork.room,fork.key)
+ })
+ const known=box.querySelector('aside')
+ try{
+  for(const k of Object.keys(localStorage).filter(k=>/^pinewatch\.key\.[A-Z0-9]{5}$/.test(k))){
+   const n=k.slice(-5)
+   box.addEventListener('toggle',async()=>{
+    try{
+     const info=await request('summary',n)
+     const title=n+' · '+label('Ngày ','Day ')+info.day+' · '+info.size+(info.host?label(' · Chủ phòng',' · Host'):'')
+     button(known,title,()=>{input.value=n;secret.value='';list.replaceChildren()})
+    }catch{}
+   },{once:true})
+  }
+ }catch{}
+ button(known,label('Vào lại','Rejoin'),async()=>{
+  const n=name()
+  if(/^[A-Z0-9]{5}$/.test(n))location.href='/index.html?server=1&room='+n
+ })
+ if(room&&id===1){
+  const field=box.querySelector('output')
+  button(field,label('Mã chủ phòng để nhập tệp','Show host import code'),()=>{
+   field.textContent=personalCode?.match(/.{4}/g).join('-')||label('Chưa kết nối','Not connected')
+  })
+ }
+}
 $('party').onclick=()=>{
  show('Party · '+(room?'<span translate=no>'+room+'</span>':'Solo'),`<div id="partyMenu">${worldBrief()}
  <form id="rename"><label for="nickname">Your display name</label>
  <div><input id="nickname" placeholder="Player name" autocomplete="off" maxlength="32"><button>Save name</button></div>
  <small id="nameStatus" role="status">Up to 16 characters · visible to your party</small></form>
  <div id="roster" translate=no></div>
+ ${online?`<details id="savedRooms" translate=no><summary>${document.documentElement.lang==='vi'?'Phòng đã lưu':'Saved rooms'}</summary>
+ <output></output><small role=status></small>
+ <aside></aside>
+ <input maxlength=5 placeholder="${document.documentElement.lang==='vi'?'Mã phòng':'Room code'}">
+ <nav></nav><div class="backupList"></div>
+ <small>${document.documentElement.lang==='vi'?'Nhập tệp trên máy chủ cũ bằng mã phòng ban đầu và mã riêng của chủ phòng.':'Import on the original server using the original room and host recovery codes.'}</small>
+ <input type=password autocomplete=off placeholder="${document.documentElement.lang==='vi'?'Mã chủ phòng để nhập tệp':'Host import code'}">
+ <input type=file accept=".pinewatch"></details>`:''}
  ${online?(room?'<button id="saveRoom">Save room now</button><small id="roomSaved" role="status">Autosaves every 30 seconds. Rejoin with this room code.</small><button id="copyInvite">Copy invite link</button><small id="inviteStatus"></small>':'<button id="lastRoom" hidden></button><p>Start a fresh match for up to 16 players.</p>')+
  sizePicker()+'<button id="create">Create room</button><form id="joinRoom"><input id="code" aria-label="Room code" maxlength="5" placeholder="Room code" required pattern="[A-Za-z0-9]{5}"><button id="join">Join room</button></form>':'<p>Open the game on the Node.js server to play online.</p>'}</div>`)
  $('nickname').value=p?.displayName||savedName
@@ -1149,6 +1271,8 @@ $('party').onclick=()=>{
  }
  updateParty()
  if(!online)return
+ setupSaves()
+ if(room&&id!==1)$('saveRoom').hidden=true
  function enter(code){if(/^[A-Z0-9]{5}$/.test(code))location.href='/index.html?server=1&room='+code+'&size='+$('worldSize').value}
  $('create').onclick=()=>enter(crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(5,'0').slice(-5).toUpperCase())
  $('joinRoom').onsubmit=e=>{e.preventDefault();enter($('code').value.toUpperCase())}

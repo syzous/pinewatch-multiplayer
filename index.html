@@ -213,6 +213,14 @@ dialog:has(#forge){width:min(660px,96vw);background:linear-gradient(150deg,#233e
 #forge .short,.catalog .short{color:#ff9787}
 #openForge{width:100%;margin-top:10px}
 @media(max-width:530px){#forge article{grid-template-columns:1fr 1.5fr}.gearIcon{display:none}}
+#returnHeroes{display:grid;gap:8px;max-height:62vh;overflow:auto}
+#returnHeroes button{display:flex;align-items:center;gap:12px;text-align:left;min-height:52px}
+#returnHeroes canvas{flex:0 0 60px;width:60px;height:60px}
+#savedRooms{padding:12px;border:1px solid #517b79;border-radius:12px}
+#savedRooms summary{cursor:pointer;color:#ffda89}
+#savedRooms output{display:block;overflow-wrap:anywhere;color:#9df3cb}
+#savedRooms :is(input,button){margin:5px 3px;max-width:95%;font-size:14px;padding:8px}
+#savedRooms .backupList div{border-top:1px solid #517b79;padding:8px 0}
 #partyMenu{display:grid;gap:12px;max-width:440px}
 #partyMenu input{min-width:0;flex:1;border-radius:9px;background:#102a30;color:#fff3ca;border:1px solid #7ba9a9;padding:10px;font:inherit}
 #partyMenu form div,#joinRoom{display:flex;gap:8px;margin:6px 0}

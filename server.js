@@ -193,7 +193,9 @@ function host(req,res){
   }
   // SSE clients only prove they are alive by posting input, which hidden tabs throttle hard.
   const link={
-   send:text=>stream.write('data: '+text+'\n\n'),
+   // Counted before gzip, so the perf report overstates event-stream traffic.
+   bytes:0,
+   send:text=>{link.bytes+=Buffer.byteLength(text)+8;return stream.write('data: '+text+'\n\n')},
    busy:()=>res.writableNeedDrain||stream.writableNeedDrain,
    ping:()=>stream.write(':\n\n'),
    // End after queued writes flush; a dead peer that never acknowledges is cut off a second later.
@@ -265,14 +267,17 @@ function upgrade(req,socket){
  }
  const send=text=>{
   if(!socket.writable)return
-  if(!zip)return void socket.write(frame(1,Buffer.from(text)))
+  if(!zip){const packet=frame(1,Buffer.from(text));link.bytes+=packet.length;return void socket.write(packet)}
   pending++
   zip.write(text)
   zip.flush(zlib.constants.Z_SYNC_FLUSH,()=>{
    pending--
    let body=Buffer.concat(out);out=[]
    if(body.length>=4&&body.subarray(-4).equals(tail))body=body.subarray(0,-4)
-   if(socket.writable)socket.write(frame(1,body,true))
+   if(!socket.writable)return
+   const packet=frame(1,body,true)
+   link.bytes+=packet.length
+   socket.write(packet)
   })
  }
  // Compressed frames are written from flush callbacks, so a close waits behind them in the same queue.
@@ -281,7 +286,7 @@ function upgrade(req,socket){
   if(zip)zip.flush(zlib.constants.Z_SYNC_FLUSH,bye);else bye()
  }
  // Browsers answer pings on their own, even in hidden tabs, so silence means a dead link.
- const link={send,busy:()=>socket.writableNeedDrain||pending>2,ping:()=>socket.writable&&socket.write(frame(9,Buffer.alloc(0))),close,timeout:15000}
+ const link={bytes:0,send,busy:()=>socket.writableNeedDrain||pending>2,ping:()=>socket.writable&&socket.write(frame(9,Buffer.alloc(0))),close,timeout:15000}
  const user=join(name,link,player,url.searchParams.get("size"))
  if(!user){socket.end(frame(1,Buffer.from('{"full":true}')));return}
  let buf=Buffer.alloc(0),parts=[],size=0,op=1,packed=false
@@ -319,7 +324,7 @@ function upgrade(req,socket){
 const monitor=process.env.PINEWATCH_PERF==='1',samples=[],stepSamples=[],syncSamples=[]
 let roomSerial=0,beat=0,skips=0,lastStart,maxInterval=0
 function recordRoom(room,stepMs,snapshotMs,syncMs,blocked){
- const metrics=room.metrics??={sim:[],routes:[],snapshot:[],sync:[],skips:0,rebuilds:0}
+ const metrics=room.metrics??={sim:[],routes:[],snapshot:[],sync:[],skips:0,rebuilds:0,bytes:0,linkTicks:0}
  const net=room.network
  metrics.sim.push(Math.max(0,stepMs-net.routeMs))
  metrics.routes.push(net.routeMs)
@@ -327,8 +332,11 @@ function recordRoom(room,stepMs,snapshotMs,syncMs,blocked){
  metrics.sync.push(syncMs)
  metrics.skips+=blocked
  metrics.rebuilds+=net.rebuilds
+ // Bytes written to sockets, including compressed frames finished since the last tick.
+ for(const u of room.clients.values())if(u.link){metrics.bytes+=u.link.bytes;u.link.bytes=0;metrics.linkTicks++}
  if(metrics.sim.length<200)return
- const summary={room:room.serial,players:room.clients.size,width:room.game.s.width,rebuilds:metrics.rebuilds,skips:metrics.skips}
+ const summary={room:room.serial,players:room.clients.size,width:room.game.s.width,rebuilds:metrics.rebuilds,skips:metrics.skips,
+  outKbpsPerClient:metrics.linkTicks?+(metrics.bytes*8/(metrics.linkTicks*.05)/1000).toFixed(1):0}
  for(const k of ['sim','routes','snapshot','sync']){
   const sorted=metrics[k].sort((a,b)=>a-b)
   summary[k+'P95ms']=+sorted[189].toFixed(3)

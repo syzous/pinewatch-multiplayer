@@ -60,6 +60,9 @@ function patch(a,p){
  }
  return a
 }
+// Server-only fields. Cooldowns count down every tick on every unit, even
+// idle ones, so sending them would mark almost every entity as changed.
+const serverOnly=k=>k==='input'||k==='path'||k==='cd'
 // Snapshot mutable simulation data without a stringify/parse round trip.
 // Keep the same omission and precision rules as the JSON transport.
 function wireLeaf(value,key){
@@ -78,7 +81,7 @@ function wireSnapshot(value,key=''){
  }
  const out={}
  for(const k of Object.keys(value)){
-  if(k==='input'||k==='path'||value[k]===undefined)continue
+  if(serverOnly(k)||value[k]===undefined)continue
   out[k]=wireSnapshot(value[k],k)
  }
  return out
@@ -103,7 +106,7 @@ function adopt(prev,value,key){
  let node=prev,patch
  for(const k of Object.keys(value)){
   const v=value[k]
-  if(k==='input'||k==='path'||v===undefined)continue
+  if(serverOnly(k)||v===undefined)continue
   if(v===prev[k])continue
   const child=adopt(prev[k],v,k)
   if(child.patch===undefined)continue
@@ -123,7 +126,7 @@ function adopt(prev,value,key){
 // through to the general encoder, including covered resources and orders.
 function unchangedBuilding(old,b){
  if(!old||old.id!==b.id)return false
- for(const k in b)if(b[k]!==old[k])return false
+ for(const k in b)if(b[k]!==old[k]&&!serverOnly(k))return false
  for(const k in old)if(!Object.hasOwn(b,k))return false
  return true
 }

@@ -2743,6 +2743,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   s.habitatGrowth=true
  }
  survey()
+ const fxIds=new WeakMap()
+ let fxSerial=0
  function publicView(previous){
   const view={...s,lairs:s.lairs.filter(o=>o.found),shrines:s.shrines.filter(o=>o.found),provinces:s.provinces.filter(o=>surveyed(s.chart,o))}
   // Only the room publisher supplies its last immutable wire snapshot.
@@ -2765,7 +2767,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     return old
    })
   }
-  view.fx=s.fx.filter(f=>surveyed(s.sight,f))
+  // Effects count down every tick. A stable id and a fixed end tick let each
+  // one cross the wire once; clients restore t as end minus the state tick.
+  view.fx=s.fx.filter(f=>surveyed(s.sight,f)).map(f=>{
+   let id=fxIds.get(f)
+   if(!id)fxIds.set(f,id=++fxSerial)
+   const {t,...rest}=f
+   return {...rest,id,end:s.tick+t}
+  })
   return view
  }
  function supportExperience(g){

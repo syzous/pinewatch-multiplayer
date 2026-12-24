@@ -902,6 +902,10 @@ let game=openMatch(),s=game.s,id=1,token,seq=0,place='',mouse={},fire=false,p=s.
 const online=location.pathname=='/index.html'&&location.search.includes('server=1')
 if(!room&&savedName)p.displayName=savedName
 let socket,dirty=false
+// The server sends each effect's end tick so unchanged effects cost nothing.
+// Rendering and sound still read the countdown, so restore t per state.
+// Keep the mirror itself untouched: later patches apply to it.
+const effectTimers=state=>state.fx?.length?{...state,fx:state.fx.map(f=>f.end==null?f:{...f,t:f.end-state.tick})}:state
 if(room&&online){
  // The server keeps a dropped hero for 30 seconds; the key in this tab's session reclaims it.
  const keyName='pinewatch.key.'+room
@@ -928,7 +932,7 @@ if(room&&online){
   }
   else if(data.s||mirror){
    mirror=data.s||patch(mirror,data.p)
-   receive(mirror)
+   receive(effectTimers(mirror))
   }
  }
  const lost=()=>{banner.hidden=true;show('Disconnected','<button onclick="location.reload()">Reconnect</button>')}

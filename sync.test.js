@@ -19,7 +19,7 @@ test('patches preserve earlier playback frames while sharing untouched data',()=
 })
 
 test('wire snapshots match the previous JSON format and stay isolated from live mutations',()=>{
- const legacy=(k,v)=>['input','path'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?
+ const legacy=(k,v)=>['input','path','cd'].includes(k)?undefined:typeof v==='number'&&!Number.isInteger(v)?
   (/^[xyXY]$/.test(k)?Math.round(v*100)/100:Math.round(v*1000)/1000):v
  let seed=25
  const m=match(()=>((seed=seed*16807%2147483647)/2147483647))
@@ -243,4 +243,22 @@ test('prediction tolerates short stalls and smooths recoverable corrections',()=
  assert.ok(predictionCorrection(5,0,1,false)>predictionCorrection(.1,0,0,false))
  assert.equal(predictionCorrection(9,0,1,false),null)
  assert.equal(predictionCorrection(3,0,1,true),null)
+})
+
+test('effects keep an id and end tick, so an unchanged effect is sent once',()=>{
+ const m=match(()=>.5)
+ m.join(1)
+ m.input(1,{seq:1,x:1})
+ const p=m.s.players[0]
+ m.s.fx.push({x:p.x,y:p.y,X:p.x+1,Y:p.y,t:7,style:'arrow'})
+ const live=m.s.fx.at(-1)
+ const prev=wireSnapshot(m.publicView(null)),before=prev.fx.at(-1)
+ assert.equal(before.t,undefined)
+ assert.equal(before.end-prev.tick,7)
+ m.step()
+ const {state,patch}=wireUpdate(prev,m.publicView(prev))
+ const after=state.fx.find(f=>f.id===before.id)
+ assert.equal(after,before)
+ assert.ok(!patch?.fx||!Object.hasOwn(patch.fx,before.id))
+ assert.equal(after.end-state.tick,live.t)
 })

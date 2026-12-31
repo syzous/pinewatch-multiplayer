@@ -368,3 +368,39 @@ test('battle readout combines local hits, isolates heroes and heals, and resets 
  assert.equal(view.labels.length,0)
  assert.equal(view.impacts.size,0)
 })
+
+test('every civic building draws a fallback when upgrade sheets are unavailable',()=>{
+ const drawn=[]
+ const {civicFrames,civicArt}=vm.runInNewContext(
+  art.slice(art.indexOf('const civicFallback='),art.indexOf('function merchantShip('))+';({civicFrames,civicArt})',{
+   Image:class {naturalWidth=0},extra:[],atlas:{naturalWidth:512},
+   sprite:(_,kind)=>drawn.push(kind)
+  })
+ assert.equal(Object.keys(civicFrames).length,18)
+ for(const kind of Object.keys(civicFrames)){
+  assert.ok(civicArt({},kind,0,0,64,64,{kind,lv:5}),kind)
+  assert.ok(drawn.pop(),kind)
+ }
+})
+
+test('service sprites draw from their own crop without canvas pixel readback',()=>{
+ const draws=[]
+ const document={createElement:()=>({getContext:()=>({
+  drawImage(){},
+  getImageData(){throw Error('Canvas readback unavailable')}
+ })})}
+ const {serviceFrames,civicArt}=vm.runInNewContext(
+  art.slice(art.indexOf('const civicFallback='),art.indexOf('function merchantShip('))+';({serviceFrames,civicArt})',
+  {Image:class {naturalWidth=1536},document})
+ const ctx={drawImage:(...args)=>draws.push(args)}
+ for(const [kind,[,,w,h]] of Object.entries(serviceFrames)){
+  for(const lv of [1,2,7]){
+   assert.ok(civicArt(ctx,kind,0,0,108,108,{lv}))
+   const [sheet,x,y,width,height]=draws.at(-1)
+   assert.deepEqual([x,y,width,height],[0,0,sheet.width,sheet.height])
+   assert.deepEqual([width,height],[w,h])
+  }
+  assert.equal(draws.at(-1)[0],draws.at(-3)[0])
+ }
+ assert.equal(new Set(draws.map(d=>d[0])).size,6)
+})

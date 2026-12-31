@@ -282,3 +282,67 @@ test('defensive rally assigns a common opening volley and manual orders release 
  assert.equal(archers[0].volleyAt,undefined)
  assert.equal(archers[1].volleyAt,s.tick+24)
 })
+
+test('a reported healer line changes siege targeting only if its wagon arrives',()=>{
+ for(const stop of [false,true]){
+  const {s,advance,config}=setup()
+  s.realm='winter'
+  const camp=s.camps.find(c=>c.faction&&!c.peace)
+  s.camps=[camp];camp.warGold=20;camp.warFood=12
+  config({day:11,waves:1,patrols:1,night:0,left:56,damage:0,enemyDamage:0})
+  advance(20)
+  const scout=s.units.find(u=>u.role==='scout')
+  Object.assign(scout,{x:0,y:-9})
+  for(const x of [-1,1])s.units.push({id:-100+x,x,y:-2,hp:80,max:80,kind:'Healer',hold:true,lv:1,owner:1,cd:0})
+  advance(500)
+  assert.equal(s.raid.counter.plan,'healers')
+  const cart=s.units.find(u=>u.id===s.raid.orders[0].cart)
+  if(stop)cart.hp=0
+  else Object.assign(cart,cart.dest)
+  advance(840)
+  assert.equal(!!s.raid.counter.stopped,stop)
+  const wave=s.units.filter(u=>u.storm)
+  assert.equal(wave.length,5)
+  assert.equal(wave.filter(u=>u.counter==='healers'&&u.role==='raider').length,stop?0:2)
+ }
+})
+
+test('unopposed large-map wagons can deliver a real scout plan before nightfall',()=>{
+ let seed=730
+ const m=match(()=>((seed=seed*16807%2147483647)/2147483647),null,false,257,0,null,true)
+ m.join(1)
+ const s=m.s
+ for(const c of s.camps){c.warGold=20;c.warFood=12}
+ m.configure(s.players[0],{day:11,waves:1,patrols:1,night:0,left:56,damage:0,enemyDamage:0})
+ for(let i=0;i<20;i++)m.step()
+ const scout=s.units.find(u=>u.role==='scout')
+ for(let i=0;i<4;i++)s.units.push({id:-100-i,kind:'Archer',x:scout.x*.4,y:scout.y*.4,hp:80,max:80,owner:1,hold:true,lv:1,cd:0})
+ for(let i=0;i<1100;i++)m.step()
+ assert.equal(s.raid.counter.plan,'archers')
+ assert.ok(!s.raid.counter.stopped)
+ assert.ok(s.raid.orders.length>=1)
+ assert.ok(s.raid.orders.every(o=>!o.cancelled))
+ for(let i=0;i<240;i++)m.step()
+ assert.ok(s.units.some(u=>u.storm&&u.counter==='archers'&&u.role==='raider'))
+})
+
+test('scouts distinguish compact troops, tower lines, exposed farms and absent heroes',()=>{
+ for(const plan of ['crowd','towers','farms','absent']){
+  const {s,p,config,advance}=setup()
+  for(const c of s.camps){c.warGold=20;c.warFood=12}
+  config({day:11,waves:1,night:0,left:56,damage:0})
+  advance(20)
+  const f=s.units.find(u=>u.role==='scout')
+  Object.assign(f,{x:0,y:-9})
+  if(plan==='crowd')for(let i=0;i<5;i++)s.units.push({kind:'Guard',id:-20-i,hp:80,max:80,x:i*.2,y:-3,hold:true,lv:1,owner:1,cd:0})
+  if(plan==='absent'){
+   p.x=21;p.y=10
+   s.build=s.build.filter(b=>b.kind!=='Tower')
+  }
+  if(plan==='farms'||plan==='towers')for(const x of [-2,2]){
+   s.build.push({kind:plan==='farms'?'Farm':'Tower',id:-50+x,hp:400,max:400,x,y:-3,lv:1,cd:1000})
+  }
+  advance(121)
+  assert.equal(s.raid.counter?.plan,plan)
+ }
+})

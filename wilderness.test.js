@@ -411,3 +411,18 @@ test('habitat previews lead with physical moves and survive a mid-attack save',(
   assert.deepEqual(restored.s.units.find(o=>o.lord).motion,f.motion)
  }
 })
+test('repair dispatch protects the keep first, splits jobs and respects Hold',()=>{
+ const {s,advance}=setup()
+ const keep=s.build[0],tower=s.build.find(b=>b.kind==='Tower')
+ keep.hp-=90;tower.hp=10
+ const add=(id,x,hold=false)=>{
+  const v={id,kind:'Villager',hp:65,max:65,x,y:1,post:{x,y:1},cd:0,hold}
+  s.units.push(v)
+  return v
+ }
+ const held=add(771,0,true),near=add(772,1),other=add(773,3)
+ advance(20)
+ assert.equal(held.fix,undefined)
+ assert.equal(near.fix,keep.id)
+ assert.equal(other.fix,tower.id)
+})

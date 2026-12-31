@@ -148,3 +148,73 @@ test('Day 1 gathering avoids hunts and protects the keep area only until dusk',(
  for(let i=0;i<60;i++)m.step()
  assert.ok(p.hp<p.max)
 })
+
+test('new villagers walk to damaged towers, repair for free and return to their post',()=>{
+ const m=run(),{s}=m
+ m.input(1,{a:'Tower',x1:4,y1:2})
+ const tower=s.build.find(b=>b.kind==='Tower')
+ tower.hp-=60
+ s.bag[0]=0
+ const until=t=>{while(s.tick<t)m.step()}
+ until(400)
+ const worker=s.units.find(u=>u.kind==='Villager')
+ assert.equal(worker.fix,tower.id)
+ assert.ok(worker.marching)
+ const start={...worker.returnPost}
+ until(480)
+ assert.ok(Math.hypot(worker.x-tower.x,worker.y-tower.y)<=2)
+ assert.equal(tower.hp,tower.max-30)
+ until(580)
+ assert.equal(tower.hp,tower.max)
+ assert.equal(worker.fix,undefined)
+ assert.deepEqual(worker.post,start)
+ assert.equal(s.bag[0],0)
+})
+
+test('village priorities gather shortages, survive saves and respect direct orders',()=>{
+ const m=run(),{s}=m
+ m.join(2)
+ m.input(2,{a:'VillagePriority',priority:'Military'})
+ m.input(1,{a:'VillagePriority',priority:'invalid'})
+ assert.equal(s.priority,'Military')
+ s.bag=[160,100,40,40,0]
+ while(s.tick<400)m.step()
+ const u=s.units.find(u=>u.kind==='Villager')
+ assert.equal(u.job.k,4)
+ assert.ok(u.job.automatic)
+ while(s.tick<650)m.step()
+ assert.ok(s.bag[4]>0)
+ m.input(1,{a:'Assign',ids:[u.id],resource:4})
+ m.input(2,{a:'VillagePriority',priority:'Emergency'})
+ for(let i=0;i<30;i++)m.step()
+ assert.equal(u.job.k,4)
+ assert.ok(!u.job.automatic)
+ m.input(1,{a:'Assign',ids:[u.id],resource:-2})
+ m.leave(2)
+ const restored=match(Math.random,m.save())
+ assert.equal(restored.s.priority,'Emergency')
+ assert.equal(restored.s.units.find(v=>v.id===u.id).managed,true)
+})
+
+test('expansion staffs only available mine slots and recalls automatic miners',()=>{
+ const m=run(),{s}=m
+ m.input(1,{a:'VillagePriority',priority:'Expansion'})
+ const mine={kind:'Mine',ore:0,id:-567,x:5,y:2,hp:400,max:400,lv:1,extractAt:2000}
+ s.build.push(mine)
+ while(s.tick<810)m.step()
+ assert.equal(mine.miners,1)
+ const miners=s.units.filter(u=>u.autoMine)
+ assert.equal(miners.length,1)
+ m.input(1,{a:'RecallWorkers',recall:true})
+ for(let i=0;i<30;i++)m.step()
+ assert.equal(mine.miners,0)
+ assert.equal(miners[0].job.state,'Recalled')
+})
+
+test('construction priority speeds the first nearby farm cycle',()=>{
+ const m=run(),{s}=m
+ m.input(1,{a:'VillagePriority',priority:'Construction'})
+ while(s.tick<400)m.step()
+ m.input(1,{a:'Farm',x1:-2,y1:0})
+ assert.equal(s.build.find(b=>b.kind==='Farm').harvest,s.tick+300)
+})

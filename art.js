@@ -160,30 +160,8 @@ const allies=new Image(),monsters=new Image(),royal=new Image()
 allies.src='allies.png';monsters.src='monsters.png';royal.src='royal.png'
 const runRows={Hero:0,Guard:1,Archer:2,Healer:3,Imp:4,Slime:4,Ogre:5,King:6,Flare:7}
 const tiers=['Keep','Barracks','Tower','Gate','Wall','Lodge','Farm','Frost','Chapel','Sawmill']
-// Timber hall and lookout share the existing day, night and royal artwork.
-function drawOutpost(c,lv,x,y,w,h,night=false){
- c.save();c.translate(x,y);c.scale(w,h)
- function part(kind,x,y,w,h){
-  if(night)moonSprite(c,kind,lv,x,y,w,h)
-  else if(lv===1||!upgraded(c,kind,lv,x,y,w,h))sprite(c,kind,x,y,w,h)
- }
- part('Tower',.36,.035,.66,.89)
- part('Barracks',0,.32,.75,.67)
- stroke(c,[[.25,.56],[.25,.055]],'#533328',.029)
- stroke(c,[[.244,.52],[.244,.055]],'#f3c775',.012)
- c.beginPath();c.moveTo(.25,.08);c.lineTo(.53,.12);c.lineTo(.45,.21);c.lineTo(.53,.31);c.lineTo(.25,.27);c.closePath()
- c.fillStyle='#107f81';c.fill();c.strokeStyle='#ffe4a2';c.lineWidth=.014;c.stroke()
- c.fillStyle='#fff0ab';c.fillRect(.31,.16,.104,.032);c.fillRect(.346,.124,.032,.104)
- oval(c,.25,.052,.028,.028,'#ffdc75')
- c.restore()
- return true
-}
 function upgraded(c,k,lv,x,y,w,h){
- if(civicKinds.includes(k)){civicArt(c,k,x,y,w,h);return true}
- if(defenseKinds.includes(k))return defenseArt(c,k,lv,x,y,w,h)
- if(k==='Market')return marketArt(c,lv,x,y,w,h)
- if(k==='Warehouse')return drawWarehouse(c,lv,x,y,w,h)
- if(k==='Outpost')return drawOutpost(c,lv,x,y,w,h)
+ if(Object.hasOwn(civicFrames,k))return civicArt(c,k,x,y,w,h)
  let i=k=='Camp'?11:k=='Wall'&&lv>=3?10:tiers.indexOf(k)
  if(i<0||!royal.naturalWidth)return false
  const row=Math.floor(i/4),top=[0,357,708][row]
@@ -271,16 +249,10 @@ function towerTrim(c,b){
  c.restore()
 }
 function buildingIcon(b){
- const canvas=b.kind==='Mine'?document.createElement('canvas'):icon(b.kind,b.lv)
- if(b.kind==='Mine'){
-  canvas.width=canvas.height=128
-  mineArt(canvas.getContext('2d'),b,64,110,70)
- }else if(b.lv>1){
-  const ctx=canvas.getContext('2d')
-  ctx.save();ctx.translate(64,106);ctx.scale(78,78)
-  if(b.kind==='Tower')towerTrim(ctx,b)
-  rank(ctx,b.lv,1,1,b.pathType);ctx.restore()
- }
+ if(b.kind!=='Mine')return icon(b.kind,b.lv,b)
+ const canvas=document.createElement('canvas')
+ canvas.width=canvas.height=128
+ mineArt(canvas.getContext('2d'),b,64,110,70)
  return canvas
 }
 function rank(c,lv,w,h,pathType){
@@ -329,13 +301,8 @@ const size=k=>dims[k]||[1,1]
 // Composite the small tile twice with its own silhouette, then reuse it.
 const tileCache=new Map()
 function sprite(ctx,k,x,y,w,h){
- if(civicKinds.includes(k))return civicArt(ctx,k,x,y,w,h)
- if(k==='Blacksmith')return smithArt(ctx,x,y,w,h)
- if(defenseKinds.includes(k))return defenseArt(ctx,k,1,x,y,w,h)
+ if(Object.hasOwn(civicFrames,k))return civicArt(ctx,k,x,y,w,h)
  if(k==='Villager')return villagerArt(ctx,x,y,w,h,0)
- if(k==='Market')return marketArt(ctx,1,x,y,w,h)
- if(k==='Warehouse')return drawWarehouse(ctx,1,x,y,w,h)
- if(k==='Outpost')return drawOutpost(ctx,1,x,y,w,h)
  const image=extra.includes(k)?frontier:atlas
  if(!image.complete||!image.naturalWidth)return
  if(!tileCache.has(k)){
@@ -475,7 +442,7 @@ function drawUpgradeIcon(c,key,profession){
    shape('M32 15L19 36H29L26 51L44 28H34L38 15Z','#fffabc','#ffad27',2)
  }
 }
-function icon(k,lv=1){
+function icon(k,lv=1,building=null){
  let el=document.createElement('canvas');el.width=el.height=128
  if(k.startsWith('Talent')||k.startsWith('Research')){
   el.setAttribute('aria-hidden','true')
@@ -496,9 +463,28 @@ function icon(k,lv=1){
   drawBridge(el.getContext('2d'),{x:0,y:0,half:1,vertical:true},64,64,31)
   return el
  }
- function paint(){if(lv>1&&upgraded(el.getContext("2d"),k,lv,0,0,128,128))return;sprite(el.getContext('2d'),k,0,0,128,128)}
- let image=lv>1?royal:extra.includes(k)?frontier:atlas
- if(image.complete&&image.naturalWidth)paint();else image.addEventListener('load',paint,{once:true})
+ const structure=Object.hasOwn(civicFrames,k)||tiers.includes(k)
+ function paint(){
+  const c=el.getContext('2d')
+  c.clearRect(0,0,128,128)
+  const [w,h]=structure?size(k):[1,1],scale=(building?108:128)/Math.max(w,h)
+  c.save();c.translate(64,64+h*scale/2);c.scale(scale,scale)
+  if(lv<=1||!upgraded(c,k,lv,-w/2,-h,w,h))sprite(c,k,-w/2,-h,w,h)
+  if(building&&lv>1){
+   if(k==='Tower')towerTrim(c,building)
+   rank(c,lv,w,artHeight(k,w,h),building.pathType)
+  }
+  c.restore()
+ }
+ // Draw the base immediately when an upgrade sheet is delayed. Repaint
+ // the whole icon, including its trim, when the preferred art arrives.
+ const civic=Object.hasOwn(civicFrames,k)
+ const base=extra.includes(civic?civicFallback[k]:k)?frontier:atlas
+ const preferred=civic?civicSource(k):lv>1&&structure?royal:base
+ if(preferred.naturalWidth||base.naturalWidth)paint()
+ if(!preferred.complete)preferred.addEventListener('load',paint,{once:true})
+ if(!preferred.naturalWidth&&!base.complete&&preferred!==base)
+  base.addEventListener('load',()=>{if(!preferred.naturalWidth)paint()},{once:true})
  return el
 }
 function oval(c,x,y,w,h,color,rot=0){
@@ -1758,12 +1744,12 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   oval(c,.26,-.4,.29,.25,'#9aafbe')
   oval(c,.31,-.43,.05,.05,'#172b41')
   oval(c,.54,-.31,.09,.07,'#15263d')
- }else if(civicKinds.includes(k))civicArt(c,k,-w/2,.22-h,w,h,o,ms)
+ }else if(Object.hasOwn(civicFrames,k))civicArt(c,k,-w/2,.22-h,w,h,o,ms)
  else if(o.species!=null){wildernessArt(c,o,ms,walking,phase);h=1.3}
  else if(o.beast){beastArt(c,o,ms,walking,phase);h=1.45}
  else{
  const elite=k=='Camp'||o.lv>1
- const alternate=defenseKinds.includes(k)||k==='Market'||k==='Warehouse'||k==='Outpost'||tiers.includes(k)||k=='Camp'||k=='Wood'||k=='Water'
+ const alternate=tiers.includes(k)||k=='Camp'||k=='Wood'||k=='Water'
  const ready=alternate&&moonlight>0&&moonSheets[+(!!elite)]?.complete&&moonSheets[+(!!elite)].naturalWidth
  if(!ready||moonlight<1){
   c.save()
@@ -1790,7 +1776,7 @@ function drawItem(c,o,x,y,T,ms,walking,motion={},joined=false){
   oval(c,-.27,-.24,.16,.17,'#ffd151')
  }
  if(k==='Tower')towerTrim(c,o)
- if(o.lv>1&&!isSoldier(o))rank(c,o.lv,w,h,o.pathType)
+ if(o.lv>1&&!isSoldier(o))rank(c,o.lv,w,artHeight(k,w,h),o.pathType)
  if(k==='Archer'&&attacking){
   c.save();c.translate(.23,-.29);c.rotate(aim)
   const pull=attacking?Math.max(0,1-Math.abs(age-1)):0
@@ -2018,25 +2004,6 @@ function raidInsignia(c,o,x,y,T,ms){
 }
 
 // A timber depot with a striped awning and stacks of bound crates.
-function drawWarehouse(c,lv,x,y,w,h,night=false){
- c.save();c.translate(x,y);c.scale(w,h)
- if(night)moonSprite(c,'Lodge',lv,.04,.01,.91,.9)
- else if(lv===1||!upgraded(c,'Lodge',lv,.04,.01,.91,.9))sprite(c,'Lodge',.04,.01,.91,.9)
- for(let i=0;i<7;i++){
-  const left=.16+i*.095
-  c.fillStyle=i%2?(night?'#a58d75':'#ffe2a2'):(night?'#85363b':'#b84835')
-  c.beginPath();c.moveTo(left,.43);c.lineTo(left+.096,.43)
-  c.lineTo(left+.096,.58);c.quadraticCurveTo(left+.048,.65,left,.58);c.fill()
- }
- for(const [a,b] of [[.06,.75],[.26,.75],[.16,.56],[.74,.74]]){
-  c.fillStyle=night?'#69472f':'#ae6a35';c.fillRect(a,b,.19,.19)
-  c.strokeStyle=night?'#b88251':'#ffca79';c.lineWidth=.016;c.strokeRect(a,b,.19,.19)
-  stroke(c,[[a+.015,b+.015],[a+.175,b+.175]],c.strokeStyle,.02)
-  stroke(c,[[a+.175,b+.015],[a+.015,b+.175]],c.strokeStyle,.02)
- }
- c.restore()
- return true
-}
 function workerTool(u,state){
  if(u.marching||u.follow)return
  if(u.job)return u.job.state==='Gathering'?['axe','pick','pick','bucket','basket'][u.job.k]:undefined
@@ -2106,24 +2073,6 @@ function villagerArt(c,x,y,w,h,t,tool,cycle=0){
  if(tool)workToolArt(c,tool,cycle)
  c.restore()
 }
-function marketArt(c,lv,x,y,w,h,night=false){
- c.save();c.translate(x,y);c.scale(w,h)
- if(night)moonSprite(c,'Farm',lv,.12,.01,.8,.85)
- else if(lv===1||!upgraded(c,'Farm',lv,.12,.01,.8,.85))sprite(c,'Farm',.12,.01,.8,.85)
- for(const x of [.12,.85])stroke(c,[[x,.43],[x,.93]],'#703922',.056)
- for(let i=0;i<9;i++){
-  const a=.05+.1*i
-  c.fillStyle=i%2?'#fff1ba':night?'#317c86':'#179090'
-  c.beginPath();c.moveTo(.12+i*.085,.31);c.lineTo(.207+i*.085,.31)
-  c.lineTo(a+.102,.56);c.quadraticCurveTo(a+.05,.69,a,.56);c.fill()
- }
- c.fillStyle='#663620';c.fillRect(.08,.78,.84,.17)
- stroke(c,[[.07,.78],[.93,.78]],'#e5a357',.046)
- for(let i=0;i<3;i++)sprite(c,['Food','Gold','Water'][i],.085+.28*i,.555,.26,.26)
- c.restore()
- return true
-}
-
 // Small inventory illustrations rendered at double resolution.
 function relicIcon(index){
  const el=document.createElement('canvas')
@@ -2168,44 +2117,6 @@ function relicIcon(index){
 }
 
 // Keep the same lighting and rank art as the other fortress buildings.
-function defenseArt(c,k,lv,x,y,w,h,night=false){
- c.save();c.translate(x,y);c.scale(w,h)
- function part(name,x,y,w,h){
-  if(night)moonSprite(c,name,lv,x,y,w,h)
-  else if(lv===1||!upgraded(c,name,lv,x,y,w,h))sprite(c,name,x,y,w,h)
- }
- const brass=night?'#ce9454':'#ffc971'
- if(k==='Watchtower'){
-  part('Tower',.08,.01,.84,.99)
-  c.translate(.5,.31);c.scale(1,.69)
-  for(const r of [.3,.245,.18,.115])oval(c,0,0,r,r,r===.3?'#402634':r===.245?brass:r===.18?'#1f375a':'#66efff')
-  oval(c,-.039,-.05,.045,.045,'#fff')
-  for(const sign of [-1,1])stroke(c,[[sign*.29,0],[sign*.43,-.09],[sign*.38,.06],[sign*.25,.13]],brass,.042)
- }else if(k==='Workshop'){
-  part('Sawmill',.3,.05,.72,.88)
-  part('Barracks',-.02,.27,.78,.73)
-  c.translate(.63,.64)
-  for(let n=0;n<8;n++){
-   c.rotate(Math.PI/4);stroke(c,[[0,.14],[0,.225]],'#633d27',.105)
-   stroke(c,[[0,.16],[0,.214]],brass,.074)
-  }
-  oval(c,0,0,.196,.196,'#553027');oval(c,0,0,.168,.168,brass)
-  oval(c,0,0,.105,.105,'#225353');oval(c,0,0,.056,.056,'#9affe1')
- }else{
-  c.translate(.5,.55);c.scale(1,.7)
-  oval(c,0,0,.48,.48,'#182341');c.strokeStyle='#654c89';c.lineWidth=.055;c.stroke()
-  const glow=lv>1?'#ffe293':'#e8acff'
-  oval(c,0,0,.37,.37,'#47306b');c.strokeStyle=glow;c.lineWidth=.028;c.stroke()
-  for(let i=0;i<6;i++){
-   c.rotate(Math.PI/3)
-   stroke(c,[[-.15,.08],[0,.32],[.15,.08]],glow,.033)
-   oval(c,0,.44,.032,.032,glow)
-  }
-  oval(c,0,0,.086,.086,'#fff0fe')
- }
- c.restore()
- return true
-}
 function fortBadge(c,x,y,T){
  c.save();c.translate(x,y-T*.28);c.scale(T,T)
  c.beginPath();c.moveTo(-.17,-.16);c.lineTo(.17,-.16);c.quadraticCurveTo(.18,.12,0,.21)
@@ -2656,26 +2567,6 @@ function beastArt(c,o,ms,walking,phase=0){
  c.restore()
 }
 
-function smithArt(c,x,y,w,h){
- c.save();c.translate(x,y);c.scale(w,h)
- sprite(c,'Sawmill',.04,.12,.91,.84)
- c.fillStyle='#463445';c.fillRect(.68,.07,.15,.39)
- c.fillStyle='#977664';c.fillRect(.65,.04,.21,.065)
- c.fillStyle='#302635';c.beginPath();c.roundRect(.52,.44,.39,.49,[.19,.19,.04,.04]);c.fill()
- c.strokeStyle='#98766a';c.lineWidth=.042;c.stroke()
- c.shadowBlur=10;c.shadowColor='#ff7932'
- oval(c,.71,.74,.13,.135,'#f65a19')
- oval(c,.72,.78,.095,.09,'#ffdd75')
- c.shadowBlur=0
- c.fillStyle='#192d3c'
- c.beginPath();c.moveTo(.02,.65);c.lineTo(.5,.65);c.lineTo(.44,.75);c.lineTo(.33,.77);c.lineTo(.31,.86);c.lineTo(.4,.93);c.lineTo(.08,.93);c.lineTo(.18,.85);c.lineTo(.17,.77);c.closePath();c.fill()
- stroke(c,[[.035,.65],[.5,.65]],'#bcd4d5',.035)
- stroke(c,[[.08,.61],[.29,.36]],'#ffc07b',.04)
- stroke(c,[[.22,.29],[.37,.43]],'#354358',.12)
- stroke(c,[[.2,.26],[.4,.43]],'#cddae0',.035)
- c.restore()
-}
-
 // Layer articulated silhouettes around a common face so the tell stays readable at low zoom.
 // Render above the thrower so the projectile clears the fingers before flight.
 // Each row contains two bosses, each with idle, preparation and impact art.
@@ -2945,99 +2836,119 @@ function shrineArt(c,x,y,size,site,ms){
  c.restore()
 }
 
+// Source bounds exclude transparent gutters. Anchor each crop at the foundation.
+// The original bundled atlases remain available on older running hosts.
+const civicFallback={
+ Stable:'Barracks',Academy:'Chapel','Trading Port':'Lodge','Signal Beacon':'Tower',
+ Tavern:'Barracks',Citadel:'Keep',Well:'Frost',Windmill:'Farm',Infirmary:'Chapel',
+ Refinery:'Sawmill',Ballista:'Tower',Blacksmith:'Sawmill',Warehouse:'Lodge',
+ Market:'Farm',Outpost:'Barracks',Watchtower:'Tower',Workshop:'Sawmill',Snare:'Frost'
+}
+const civicFrames={
+ Stable:[29,23,333,326],Academy:[390,6,315,346],'Trading Port':[721,30,348,324],
+ 'Signal Beacon':[1115,0,271,352],Tavern:[17,365,345,339],Citadel:[368,366,356,336],
+ Well:[756,362,297,354],Windmill:[1108,357,284,357],Infirmary:[17,722,342,341],
+ Refinery:[371,725,353,332],Ballista:[733,824,319,232],Blacksmith:[1071,722,361,338]
+}
+const civicSheet=new Image()
+civicSheet.src='generated_images/exec-a4c6a40e-dcdd-45ff-b8ce-d5bd4b80fa34.png'
+const serviceSheet=new Image()
+serviceSheet.src='generated_images/exec-5b0f27d9-0df2-4991-98cc-b7000e653210.png'
+const serviceFrames={
+ Warehouse:[19,9,471,476],Market:[532,55,465,425],Outpost:[1034,2,485,484],
+ Watchtower:[112,512,296,495],Workshop:[514,537,500,464],Snare:[1045,625,457,310]
+}
+Object.assign(civicFrames,serviceFrames)
+const civicSource=k=>Object.hasOwn(serviceFrames,k)?serviceSheet:civicSheet
+// Remove the translucent matte using compositing only. Privacy-protected
+// canvas readback may return blank pixels even when the PNG loaded correctly.
+const serviceTiles=new Map()
+function buildingTexture(k){
+ const source=civicSource(k)
+ if(source!==serviceSheet)return source
+ if(serviceTiles.has(k))return serviceTiles.get(k)
+ const [x,y,w,h]=serviceFrames[k]
+ const tile=document.createElement('canvas')
+ tile.width=w;tile.height=h
+ const ctx=tile.getContext('2d')
+ if(!ctx)return source
+ ctx.drawImage(source,x,y,w,h,0,0,w,h)
+ // Raise alpha to the 16th power to suppress the matte, then restore
+ // coverage on the opaque parts without reading pixels into JavaScript.
+ ctx.globalCompositeOperation='destination-in'
+ for(let i=0;i<4;i++)ctx.drawImage(tile,0,0)
+ ctx.globalCompositeOperation='source-over'
+ for(let i=0;i<2;i++)ctx.drawImage(tile,0,0)
+ serviceTiles.set(k,tile)
+ return tile
+}
+const nightTints=new Map()
+function artHeight(k,w,h){
+ if(!Object.hasOwn(civicFrames,k)||k==='Ballista')return h
+ const [,,sw,sh]=civicFrames[k]
+ return Math.min(h,w*sh/sw)
+}
 function civicArt(c,k,x,y,w,h,o={},ms=0){
- c.save();c.translate(x,y);c.scale(w/100,h/100);c.lineJoin='round'
- const ink='#493044',wood='#ae6031',gold='#ffcd68',stone='#b4b1a3'
- function shape(color,...points){
-  c.beginPath()
-  for(const [a,b] of points)c.lineTo(a,b)
-  c.closePath();c.fillStyle=color;c.fill();c.strokeStyle=ink;c.lineWidth=2;c.stroke()
+ if(!civicSource(k).naturalWidth){
+  const base=civicFallback[k]
+  if(!(extra.includes(base)?frontier:atlas).naturalWidth)return false
+  sprite(c,base,x,y,w,h)
+  return true
  }
- const box=(color,l,t,r,b)=>shape(color,[l,t],[r,t],[r,b],[l,b])
- const roof=(color,t,b)=>{shape(color,[4,b],[48,t],[70,t+4],[96,b],[70,b+4]);stroke(c,[[6,b],[48,t],[71,b+2]],gold,3)}
- oval(c,50,91,43,6,'#49304444')
- if(k==='Signal Beacon'){
-  shape(stone,[22,92],[39,38],[61,38],[78,92])
-  for(const t of [45,61,79])box(wood,31-(t-45)/5,t,69+(t-45)/5,t+4)
-  shape(ink,[17,31],[83,31],[67,44],[33,44])
-  shape('#f07827',[29,31],[34,14],[43,20],[54,2],[69,20],[70,31])
-  oval(c,50,25,8,7+2*Math.sin(ms/130),gold)
- }else if(k==='Citadel'){
-  box(stone,10,47,90,91)
-  for(const i of [5,67,36]){
-   const top=i===36?20:39
-   box('#e4ceb0',i,top,i+27,91)
-   shape('#446592',[i-4,top],[i+13,top-19],[i+31,top])
-   box(ink,i+11,top+7,i+16,top+18)
-   box(gold,i,top+20,i+27,top+23)
+ const sheet=buildingTexture(k)
+ const [left,top,sw,sh]=civicFrames[k]
+ const sx=sheet===civicSource(k)?left:0,sy=sheet===civicSource(k)?top:0
+ const scale=Math.min(w/sw,h/sh)
+ const dw=sw*scale,dh=sh*scale
+ const dx=x+(w-dw)/2,dy=y+h-dh
+ c.drawImage(sheet,sx,sy,sw,sh,dx,dy,dw,dh)
+ if(o.kind&&moonlight>0){
+  let civicNight=nightTints.get(sheet)
+  if(!civicNight){
+
+   civicNight=document.createElement('canvas')
+   civicNight.width=sheet.width;civicNight.height=sheet.height
+   const g=civicNight.getContext('2d')
+   g.drawImage(sheet,0,0)
+   nightTints.set(sheet,civicNight)
+   g.globalCompositeOperation='source-atop'
+   g.fillStyle='#14295d66';g.fillRect(0,0,civicNight.width,civicNight.height)
   }
-  oval(c,50,68,12,12,ink);box(wood,38,68,62,92)
-  for(const i of [43,50,57])stroke(c,[[i,70],[i,90]],ink,2)
- }else if(frontierKinds.includes(k)){
-  const port=k==='Trading Port',stable=k==='Stable',school=k==='Academy'
-  box(school?'#ece1c8':'#d5985a',13,43,87,90)
-  if(school){
-   oval(c,50,31,30,25,'#504381');oval(c,50,6,5,5,gold)
-   for(const i of [15,29,64,78])box('#fff2cb',i,47,i+7,89)
+  c.save();c.globalAlpha*=moonlight
+  c.drawImage(civicNight,sx,sy,sw,sh,dx,dy,dw,dh);c.restore()
+ }
+ if(k==='Signal Beacon'||k==='Blacksmith'||k==='Refinery'){
+  c.save();c.globalAlpha*=.25+.12*Math.sin(ms/117)
+  oval(c,dx+dw*.5,dy+dh*(k==='Signal Beacon'?.12:.76),dw*.12,dh*.07,'#ffce53')
+  c.restore()
+ }
+ if(k!=='Windmill'&&k!=='Ballista')return true
+ c.save();c.translate(dx+dw/2,dy+dh*(k==='Windmill'?.42:.22))
+ const unit=Math.min(w,h)/(k==='Ballista'?114:100)
+ c.scale(unit,unit);c.lineJoin='round'
+ if(k==='Windmill'){
+  c.rotate(ms*.00048+.6)
+  for(let i=0;i<4;i++){
+   c.rotate(Math.PI/2)
+   c.beginPath();c.moveTo(0,-10);c.lineTo(0,-44);c.lineTo(11,-43);c.lineTo(7,-12);c.closePath()
+   c.fillStyle='#ffedba';c.fill();c.strokeStyle='#734324';c.lineWidth=1.5;c.stroke()
+   for(let j=16;j<=40;j+=6)stroke(c,[[0,-j],[6+j*.09,-j]],'#c49860',1)
+   stroke(c,[[0,0],[0,-45]],'#743612',3)
   }
-  if(k==='Tavern')box(stone,68,10,79,40)
-  roof(port?'#267885':school?'#6250a1':stable?'#537148':'#b34e36',school?22:14,45)
-  box(ink,36,55,63,90)
-  if(stable){
-   shape('#bf7041',[41,76],[42,47],[45,35],[51,46],[59,39],[60,55],[71,66],[62,73],[54,69],[54,77])
-   oval(c,54,54,2,2,ink)
-   for(const j of [74,84])box(wood,4,j,96,j+6)
-  }else if(port){
-   for(const i of [5,27,69]){
-    box(wood,i,70,i+22,91);stroke(c,[[i,70],[i+22,91]],gold,3)
-   }
-   merchantShip(c,53,63,51)
-  }else if(school){
-   for(const d of [-1,1])shape('#fff7d8',[50,34],[50+d*16,30],[50+d*16,44],[50,48])
-  }else{
-   for(const i of [17,67])box(gold,i,57,i+13,73)
-   oval(c,61,42,7,8,ink);oval(c,61,42,4,5,gold)
-   box('#e79929',39,32,57,53);box('#fff4cf',37,28,59,36)
-  }
- }else if(k==='Well'||k==='Ballista'){
-  box(stone,16,66,84,86);oval(c,50,85,34,8,stone)
-  for(let i=25;i<84;i+=15)stroke(c,[[i,70],[i,88]],'#777081',2)
-  oval(c,50,66,37,12,ink);oval(c,50,65,36,11,'#ede0ba')
-  if(k==='Well'){
-   oval(c,50,65,29,8,'#298aa5');oval(c,44,65,16,3,'#79e8df')
-   for(const i of [19,74])box(wood,i,27,i+7,67)
-   box(wood,12,41,88,47);stroke(c,[[50,44],[50,59]],gold,3)
-   box('#91532e',43,54,57,65);roof('#387c9b',4,32)
-  }else{
-   box(wood,40,40,60,72)
-   c.translate(50,43);c.rotate(o.angle||-.6)
-   box(wood,-38,-6,25,6)
-   stroke(c,[[0,-40],[-30,0],[0,40]],'#f3dda0',2)
-   for(const [color,width] of [[ink,11],[wood,7],[gold,2]])stroke(c,[[0,-40],[16,-26],[20,0],[16,26],[0,40]],color,width)
-   stroke(c,[[-30,0],[32,0]],'#faf1cb',4);shape('#accad6',[25,-8],[45,0],[25,8])
-  }
+  oval(c,0,0,6,6,'#694022');oval(c,0,0,4,4,'#ffc452')
  }else{
-  const mill=k==='Windmill',forge=k==='Refinery'
-  if(forge){box('#685565',65,9,82,53);box(stone,61,5,86,14)}
-  shape(forge?'#796579':'#ffebbf',[mill?30:14,41],[mill?70:86,41],[88,91],[12,91])
-  box(wood,39,65,60,91);box(gold,10,84,90,90)
-  roof(mill?'#bb4836':forge?'#444661':'#188e89',mill?4:12,45)
-  if(mill){
-   c.translate(50,41);c.rotate(ms*.00048+.6)
-   for(let i=0;i<4;i++){c.rotate(Math.PI/2);shape('#fff4cf',[0,0],[0,-40],[12,-40],[7,-11]);box(wood,-2,-41,2,0)}
-   oval(c,0,0,7,7,ink);oval(c,0,0,5,5,gold)
-  }else if(forge){
-   box(ink,23,55,61,83);shape('#ff7626',[26,80],[32,63],[40,71],[49,56],[58,80])
-   oval(c,42,78,12,4,gold)
-   for(const [i,j] of [[55,85],[73,85],[64,77]])shape('#ceedff',[i,j+7],[i+4,j],[i+14,j],[i+18,j+7])
-  }else{
-   for(const i of [19,65])box('#44889b',i,57,i+15,73)
-   oval(c,49,42,15,15,'#fffcea');stroke(c,[[49,32],[49,52]],'#168567',7);stroke(c,[[39,42],[59,42]],'#168567',7)
+  c.rotate(o.angle??-.6)
+  for(const [color,width] of [['#4e2c20',12],['#b56832',8],['#ffd573',2]]){
+   stroke(c,[[-33,0],[26,0]],color,width)
+   stroke(c,[[0,-37],[16,-26],[20,0],[16,26],[0,37]],color,width)
   }
+  stroke(c,[[0,-37],[-30,0],[0,37]],'#f3dda0',2)
+  stroke(c,[[-30,0],[36,0]],'#faf1cb',3)
+  stroke(c,[[27,-6],[38,0],[27,6]],'#cedee8',4)
  }
  c.restore()
+ return true
 }
-
 function merchantShip(c,x,y,t){
  c.save();c.translate(x,y);c.scale(t/100,t/100)
  stroke(c,[[0,0],[0,-65]],'#503041',5)

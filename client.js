@@ -496,7 +496,10 @@ function villagerStatus(u){
   if(u.marching&&j.state!=='Travelling')return 'Returning · '+j.state
   return trades[j.k]+' · Lv '+(tradeRank(u)+1)+' · '+j.state+(j.progress?' '+Math.floor(j.progress*100/workerGatherTime(s,u))+'%':'')+' · +'+j.total+' '+goods[j.k]
  }
- if(u.fix)return 'Repairing'
+ if(u.fix){
+  const site=s.build.find(b=>b.id===u.fix)
+  return (u.marching?'Travelling':'Repairing')+(site?' · '+site.kind+' '+site.hp+'/'+site.max:'')
+ }
  if(u.routine&&!u.marching)return u.routine
  if(!u.marching&&s.build.some(b=>b.kind==='Mine'&&u.workSite===b.id))return 'Mining'
  if(u.follow)return 'Following'
@@ -505,14 +508,26 @@ function villagerStatus(u){
  const site=s.build.find(b=>(b.harvest||b.gatherAt)&&dist(u,b)<=workRadius)
  return site?'Helping '+site.kind:'Idle'
 }
+const priorityTips={
+ Balanced:'Gather what storage lacks most.',
+ Construction:'Favor wood and gold. Nearby workers speed up the first production cycle.',
+ Military:'Favor food, gold and silver for troops.',
+ Expansion:'Staff claimed mines first, then gather silver and gold.',
+ Emergency:'Bring automatic gatherers home to repair and shelter.'
+}
 function updateWorkforce(workers){
+ const priority=$('villagePriority')
+ priority.disabled=!p.hp
+ if(priority.value!==(s.priority||''))priority.value=s.priority||''
+ const hint=uiText(priorityTips[s.priority]||'Choose a priority to automate idle villagers.')
+ if($('priorityHint').textContent!==hint)$('priorityHint').textContent=hint
  const list=$('assignments'),key=workers.map(u=>u.id).join(',')
  if(list.dataset.key!==key){
   list.dataset.key=key
   list.replaceChildren()
   for(const u of workers){
    const row=document.createElement('label')
-   row.innerHTML='<span><b>Villager '+u.id+'</b><small></small></span><select aria-label="Job for villager '+u.id+'"><option value="-1">Local duties</option>'+
+   row.innerHTML='<span><b>Villager '+u.id+'</b><small></small></span><select aria-label="Job for villager '+u.id+'"><option value="-2">Automatic</option><option value="-1">Local duties</option>'+
     goods.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select>'
    const select=row.querySelector('select')
    select.onchange=()=>send('Assign',{ids:[u.id],resource:Number(select.value)})
@@ -523,11 +538,12 @@ function updateWorkforce(workers){
   const row=list.children[i],select=row.querySelector('select')
   const status=row.querySelector('small'),text=villagerStatus(u)
   if(status.textContent!==uiText(text))status.textContent=text
-  if(+select.value!==(u.job?.k??-1))select.value=u.job?.k??-1
+  const choice=u.managed?-2:u.job?.k??-1
+  if(+select.value!==choice)select.value=choice
   select.disabled=!p.hp
  })
  const recall=$('recallWorkers')
- recall.disabled=!p.hp||!s.recallWorkers&&!workers.some(u=>u.job)
+ recall.disabled=!p.hp||!s.recallWorkers&&!workers.some(u=>u.job||u.managed)
  recall.textContent=s.recallWorkers?'Resume daytime gathering':'Recall gatherers'
  $('shiftRule').textContent='Gatherers search explored areas and return '+recallLead(s)+'s before night. Local duties allow repairs and production help. '+uiText('Every four harvests in a profession reduce work time by 10%, up to 30%.')
 }
@@ -607,6 +623,10 @@ function economyView(){
   <div id=stores></div><aside id=unlockHelp data-context=village hidden></aside>
   <div id=ledger>
    <article><h3>Workforce</h3><div id=census></div>
+    <label id=priorityRow>Village priority<select id=villagePriority>
+     <option value="" disabled>Choose priority</option>
+     ${Object.keys(villagePriorities).map(key=>'<option value="'+key+'">'+key+'</option>').join('')}
+    </select></label><small id=priorityHint></small>
     <div id=assignments></div>
     <button id=recallWorkers></button>
     <div id=arrival translate=no></div>
@@ -629,6 +649,7 @@ function economyView(){
   btn.onclick=()=>send('Exchange',{index})
   $('deals').append(btn)
  })
+ $('villagePriority').onchange=e=>send('VillagePriority',{priority:e.target.value})
  $('recallWorkers').onclick=()=>send('RecallWorkers',{recall:!s.recallWorkers})
  $('selectWorkers').onclick=()=>{panel.close();selectVillagers()}
  $('planMarket').onclick=()=>{panel.close();cancel();place='Market'}
@@ -1122,7 +1143,7 @@ function show(title,body){
  clear();panel.querySelector('section').innerHTML='<h2>'+title+'</h2>'+body;panel.showModal();panel.scrollTop=0
 }
 $('close').onclick=()=>panel.close()
-$('help').onclick=()=>show('Pinewatch 61','O · Diplomacy<p>Q · Army roster. Train specialists at the Barracks, Lodge or Chapel. Wounded troops move slower and heal near the keep.<p>Tab · Kingdom overview. Teal carts take ore to the nearest reachable warehouse or keep. Click a cart to assign escorts. Recover lost cargo within 90 seconds.<p>Click buildings to compare upgrades. Research two projects per age with U. Level limits are 2, 3, 5 and 7. Claim mines from the Bronze Age. Select villagers and right-click a claimed mine. Level 5 towers can choose one permanent specialization.<p>Choose map size with P → New run or when creating a room. Follow dirt roads to crossings. Stand on a riverbank and hold E to fish or use Auto to fill water. Build wooden bridges with B for 30 wood. Enemies can break your bridges.<p>Press U for technology ages and Q for formations. Guarded camps grow at dawn. Seek purple vaults near the four outer edges, clear three rounds and break the entrance for relics.<p>Press K for world events, boss tactics and team votes every fifth day. Press I for equipment. Build a Blacksmith at Keep level 2 and upgrade it to unlock better gear.<p>Press B to browse building groups. Upgrade the Keep to unlock six special buildings. Idle villagers repair walls and gates for free. Hold stops automatic repairs.<p>Three bursts charge a trophy power. Press Y to use it within five tiles. Each trophy stores its own charge.<p>Defeat Wild Hunt beasts to earn team trophies. Press H at the Keep and equip one to power up every fifth hit.<p>Night 2 introduces acid Spitters, night 4 adds wall-breaking Rams and night 6 brings Frost Moths. Leave the colored circles before impact.<p>At half health the Bear King calls down rocks. Leave the red circles, then attack for double damage during recovery.<p>Press <b>N</b> to check the forecast and protect crops in drought or winter.<p>Press <b>B</b> for watchtowers, workshops and snares. Click a wall or gate to reinforce it. Workshops automatically repair nearby buildings while keeping 20 wood in reserve.<p>Explore four outer regions with your team. Press <b>M</b> for the chart. Find a hidden chest in each region and hold <b>E</b> beside it. Heroes and outposts reveal nine tiles around them.<p>Press <b>H</b> near the keep to choose a class or equip a relic. Use <b>Z</b> for your class ability. Stormcaller chains lightning between three enemies. Open Hero talents to invest points or refund them at the keep. Team XP comes from kills, caches and caravans.<p>Press <b>L</b> to manage villagers, storage and trade. Choose a resource per villager in the workforce list, or select villagers and right-click a resource. Manual orders cancel gathering. Right-click near production to boost speed or on a damaged building to repair it. Build a Market for trade. Build warehouses for more beds.<p>Press <b>U</b> near the keep to research team upgrades. Complete three projects to unlock <b>X</b> for Recall.<p>Press <b>V</b> for caravan sightings, <b>J</b> for the campaign and <b>P</b> to pause solo play. Normal solo games autosave in this browser. Protect the keep through endless nights. Move to begin. The first night starts after 90 seconds.<p><b>Banner raids</b> · Scouts mark the attack route 30 seconds before night. Press M for the enemy lineup. Every fifth night brings two fronts. From night 9, defeat the captain in the first 28 seconds to halve reinforcements. Check M for their approach. Press <b>G</b> to send the team’s soldiers to the threatened section. Defeat the captain before dawn and spend your talent point with <b>H</b>.</p><p><b>WASD</b> Move through buildings and gates. Scroll to zoom. Heal beside the keep.</p><p><b>Click or Space</b> F switches between melee and ranged class attacks. <b>T</b> Toggle automatic attacks and idle gathering. Stand within 1.5 tiles of resources with no enemies within 6 tiles. Chests still require E.</p><p>Click a hen within 2 tiles to collect eggs. Click rabbits or deer to hunt for food. Wildlife is ignored by automatic attacks.<p>Stand still and hold <b>E</b> for '+gatherTime(s)/20+'s beside a resource or <b>R</b> beside a damaged building. Hero and villager repairs are free.</p><p><b>B</b> Build within five tiles of your hero or an outpost. Drag to lay walls. Outposts require your hero nearby. They gather and heal within four tiles. Right-click to cancel. <b>Q</b> Everyone can command all soldiers. Follow uses the hero who gave the order. Hold stops movement and attacks. Auto defend resumes local patrol. Drag to select and right-click to move. Click buildings to upgrade. Barracks train guards every 30s and lodges train archers every 35s. Troops eat every 30s. Click the troop meter for supplies. Enemy patrols intensify 4, 8 and 12 tiles from walls and gates.</p>Press <b>M</b> for expeditions and team pings. <b>C</b> dashes in your movement direction. Avoid the Bear King’s red circle. Defeated heroes return in 8 seconds. Losing the keep ends the run.')
+$('help').onclick=()=>show('Pinewatch 63','O · Diplomacy<p>Q · Army roster. Train specialists at the Barracks, Lodge or Chapel. Wounded troops move slower and heal near the keep.<p>Tab · Kingdom overview. Teal carts take ore to the nearest reachable warehouse or keep. Click a cart to assign escorts. Recover lost cargo within 90 seconds.<p>Click buildings to compare upgrades. Research two projects per age with U. Level limits are 2, 3, 5 and 7. Claim mines from the Bronze Age. Select villagers and right-click a claimed mine. Level 5 towers can choose one permanent specialization.<p>Choose map size with P → New run or when creating a room. Follow dirt roads to crossings. Stand on a riverbank and hold E to fish or use Auto to fill water. Build wooden bridges with B for 30 wood. Enemies can break your bridges.<p>Press U for technology ages and Q for formations. Guarded camps grow at dawn. Seek purple vaults near the four outer edges, clear three rounds and break the entrance for relics.<p>Press K for world events, boss tactics and team votes every fifth day. Press I for equipment. Build a Blacksmith at Keep level 2 and upgrade it to unlock better gear.<p>Press B to browse building groups. Upgrade the Keep to unlock six special buildings. Idle villagers repair buildings within 12 tiles for free. Hold stops automatic repairs.<p>Three bursts charge a trophy power. Press Y to use it within five tiles. Each trophy stores its own charge.<p>Defeat Wild Hunt beasts to earn team trophies. Press H at the Keep and equip one to power up every fifth hit.<p>Night 2 introduces acid Spitters, night 4 adds wall-breaking Rams and night 6 brings Frost Moths. Leave the colored circles before impact.<p>At half health the Bear King calls down rocks. Leave the red circles, then attack for double damage during recovery.<p>Press <b>N</b> to check the forecast and protect crops in drought or winter.<p>Press <b>B</b> for watchtowers, workshops and snares. Click a wall or gate to reinforce it. Workshops automatically repair nearby buildings while keeping 20 wood in reserve.<p>Explore four outer regions with your team. Press <b>M</b> for the chart. Find a hidden chest in each region and hold <b>E</b> beside it. Heroes and outposts reveal nine tiles around them.<p>Press <b>H</b> near the keep to choose a class or equip a relic. Use <b>Z</b> for your class ability. Stormcaller chains lightning between three enemies. Open Hero talents to invest points or refund them at the keep. Team XP comes from kills, caches and caravans.<p>Press <b>L</b> to manage villagers, storage and trade. Choose a resource per villager in the workforce list, or select villagers and right-click a resource. Manual orders cancel gathering. Right-click near production to boost speed or on a damaged building to repair it. Build a Market for trade. Build warehouses for more beds.<p>Press <b>U</b> near the keep to research team upgrades. Complete three projects to unlock <b>X</b> for Recall.<p>Press <b>V</b> for caravan sightings, <b>J</b> for the campaign and <b>P</b> to pause solo play. Normal solo games autosave in this browser. Protect the keep through endless nights. Move to begin. The first night starts after 90 seconds.<p><b>Banner raids</b> · Scouts mark the attack route 30 seconds before night. Press M for the enemy lineup. Every fifth night brings two fronts. From night 9, defeat the captain in the first 28 seconds to halve reinforcements. Check M for their approach. Press <b>G</b> to send the team’s soldiers to the threatened section. Defeat the captain before dawn and spend your talent point with <b>H</b>.</p><p><b>WASD</b> Move through buildings and gates. Scroll to zoom. Heal beside the keep.</p><p><b>Click or Space</b> F switches between melee and ranged class attacks. <b>T</b> Toggle automatic attacks and idle gathering. Stand within 1.5 tiles of resources with no enemies within 6 tiles. Chests still require E.</p><p>Click a hen within 2 tiles to collect eggs. Click rabbits or deer to hunt for food. Wildlife is ignored by automatic attacks.<p>Stand still and hold <b>E</b> for '+gatherTime(s)/20+'s beside a resource or <b>R</b> beside a damaged building. Hero and villager repairs are free.</p><p><b>B</b> Build within five tiles of your hero or an outpost. Drag to lay walls. Outposts require your hero nearby. They gather and heal within four tiles. Right-click to cancel. <b>Q</b> Everyone can command all soldiers. Follow uses the hero who gave the order. Hold stops movement and attacks. Auto defend resumes local patrol. Drag to select and right-click to move. Click buildings to upgrade. Barracks train guards every 30s and lodges train archers every 35s. Troops eat every 30s. Click the troop meter for supplies. Enemy patrols intensify 4, 8 and 12 tiles from walls and gates.</p>Press <b>M</b> for expeditions and team pings. <b>C</b> dashes in your movement direction. Avoid the Bear King’s red circle. Defeated heroes return in 8 seconds. Losing the keep ends the run.')
 function updateParty(){
  const roster=$('roster')
  if(!roster||!panel.open)return
@@ -1316,7 +1337,7 @@ function options(title,desc,items){
   let b=document.createElement('button')
   if(a==='Outpost')b.className='outpost'
   if(defenseKinds.includes(a))b.className='fortification'
-  if(a==='TalentPoint'||a in sprites||civicKinds.includes(a))b.append(icon(a))
+  if(a==='TalentPoint'||a in sprites||Object.hasOwn(civicFrames,a))b.append(icon(a))
   let v=document.createElement('div');v.innerHTML=label+'<small>'+desc+'</small>';b.append(v)
   b.onclick=()=>{panel.close();run()};$('actions').append(b)
  }
@@ -1368,7 +1389,7 @@ function constructionMenu(){
     btn.dataset.kind=kind;btn.dataset.required=required
     const label=document.createElement('div')
     label.innerHTML='<b>'+kind+'</b><small>'+desc+'</small><span class="cost"></span><em></em>'
-    btn.append(icon(base,required),label)
+    btn.append(icon(base),label)
     btn.onclick=()=>{panel.close();cancel();place=kind}
     grid.append(btn)
    }
@@ -1791,7 +1812,7 @@ function warReport(){
  const list=orders.map(o=>{
   const wagon=s.units.find(u=>u.id===o.cart)
   const status=o.cancelled?'Cancelled':s.raid.leader?'Deployed':wagon?.readyAt?'Staged':'En route'
-  return '<div>'+(courts[o.house||wagon?.house]?.name||'')+' · '+raidRoles[o.role]+' · '+status+' · +'+10*o.rank+'% HP</div>'
+  return '<div>'+(s.raid.counter?.source===o.source?'★ ':'')+(courts[o.house||wagon?.house]?.name||'')+' · '+raidRoles[o.role]+' · '+status+' · +'+10*o.rank+'% HP</div>'
  })
  return '<article><b>War supplies</b><small>Destroy red wagons before dusk to cancel reinforcements and earn 4 silver. Select soldiers and right-click a wagon or scout.</small>'+list.join('')+'</article>'
 }
@@ -1840,6 +1861,20 @@ function enemyName(o){
  if(o.shade)return 'Risen shade'
  if(o.faction)return factions[o.faction][0]+' · '+(raidRoles[o.role]||o.kind)
 }
+const counterHints={
+ archers:'Shield flank · Guard your archers with melee troops.',
+ healers:'Wounding raiders · Protect healers and rotate wounded troops.',
+ crowd:'Cluster bombardment · Split troops before impact.',
+ towers:'Tower assault · Intercept brutes and gunners.',
+ farms:'Farm raid · Post guards near exposed farms.',
+ absent:'Keep rush · Recall a defender before dusk.'
+}
+function counterHint(s){
+ const r=s.raid,c=r?.counter
+ if(!c)return ''
+ if(c.stopped||r.cleared)return uiText('Counterattack disrupted')
+ return uiText(counterHints[c.plan])+(s.night||!r.orders?'':' '+uiText('Stop the marked wagon before dusk.'))
+}
 function updateRaid(){
  const active=raidVisible(s),r=s.raid
  const scout=r.scout&&s.units.find(u=>u.id===r.scout&&u.hp)
@@ -1879,9 +1914,10 @@ function updateRaid(){
     r.reserves&&s.day>=10&&!r.cleared&&!s.practice?'Defeat the captain to stop siege support':'',
     r.faction?factions[r.faction].slice(0,2).join(' · '):'',
     intercept,
-    ...wagons.map(o=>wagonLabel(o)+' · '+bearing(o)),
+    ...wagons.map(o=>(o.sourceCamp===r.counter?.source?'★ ':'')+wagonLabel(o)+' · '+bearing(o)),
     r.force?.length?'Hostile formations · '+r.force.map(k=>raidRoles[k]).join(', '):'',
     s.day>=20?uiText('Mortars target active training halls. Intercept them outside the gates.'):r.force?.includes('artillery')?'Siege gunners target towers and training halls. Leave the circle or kill the gunner.':'',
+    counterHint(s),
     r.intel?'Scout reported · '+raidRoles[r.intel]:r.intercepted?'Scout intercepted':'',
     r.beasts?.length?'Incoming · '+r.beasts.join(', '):'',
     r.roles?.includes('shield')?'Shields halve shots. Use melee or frost.':'',
@@ -2070,7 +2106,7 @@ function stats(b){
   }
   const nextHero=heroClasses.find(job=>job.keep>b.lv)
   if(nextHero)text+='<br>H · '+nextHero.name+' · Keep Lv '+nextHero.keep+' · Hero Lv '+nextHero.level
-  text+='<br>Idle villagers repair walls and gates for free.'
+  text+='<br>Idle villagers repair buildings within 12 tiles for free.'
  }
  if(b.kind==='Outpost'){
   const nodes=s.nodes.filter(n=>dist(n,b)<=postRadius)
@@ -2400,6 +2436,7 @@ function updateCouncil(){
   (event?'<article><b>'+event[0]+(e.done?' · Resolved':' · Day '+s.day)+'</b><div id=eventStatus>'+status+'</div><div>'+event[1]+'</div>'+eventDetails(e)+(price&&!e.done?'<button id=resolveEvent '+(available?'':'disabled')+'>'+event[2]+'</button>':'')+'</article>':'<article>No active event</article>')+worldBrief()
  $('councilScout').innerHTML=
   '<article><b>Night '+s.day+' · Scout report</b><div>'+(faction?'<strong style="color:'+faction[2]+'">'+faction[0]+'</strong> · '+faction[1]:s.rules?.waves===0?'Raids disabled.':'Watch the map in the last 30 seconds of daylight.')+'</div>'+
+  (s.raid?.counter?'<div><strong>'+counterHint(s)+'</strong></div>':'')+
   (boss?'<div><strong style="color:'+bosses[boss][2]+'">'+(king?.mod?king.mod+' ':'')+bosses[boss][0]+'</strong> · '+bosses[boss][1]+'</div><small>First defeat unlocks '+blessings[crownGifts[boss]][0]+' (+5%). '+(prize[boss]||'')+'</small>':'')+'</article>'+war
  $('councilRealms').innerHTML=territory
  if(v)v.cards.forEach((card,i)=>{
@@ -3019,7 +3056,7 @@ function draw(ms){
    if(courts[o.house])courtHall(c,o,x,y,T,ms)
    else wagonArt(c,x,y,T,{color:'#b73936'},o.travel)
    c.save();c.textAlign='center';c.font='bold 13px sans-serif';c.lineWidth=4;c.strokeStyle='#341c24';c.fillStyle='#ffde8b'
-   const label=uiText('⚔ '+raidRoles[o.load])
+   const label=uiText((s.raid.counter?.source===o.sourceCamp?'★ ':'⚔ ')+raidRoles[o.load])
    c.strokeText(label,x,y-1.55*T);c.fillText(label,x,y-1.55*T);c.restore()
    stroke(c,[[x-.63*T,y-1.31*T],[x+.63*T,y-1.31*T]],'#391720',7)
    stroke(c,[[x-.6*T,y-1.31*T],[x+(.6-(1-o.hp/o.max)*1.2)*T,y-1.31*T]],'#ff7867',4)
@@ -3664,6 +3701,11 @@ function paintMap(el,big=false){
    wagonArt(c,x,y,19,{color:'#b73936'},o.travel)
   }else{
    oval(c,x,y,5,5,'#a52931');c.strokeStyle='#ffe698';c.lineWidth=2;c.stroke()
+  }
+  if(s.raid.counter?.source===o.sourceCamp){
+   c.font='bold '+(big?22:13)+'px sans-serif';c.textAlign='center'
+   c.strokeStyle='#432122';c.lineWidth=3;c.fillStyle='#ffdc6e'
+   c.strokeText('★',x,y-(big?19:6));c.fillText('★',x,y-(big?19:6))
   }
   c.restore()
  }

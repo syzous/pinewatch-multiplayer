@@ -38,10 +38,7 @@ function moonMeadow(terrain){
  return surface
 }
 function moonSprite(c,k,level,x,y,w,h){
- if(defenseKinds.includes(k))return defenseArt(c,k,level||1,x,y,w,h,true)
- if(k==='Market')return marketArt(c,level||1,x,y,w,h,true)
- if(k==='Warehouse')return drawWarehouse(c,level||1,x,y,w,h,true)
- if(k==='Outpost')return drawOutpost(c,level||1,x,y,w,h,true)
+ if(Object.hasOwn(civicFrames,k))return civicArt(c,k,x,y,w,h)
  const upgraded=level>1||k=='Camp'
  const img=moonSheets[+upgraded]
  const n=k=='Camp'?11:k=='Wood'?10:k=='Water'?11:k=='Wall'&&level>=3?10:tiers.indexOf(k)
@@ -71,7 +68,7 @@ function shadowMask(k,lv,profession){
  ctx.setTransform(1,0,0,1,0,0)
  ctx.globalCompositeOperation='source-in'
  ctx.fillStyle='#040d29';ctx.fillRect(0,0,96,96)
- if((k!=='Hero'||heroSheetImage.naturalWidth)&&[atlas,frontier,...moonSheets].every(a=>a.complete&&a.naturalWidth))materials.set(key,a)
+ if((!Object.hasOwn(civicFrames,k)||civicSource(k).naturalWidth)&&(k!=='Hero'||heroSheetImage.naturalWidth)&&[atlas,frontier,...moonSheets].every(a=>a.complete&&a.naturalWidth))materials.set(key,a)
  return a
 }
 function groundLight(c,x,y,width,length,direction,cold,flicker){

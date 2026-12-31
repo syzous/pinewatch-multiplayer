@@ -97,7 +97,7 @@ function fieldMenuNote(section,seen,remember){
  const t=fieldText
  const menus=[
   ['buildGroups',t('Choose a building you can afford. Its preview follows your cursor until you place it.','Chọn công trình đủ tài nguyên. Bản xem trước sẽ đi theo con trỏ đến khi bạn đặt.')],
-  ['assignments',t('Choose a resource beside a villager’s name. They will gather and deliver it.','Chọn tài nguyên cạnh tên dân làng. Họ sẽ tự thu thập và mang về kho.')],
+  ['assignments',t('Set a shared priority for automatic workers. Choose a resource beside a villager’s name to override it.','Chọn ưu tiên chung cho dân tự động. Chọn tài nguyên cạnh tên dân làng để giao việc riêng.')],
   ['hall',t('Finish two studies per age. The first pair unlocks mines and keep level 2.','Mỗi hai nghiên cứu giúp lên một thời. Cặp đầu mở mỏ và thành cấp 2.')],
   ['classes',t('Change class near the keep. Compare the Z skill before choosing.','Đổi lớp khi gần thành. Hãy so sánh kỹ năng Z trước khi chọn.')],
   ['armyPanel',t('Select a soldier to compare promotions and available specialist training.','Chọn lính để xem thăng cấp và các hướng huấn luyện.')],

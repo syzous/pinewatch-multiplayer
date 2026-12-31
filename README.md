@@ -91,7 +91,7 @@ Bring a living hero within three tiles of a guarded friendly or allied capital f
 
 ## V35 · Regional enemies and free repairs
 
-Hold **R** near a damaged building or caravan, or choose Repair on a building. Heroes and villagers need no wood. Idle villagers automatically repair walls and gates. Select a villager and right-click a damaged structure for a direct order. Workshops and military engineers still consume wood and keep a reserve of 20.
+Hold **R** near a damaged building or caravan, or choose Repair on a building. Heroes and villagers need no wood. Idle villagers automatically repair damaged buildings within 12 tiles. They prioritize the keep, then buildings at or below 35% health. Select a villager and right-click a damaged structure for a direct order. Workshops and military engineers still consume wood and keep a reserve of 20.
 
 Press **M** and expand **Quái vật theo vùng** for illustrated enemy and dodge tips. Venture at least 19 tiles from the center to encounter regional patrols. Northern lynxes and owls use ice, eastern scarabs and tortoises attack in crosses and rings, southern toads and leeches poison or drain life, and western stags and spirits fire thorns or heal their pack. Some daytime visitors approach the fortress from their native direction. The tinted ground shows where a skill will land. Particles move inward as impact approaches.
 
@@ -326,3 +326,21 @@ For a solo practice session open /index.html?server=1&empire=1 on the local serv
 ### Castle-only opening
 
 During Day 1, enemy hits cannot hurt your team or structures within 12 tiles of the keep. Wilderness patrols start at dusk. Extra resource clusters are available near the keep on new maps. The first three nights attack from one main front. Night patrols increase gradually, and the keep takes 65%, 35% and 15% less damage from enemy hits on Days 1, 2 and 3 respectively. Normal pressure resumes on Day 4. The first scheduled night boss arrives on Night 5. Exploration encounters remain active.
+
+### V62 · Village priorities
+
+Press **L** to set a shared priority. Any teammate can change it. New castle-only matches start on Balanced. In older saves, choose a priority to enroll idle villagers. Choose **Automatic** beside a worker to restore team control after a personal assignment.
+
+- **Balanced** fills the lowest stocks relative to capacity, accounting for workers already assigned. Automatic gathering uses explored nodes within 12 tiles of the keep.
+- **Construction** favors wood and gold. A managed villager within two tiles when you place a new farm, sawmill, outpost or training hall cuts its first production cycle by 25%.
+- **Military** favors food, gold and silver.
+- **Expansion** fills available slots at claimed mines within 24 tiles of the keep along safe routes of up to 32 steps, then favors silver and gold.
+- **Emergency** recalls automatic workers for repairs and shelter. Use Recall gatherers to include manual gathering jobs.
+
+Repairs interrupt automatic field gathering. A worker checks the keep first, then structures at or below 35% health. Local duties retain the existing repair and production behavior. Direct resource assignments and movement orders take precedence over team priorities.
+
+### V63 · Scout-directed siege columns
+
+From Day 10, scouts can report a concentration of archers, healers, tightly packed soldiers, towers, exposed farms or an unattended keep. Check **K → Scout report** for advice and **M** for the ★ wagon. Intercept the scout before it reports, stop the marked wagon before dusk or defeat the captain to prevent subsequent adapted columns. The sponsoring kingdom can still remember its ordinary specialist preference for two more days.
+
+A successful report replaces the first five positions in each siege column. Watch for flanking raiders, wounds that block soldier healing for three seconds, artillery aimed at groups, tower breakers, farm raiders and a direct assault on the keep. Existing attack warnings and siege range limits still apply. Distant kingdoms stage their wagons for the final 22 steps of the route when the forecast opens.

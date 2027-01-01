@@ -197,9 +197,9 @@ test('world events rotate and one-time trades spend shared goods only once',()=>
     assert.equal(s.materials[0],before+15)
    }
   }
-  if(events.size===11)break
+  if(events.size===12)break
  }
- assert.equal(events.size,11)
+ assert.equal(events.size,12)
 })
 test('raid escorts use the forecast faction on consecutive nights',()=>{
  const m=setup(),s=m.s,seen=new Set()
@@ -830,7 +830,7 @@ test('legendary hunt uses one modified boss and grants the larger bounty',()=>{
 })
 
 test('host event selection works across map sizes without advancing the day',()=>{
- const keys=['quake','invasion','legend','moon','meteor','merchant','refugees','wolves','fire','bandits','fallen']
+ const keys=['quake','invasion','legend','moon','meteor','merchant','refugees','wolves','fire','bandits','fallen','springs']
  for(const size of [87,129,181,257]){
   let seed=987
   const m=match(()=>((seed=seed*16807%2147483647)/2147483647),null,true,size)
@@ -847,6 +847,7 @@ test('host event selection works across map sizes without advancing the day',()=
    assert.equal(m.s.day,1)
    if(key==='merchant'||key==='refugees')assert.ok(e.wagon.route.length)
    if(key==='quake')assert.equal(e.marks.length,2)
+   if(key==='springs')assert.equal(e.springs.length,2)
   }
  }
 })
@@ -882,4 +883,48 @@ test('profession skill improves harvest time and survives switching jobs',()=>{
  assert.equal(u.job.total,9)
  const loaded=match(Math.random,m.save())
  assert.equal(loaded.s.units.find(o=>o.id===u.id).experience[0],5)
+})
+
+test('day seven springs allow a solo retry and pay once',()=>{
+ const m=setup(),s=m.s,p=s.players[0]
+ m.configure(p,{day:7,waves:0,boss:0})
+ s.started=true
+ const e=s.worldEvent
+ assert.equal(e.key,'springs')
+ const [a,b]=e.springs
+ const stay=(site,n)=>{
+  p.x=site.x;p.y=site.y
+  for(let i=0;i<n;i++)m.step()
+ }
+ stay(a,50)
+ assert.equal(a.charge,50)
+ stay(b,1)
+ assert.equal(a.charge,0)
+ stay(a,100)
+ assert.equal(e.deadline,s.tick+600)
+ stay({x:0,y:2},601)
+ assert.equal(a.charge,0)
+ assert.equal(e.deadline,undefined)
+ stay(b,100)
+ stay(a,99)
+ assert.ok(!e.done)
+ const before=s.bag.slice(2)
+ stay(a,5)
+ assert.ok(e.done)
+ assert.deepEqual(s.bag.slice(2),before.map((v,i)=>v+[25,30,30][i]))
+})
+
+test('two heroes can restore both springs together, offline heroes cannot help',()=>{
+ const m=setup(true),s=m.s
+ m.join(2)
+ m.input(1,{a:'Dev',changes:{scenario:12}})
+ s.started=true
+ const e=s.worldEvent
+ s.players.forEach((p,i)=>{p.x=e.springs[i].x;p.y=e.springs[i].y})
+ s.players[1].offline=true
+ m.step()
+ assert.deepEqual(e.springs.map(o=>o.charge),[1,0])
+ s.players[1].offline=false
+ for(let i=0;i<100;i++)m.step()
+ assert.ok(e.done)
 })

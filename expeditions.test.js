@@ -63,7 +63,8 @@ test('guardian can be defeated without consuming a shrine or regular boss kill',
  tick(1)
  const guardian=s.units.find(u=>u.journeyId)
  assert.equal(guardian.kind,'Guardian')
- guardian.hp=1;p.cd=0
+ // A randomized site may place the guardian diagonally outside sword reach.
+ guardian.hp=1;p.cd=0;p.gun=true
  m.input(1,{fire:true,x1:guardian.x,y1:guardian.y})
  tick(5)
  assert.equal(s.guild.seals,3);assert.ok(!s.journey)

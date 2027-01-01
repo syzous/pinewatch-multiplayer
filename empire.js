@@ -4,10 +4,12 @@ function royalPanel(b){
  if(!root||b.kind!=='Keep')return
  const left=Math.ceil(((s.policyEnd||0)-s.tick)/20),wait=Math.max(0,Math.ceil(((s.decreeAt||0)-s.tick)/20))
  const near=!!p.hp&&dist(p,b)<=3
- const votes=policies.map((_,i)=>policyVotes(s,i))
- const key=JSON.stringify([b.lv,s.policy,near,votes,p.policyVote,Math.max(left,0),wait])
+ const votes=landmarks.map((_,i)=>policyVotes(s,i))
+ const landmark=landmarks[s.policy],built=landmark&&s.build.some(o=>o.kind===landmark&&o.hp)
+ const key=JSON.stringify([b.lv,built,s.policy,near,votes,p.policyVote,Math.max(left,0),wait])
  if(root.dataset.key===key)return
  root.dataset.key=key
+ const powerHint=i=>kingdomPowers[i]?'<strong>Z · '+kingdomPowers[i][0]+'</strong><small>'+kingdomPowers[i][1]+'</small>':''
  const [title,bonus]=royalStages[b.lv-1]
  root.innerHTML='<b>'+title+' · '+(b.lv>=8?royalEra(b.lv):ages[ageOf(s)]+' Age')+'</b><small>'+bonus+'</small>'
  if(b.lv>=7){
@@ -15,15 +17,27 @@ function royalPanel(b){
    const note=document.createElement('p')
    note.textContent=!near?'Return to keep':left>0?'Kingdom vote · '+left+'s':'Choose a kingdom specialization · Permanent for this match'
    root.append(note)
-   policies.forEach(([art,name,desc],index)=>{
+   const cards=document.createElement('div')
+   cards.className='pathGrid';root.append(cards)
+   landmarks.forEach((kind,index)=>{
+    const [,name,desc]=policies[index]
     const button=document.createElement('button')
-    button.innerHTML='<span><b>'+name+' · '+votes[index]+'</b><small>'+desc+'</small></span>'
-    button.prepend(icon(art));button.disabled=!near||p.policyVote===index
-    button.onclick=()=>send('Policy',{index});root.append(button)
+    button.innerHTML='<span><b>'+name+' · '+votes[index]+'</b><small>'+desc+'</small>'+powerHint(index)+'<strong>'+kind+'</strong><small>'+plans.get(kind)[3]+'</small><small>'+price(kind)+'</small></span>'
+    button.prepend(kingdomPreview(index));button.disabled=!near||p.policyVote===index
+    button.classList.toggle('on',p.policyVote===index)
+    button.onclick=()=>send('Policy',{index});cards.append(button)
    })
   }else{
    const [,name,desc]=policies[s.policy]
-   root.insertAdjacentHTML('beforeend','<b>⚑ '+name+'</b><small>'+desc+'</small>')
+   root.insertAdjacentHTML('beforeend','<b>⚑ '+name+'</b><small>'+desc+'</small>'+powerHint(s.policy))
+   if(landmark){
+    const button=document.createElement('button')
+    button.innerHTML='<span><b>'+landmark+(built?' ✓':' · B')+'</b><small>'+plans.get(landmark)[3]+'</small><small>'+price(landmark)+'</small></span>'
+    button.prepend(icon(landmark))
+    button.disabled=built
+    button.onclick=()=>{panel.close();cancel();place=landmark}
+    root.append(button)
+   }
   }
  }
  if(b.lv===15){

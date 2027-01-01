@@ -85,3 +85,109 @@ test('each advanced class requires both its Keep milestone and personal level fi
   assert.equal(p.profession,index)
  }
 })
+
+const exclusive=['War Bastion','Royal Mint','Astral Spire']
+function specialize(index){
+ const env=setup(),{s,send,keep,p,m}=env
+ s.studies=[0,1,2,3,4,5]
+ s.bag=[1000,1000,100,100,100]
+ const tile={x1:1,y1:2}
+ send('Policy',{index})
+ assert.equal(s.policy,undefined)
+ keep.lv=7
+ send('Policy',{index})
+ assert.equal(s.policy,index)
+ send('Policy',{index:(index+1)%3})
+ assert.equal(s.policy,index)
+ const before=s.bag.slice()
+ send(exclusive[(index+1)%3],tile)
+ assert.deepEqual(s.bag,before)
+ send(exclusive[index],tile)
+ const b=s.build.find(o=>o.kind===exclusive[index])
+ assert.ok(b,p.msg)
+ const paid=s.bag.slice()
+ send(exclusive[index],{x1:-1,y1:2})
+ assert.deepEqual(s.bag,paid)
+ assert.equal(s.build.filter(o=>o.kind===b.kind).length,1)
+ send('Upgrade',{target:b.id,level:1})
+ assert.equal(b.lv,2)
+ const restored=match(Math.random,m.save()).s
+ assert.equal(restored.policy,index)
+ assert.equal(restored.build.find(o=>o.kind===b.kind).lv,2)
+ p.auto=false;s.units=[];s.camps=[]
+ return {...env,b}
+}
+
+test('War Bastion hits four nearby enemies and waits between volleys',()=>{
+ const {m,s}=specialize(0)
+ for(const tower of s.build.filter(o=>o.kind==="Tower"))tower.cd=100
+ const foes=Array.from({length:5},(_,i)=>({id:900+i,kind:'Imp',x:i,y:3,enemy:true,hp:500,max:500,cd:100,frozenUntil:500}))
+ s.units=foes
+ m.step()
+ assert.equal(foes.filter(o=>o.hp===438).length,4)
+ m.step()
+ assert.equal(foes.filter(o=>o.hp===438).length,4)
+})
+test('Royal Mint counts only four local farms and respects silver storage',()=>{
+ const {m,s,b}=specialize(1)
+ s.bag[2]=0
+ for(let i=0;i<5;i++)s.build.push({kind:'Farm',hp:50,x:i,y:3,lv:1})
+ b.serviceAt=1;m.step()
+ assert.equal(s.bag[2],16)
+ assert.equal(b.serviceAt,401)
+ s.bag[2]=39;b.serviceAt=2;m.step()
+ assert.equal(s.bag[2],40)
+})
+test('Astral Spire only shortens cooldowns for heroes in range',()=>{
+ const {m,p,b}=specialize(2)
+ p.skillAt=200
+ b.serviceAt=1;m.step()
+ assert.equal(p.skillAt,160)
+ p.x=12;b.serviceAt=2;m.step()
+ assert.equal(p.skillAt,160)
+})
+
+test('War Cry boosts nearby allies once, expires, and leaves distant troops alone',()=>{
+ const {m,s,p,send}=setup(2)
+ s.policy=0
+ s.units=[];s.camps=[]
+ const q=s.players[1]
+ Object.assign(p,{x:0,y:2,auto:true})
+ Object.assign(q,{x:0,y:3,auto:false})
+ const foe={id:999,kind:'Imp',enemy:true,hp:500,max:500,x:0,y:2.5,cd:200,frozenUntil:500}
+ const guard={kind:'Guard',id:998,owner:1,x:0,y:4,hp:80,max:80,hold:true}
+ const far={...guard,id:997,y:12}
+ s.units.push(foe,guard,far)
+ for(const tower of s.build)if(tower.kind==='Tower')tower.cd=500
+ send('Skill');send('Skill',{},2)
+ assert.equal(guard.rallyUntil,100)
+ assert.equal(far.rallyUntil,undefined)
+ assert.equal(q.rallyUntil,100)
+ m.step()
+ assert.equal(foe.hp,462)
+ p.auto=false
+ for(let i=0;i<99;i++)m.step()
+ const hp=foe.hp
+ p.auto=true;m.step()
+ assert.equal(hp-foe.hp,32)
+})
+test('Emergency Works prioritizes damaged buildings and counts only actual repairs',()=>{
+ const {s,p,send}=setup(2)
+ s.policy=1
+ const sites=[99,65,40,5,0].map((hp,i)=>({kind:'Wall',id:800+i,hp,max:100,x:p.x+i,y:p.y}))
+ s.build.push(...sites)
+ send('Skill');send('Skill')
+ assert.deepEqual(sites.map(o=>o.hp),[99,100,100,80,0])
+ assert.equal(p.contribution.repairs,170)
+})
+test('Starfall targets five hostiles and preserves each class skill and cooldown',()=>{
+ for(let job=0;job<9;job++){
+  const {s,p,send}=setup()
+  s.policy=2;p.profession=job
+  s.units=Array.from({length:7},(_,i)=>({kind:'Imp',id:500+i,hp:120,max:120,x:p.x+i*.6,y:p.y,enemy:true,peace:i===0}))
+  send('Skill');send('Skill')
+  assert.ok(p.skillEnd>s.tick&&p.skillAt>s.tick)
+  assert.deepEqual(s.units.map(o=>o.hp),[120,80,80,80,80,80,120])
+  assert.equal(s.units[1].slow,60)
+ }
+})

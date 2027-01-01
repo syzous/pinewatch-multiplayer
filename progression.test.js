@@ -401,3 +401,22 @@ test('artillery damage outside patrol range prompts a counterattack and return t
  for(let i=0;i<80;i++)step()
  assert.ok(Math.hypot(g.x,g.y-5)<1)
 })
+
+test('idle guards respond to shelling of walls and the keep outside patrol range',()=>{
+ for(const keep of [false,true]){
+  const {s,input,step}=start(),g=s.units.find(o=>o.kind==='Guard')
+  const site=keep?s.build[0]:s.build.find(b=>b.kind==='Wall'&&b.y===4&&b.x===1)
+  const gun={kind:'Ogre',enemy:true,id:989,x:keep?3:0,y:keep?0:10,hp:10,max:10,role:'artillery',rockfall:1,marks:[{x:site.x,y:site.y}]}
+  Object.assign(g,{x:keep?-5:0,y:2,post:{x:keep?-5:0,y:2},hp:500,max:500})
+  const held={...g,id:990,hold:true}
+  for(const b of s.build)b.cd=500
+  s.units=[g,held,gun]
+  input(1,{start:true})
+  step()
+  assert.ok(site.hp<site.max)
+  assert.equal(g.hp,500)
+  for(let i=0;i<120;i++)step()
+  assert.equal(gun.hp,0)
+  assert.equal(held.y,2)
+ }
+})

@@ -152,6 +152,7 @@ test('the roster and school panels draw all specialists and send the selected tr
  const refresh=vm.runInNewContext(read('game.js')+'\n'+
   art.slice(art.indexOf('function oval('),art.indexOf('function paintRegions('))+
   art.slice(art.indexOf('const companyColors'),art.indexOf('function drawItem('))+
+  art.slice(art.indexOf('const regalia='))+'\n'+
   client.slice(client.indexOf('function refreshArmy'),client.indexOf('function menu(k)'))+
   ';refreshArmy',{s,panel,Image:class {complete=true},document:{createElement:element},$:key=>nodes[key],teamSoldiers:()=>s.units,
   icon:element,price:v=>v.join('/'),send:(a,data)=>input(1,{a,...data})})

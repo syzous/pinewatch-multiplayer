@@ -68,7 +68,7 @@ function shadowMask(k,lv,profession){
  ctx.setTransform(1,0,0,1,0,0)
  ctx.globalCompositeOperation='source-in'
  ctx.fillStyle='#040d29';ctx.fillRect(0,0,96,96)
- if((!Object.hasOwn(civicFrames,k)||civicSource(k).naturalWidth)&&(k!=='Hero'||heroSheetImage.naturalWidth)&&[atlas,frontier,...moonSheets].every(a=>a.complete&&a.naturalWidth))materials.set(key,a)
+ if((!Object.hasOwn(civicFrames,k)||civicSource(k).complete&&civicSource(k).naturalWidth)&&(k!=='Hero'||heroSheetImage.naturalWidth)&&[atlas,frontier,...moonSheets].every(a=>a.complete&&a.naturalWidth))materials.set(key,a)
  return a
 }
 function groundLight(c,x,y,width,length,direction,cold,flicker){

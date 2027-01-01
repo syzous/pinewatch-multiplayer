@@ -191,8 +191,9 @@ test('starting diplomacy shows two peaceful contacts without disclosing hostile 
  const m=world(),s=m.s,view=m.publicView()
  assert.ok(view.contacts.length)
  assert.ok(view.contacts.every(c=>!('x' in c)&&!('y' in c)))
- const friendly=view.camps.find(c=>c.peace&&c.trust===1)
- const neutral=view.camps.find(c=>c.peace&&!c.trust)
+ const friendly=view.contacts.find(c=>c.peace&&c.trust===1)
+ const neutral=s.camps.find(c=>c.peace&&!c.trust)
+ assert.equal(view.contacts.find(c=>c.id===neutral.id).offer.type,'RealmTrade')
  assert.equal(friendly.offer.type,'RealmTrade')
  assert.equal(neutral.offer.type,'RealmTrade')
  assert.ok(s.camps.some(c=>c.faction&&!c.peace))
@@ -279,12 +280,11 @@ test('neutral guards move away from visitors and reserve hospitality for trading
  assert.equal(c.visitDay,s.day)
 })
 
-test('kingdom search sectors contain capitals and war practice shows their exact pins',()=>{
+test('capital locations stay hidden until exploration except in war practice',()=>{
  const m=world(),s=m.s
+ assert.equal(m.publicView().camps.filter(c=>c.faction).length,0)
  for(const contact of m.publicView().contacts){
-  const capital=s.camps.find(o=>o.id===contact.id)
-  assert.ok(Math.abs(capital.x-contact.sector[0]*16)<=8)
-  assert.ok(Math.abs(capital.y-contact.sector[1]*16)<=8)
+  for(const key of ['x','y','sector','town','project'])assert.ok(!(key in contact))
  }
  s.warTrial=true
  const view=m.publicView()
@@ -347,7 +347,7 @@ test('solo frontiers leave room for both fortress perimeters on every map size',
   }
   m.input(1,{start:true})
   m.step()
-  const friendly=m.publicView().camps.filter(c=>c.peace)
+  const friendly=cities.filter(c=>c.peace)
   assert.equal(friendly.length,2)
   assert.ok(friendly.every(c=>c.project))
  }
@@ -470,4 +470,28 @@ test('alarm calls sentries to a struck wall, leaves a reserve and expires',()=>{
  for(let i=0;i<165;i++)m.step()
  assert.ok(!c.alarm)
  assert.ok(s.units.some(u=>u.watch&&!u.watch.alert&&!u.watch.reserve))
+})
+
+test('new maps shuffle capital and guardian locations and loaded maps retain them',()=>{
+ const layouts=s=>[s.camps.filter(c=>c.faction).map(c=>[c.faction,c.x,c.y]),
+  s.shrines.map(o=>[o.boss,o.side,o.x,o.y]),s.lairs.map(o=>[o.boss,Math.sign(o.x),Math.sign(o.y),o.x,o.y])]
+ const a=world(730),b=world(17174)
+ const first=layouts(a.s),second=layouts(b.s)
+ for(let i=0;i<3;i++)assert.notDeepEqual(first[i],second[i])
+ assert.notDeepEqual(first[1].map(o=>o[1]),second[1].map(o=>o[1]))
+ assert.notDeepEqual(first[2].map(o=>o.slice(1,3)),second[2].map(o=>o.slice(1,3)))
+ assert.deepEqual(layouts(match(Math.random,a.save()).s),first)
+})
+
+test('scouting remembers a capital but loses track of a boss outside shared sight',()=>{
+ const m=world(),s=m.s,c=s.camps.find(c=>c.peace),p=s.players[0]
+ const king={id:99000,x:c.x,y:c.y,kind:'King',enemy:true,encounter:17,hp:100}
+ s.units.push(king)
+ const spotted=()=>m.publicView().units.some(u=>u.id===king.id)
+ assert.ok(!spotted())
+ Object.assign(p,{x:c.x,y:c.y});m.survey()
+ assert.ok(spotted())
+ Object.assign(p,{x:0,y:1});m.survey()
+ assert.ok(!spotted())
+ assert.ok(m.publicView().camps.some(city=>city.id===c.id))
 })

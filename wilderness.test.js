@@ -148,9 +148,8 @@ test('Wild Lords occupy separate hidden corners on every world size',()=>{
   m.join(1)
   assert.deepEqual(m.publicView().lairs,[])
   assert.equal(m.s.lairs.length,4)
-  for(const [i,o] of m.s.lairs.entries()){
-   assert.equal(o.x>0,!!(i%2))
-   assert.equal(o.y>0,i>=2)
+  assert.equal(new Set(m.s.lairs.map(o=>[Math.sign(o.x),Math.sign(o.y)].join())).size,4)
+  for(const o of m.s.lairs){
    assert.ok(Math.min(Math.abs(o.x),Math.abs(o.y))>width*.28)
   }
  }
@@ -425,4 +424,57 @@ test('repair dispatch protects the keep first, splits jobs and respects Hold',()
  assert.equal(held.fix,undefined)
  assert.equal(near.fix,keep.id)
  assert.equal(other.fix,tower.id)
+})
+
+test('regional impacts match the resolved skill on every pulse, including later species',()=>{
+ const styles=['iceRake','hail','fireBurst','quake','venom','leech','briars',null,'twinIce','sting','pincer','petalDrain']
+ for(const [n,style] of styles.entries()){
+  const {s,f,p,advance}=cast(n)
+  if(n===10)p.x+=1
+  let pulses=0
+  do{
+   const end=f.cast.end
+   advance(end-s.tick)
+   assert.equal(f.spellImpact,end)
+   assert.ok(s.fx.some(v=>style?v.style===style:v.heal),String(n))
+   pulses++
+  }while(f.cast&&pulses<4)
+  assert.equal(pulses,n===4?3:n===9?2:1)
+ }
+})
+test('protected heroes do not take chill or show a false impact',()=>{
+ for(const n of [1,8]){
+  const {s,p,f,advance}=cast(n)
+  p.protectedUntil=f.cast.end+1
+  advance(f.cast.end-s.tick)
+  assert.equal(p.hp,p.max)
+  assert.ok(!p.chilled)
+  assert.ok(!s.fx.some(v=>v.style==='hail'||v.style==='twinIce'))
+ }
+})
+
+test('signature weapons respect the windup, do not track a dodge and only strike once',()=>{
+ for(const evade of [false,true]){
+  const {m,s,p,advance}=setup()
+  const site=s.shrines[0]
+  Object.assign(p,{x:site.x,y:site.y,hp:1000,max:1000})
+  advance(10)
+  m.input(1,{a:'Challenge'})
+  const boss=s.units.find(u=>u.boss==='aurora')
+  Object.assign(p,{x:boss.x+3,y:boss.y})
+  advance(20)
+  const cast=boss.cast
+  assert.equal(cast.signature,'aurora')
+  const before=p.hp
+  advance(15)
+  assert.equal(p.hp,before)
+  if(evade)p.y+=3
+  advance(14)
+  const hp=p.hp
+  assert.equal(hp<before,!evade)
+  assert.equal(cast.struck.length,evade?0:1)
+  advance(cast.end-s.tick)
+  assert.equal(p.hp,hp)
+  assert.ok(boss.exposedUntil>s.tick)
+ }
 })

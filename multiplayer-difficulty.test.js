@@ -452,3 +452,146 @@ test('day 20 veteran growth preserves wounds and avoids double scaling storm tro
  assert.equal(unit.hp,102)
  assert.ok(storm.max<105)
 })
+
+test('team orders coexist with pings and reject stale answers, invalid targets and unauthorized cancellations',()=>{
+ const {m,s,advance}=team(3)
+ const order=(id,x1=4,signal='Defend here')=>m.input(id,{a:'TeamOrder',signal,x1,y1:1})
+ const answer=(serial,join=true)=>m.input(3,{a:'AnswerOrder',serial,join})
+ m.input(1,{a:'Ping',help:true,x1:0,y1:0})
+ order(1);order(2,7,'Gather here')
+ const [first,second]=s.teamOrders
+ order(1,44);order(1,0,'unknown')
+ m.input(2,{a:'CancelOrder',serial:first.serial})
+ answer(first.serial);answer(first.serial)
+ assert.deepEqual(first.responders,[3])
+ answer(second.serial)
+ assert.deepEqual(first.responders,[])
+ assert.deepEqual(second.responders,[3])
+ answer(first.serial,false)
+ assert.deepEqual(second.responders,[3])
+ order(2,-7,'Attack here')
+ answer(second.serial)
+ assert.deepEqual(s.teamOrders[1].responders,[])
+ assert.equal(s.pings.length,1)
+ m.input(1,{a:'CancelOrder',serial:first.serial})
+ assert.equal(s.teamOrders.length,1)
+ advance(899)
+ assert.equal(s.teamOrders.length,1)
+ advance(1)
+ assert.deepEqual(s.teamOrders,[])
+})
+
+test('roles are optional and disconnecting clears orders and acknowledgments',()=>{
+ const {m,s,p}=team(2)
+ m.input(1,{a:'TeamRole',role:'Explorer'})
+ m.input(1,{a:'TeamRole',role:'invalid'})
+ assert.equal(p.teamRole,'Explorer')
+ m.input(1,{a:'TeamOrder',signal:'Build here',x1:1,y1:-5})
+ const serial=s.teamOrders[0].serial
+ m.input(2,{a:'AnswerOrder',serial,join:true})
+ assert.deepEqual(m.publicView().teamOrders[0].responders,[2])
+ m.connection(2,false)
+ assert.deepEqual(s.teamOrders[0].responders,[])
+ m.connection(1,false)
+ assert.deepEqual(s.teamOrders,[])
+})
+
+test('dawn reports count actual hero repair HP and start a fresh day',()=>{
+ const {m,s,p,advance}=team(2)
+ m.configure(p,{day:1,night:1,left:2,waves:0,patrols:0,boss:0})
+ s.build[0].hp-=9
+ Object.assign(p,{x:0,y:1})
+ m.input(1,{r:true})
+ advance(40)
+ assert.equal(s.lastShift.day,1)
+ assert.equal(s.lastShift.rows[0].repairs,9)
+ assert.equal(p.contribution,undefined)
+})
+
+function fallenTeam(count=2){
+ const env=team(count),{s}=env
+ s.started=true
+ s.units=[];s.camps=[]
+ for(const u of s.players)Object.assign(u,{x:4,y:2,auto:false})
+ Object.assign(s.players[1],{hp:0,back:160,x:5})
+ return env
+}
+
+test('two rescuers cannot stack speed or receive duplicate credit',()=>{
+ const {m,s,advance,p}=fallenTeam(3),q=s.players[1]
+ m.input(1,{r:true});m.input(3,{r:true})
+ advance(39)
+ assert.equal(q.hp,0)
+ assert.equal(m.publicView().players[0].rescue.ticks,39)
+ advance(1)
+ assert.equal(q.hp,Math.ceil(q.max/2))
+ assert.equal(q.back,undefined)
+ assert.equal(q.protectedUntil,s.tick+30)
+ assert.equal(p.contribution.rescues,1)
+ assert.equal(s.players[2].contribution,undefined)
+ assert.ok(s.players.every(u=>!u.rescue))
+})
+
+test('rescues reset on movement, release, damage and disconnect',()=>{
+ const {m,s,advance,p}=fallenTeam()
+ m.input(1,{r:true});advance(10)
+ m.input(1,{r:true,x:1});advance(1)
+ assert.ok(!p.rescue)
+ m.input(1,{r:true});advance(10)
+ m.input(1,{});advance(1)
+ assert.ok(!p.rescue)
+ m.input(1,{r:true});advance(10)
+ p.hurt=s.tick;advance(1)
+ assert.ok(!p.rescue)
+ advance(10)
+ assert.equal(p.rescue.ticks,10)
+ m.connection(2,false)
+ assert.ok(!p.rescue)
+ advance(40)
+ assert.equal(s.players[1].hp,0)
+ m.connection(2,true);advance(5)
+ assert.equal(p.rescue.ticks,5)
+ m.connection(1,false)
+ assert.ok(!p.rescue)
+ advance(160-s.tick)
+ assert.deepEqual([s.players[1].hp,s.players[1].x,s.players[1].y],[s.players[1].max,0,2])
+})
+
+test('joint defense rewards two distinct heroes hitting the same nearby foe only once at dawn',()=>{
+ for(const both of [false,true]){
+  const {m,s,p,advance}=team(2)
+  m.configure(p,{day:3,night:1,left:4,waves:0,patrols:0,boss:0})
+  s.camps=[]
+  s.units=[{kind:'Imp',enemy:true,id:9999,hp:5000,max:5000,x:4,y:2,cd:200,frozenUntil:10000}]
+  for(const u of s.players)Object.assign(u,{x:4,y:2,auto:both||u===p})
+  s.started=true
+  advance(79)
+  const silver=s.bag[2]
+  advance(1)
+  assert.equal(s.lastShift.defenseSilver,both?10:0)
+  assert.equal(s.bag[2],silver+(both?10:0))
+ }
+})
+
+test('a lethal hit opens the rescue window and protection expires in combat',()=>{
+ const {m,s,p,advance}=team(2),q=s.players[1]
+ m.configure(p,{day:2,waves:0,boss:0,patrols:0})
+ s.started=true
+ s.camps=[]
+ Object.assign(p,{x:4,y:2,auto:false})
+ Object.assign(q,{x:5,y:2,hp:1,auto:false})
+ const attacker={id:9999,kind:'Imp',enemy:true,hp:1000,max:1000,x:5,y:2,cd:0}
+ s.units=[attacker]
+ advance(1)
+ assert.equal(q.hp,0)
+ assert.equal(q.back,s.tick+160)
+ attacker.frozenUntil=s.tick+41
+ m.input(1,{r:true});advance(40)
+ const hp=q.hp
+ assert.equal(hp,Math.ceil(q.max/2))
+ attacker.cd=0
+ advance(29)
+ assert.equal(q.hp,hp)
+ advance(1)
+ assert.ok(q.hp<hp)
+})

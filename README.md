@@ -4,6 +4,20 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to 16 players.
 
+## Fallen Heroes (V66)
+
+A red cross marks a fallen teammate on the battlefield and map. Follow the compass and hold **R** or the Rescue button within two tiles for two uninterrupted seconds. Moving, taking damage or releasing R resets progress. Multiple rescuers cannot stack progress. The teammate gets half health and 1.5 seconds of protection. Without a rescue, the usual eight-second respawn at the keep still applies.
+
+At night, two heroes who damage the same enemy within four seconds while it is within ten tiles of the keep earn 10 shared silver at dawn. This pays once per night. Open **M → Team** for rescue counts and the defense reward.
+
+## Team coordination (V64)
+
+Press **M → Đội (Team)**, choose Attack, Defend, Gather or Build, then click the map. Each player can post one order for 45 seconds of game time. Posting another replaces it. Click your own order to cancel it.
+
+Choose **Tôi sẽ đến (On my way)** to join one assignment at a time. Orders are voluntary and never move units automatically. The compass prioritizes help calls, then accepted orders, tracked players and unanswered orders.
+
+The Team tab also lets you share an optional role label. At dawn, the multiplayer report shows each hero’s kills, resources gathered and HP repaired during the previous day and night. Soldiers and villagers are excluded.
+
 ## Guided play and optional practice
 
 **Chơi đơn** starts a live match. New players see a smaller action bar. Time, resources, nearby threats and damage reveal controls. Keyboard shortcuts always work. Short hints appear beside the action bar when relevant and clear automatically. The first time you open a supported menu, a note explains how to use it. Choose **?** to show all controls and disable tips or to enable guided play. Existing solo saves initially keep the full HUD.
@@ -274,7 +288,8 @@ Press **M** during a warning to see the expected approach of a legendary boss or
 
 Press **K** to see the active event, vote, review team bonuses and scout the next boss. The game keeps running while the council is open.
 
-- **V33 event schedule** introduces a merchant on day 2, earthquakes on day 3, refugees on day 4, a two-front invasion on day 6 and a legendary hunt on day 9. From day 12, an event is drawn every third day from a shuffled pool of 11. Offers close at dawn. Disabling waves or bosses also disables the matching invasion or hunt.
+- **Event schedule** introduces a merchant on day 2, earthquakes on day 3, refugees on day 4, a two-front invasion on day 6, Twin Springs on day 7 and a legendary hunt on day 9. From day 12, an event is drawn every third day from a shuffled pool of 12. Offers close at dawn. Disabling waves or bosses also disables the matching invasion or hunt.
+- **Twin Springs (V65)** marks A and B on the map. Keep a living hero within two tiles of each spring for five continuous seconds. Split up or run between them solo. Once one spring lights up, finish the other within 30 seconds to earn 25 silver, 30 water and 30 food for the team. A missed window resets both springs. Retry until dawn.
 - **Visitors** can be found on M. Click the wagon or open K. One living player can accept the offer for the whole team. Before paying, accompany the wagon within three tiles for five tiles of travel to earn extra materials or a third villager with a bed.
 - **Earthquakes** give five seconds of warning per tremor. Dodge the marked areas and repair damage with R. The keep is immune.
 - **Invasions and hunts** give ten seconds of warning. Clear both fronts before dawn for 30 silver and 60 XP. Legendary bosses are enhanced versions of the Warlord, Spider Queen and Necromancer. They replace the ordinary Bear King that day and drop 80 gold and 30 silver in addition to normal kill loot.
@@ -313,7 +328,29 @@ For a quick preview, open **F2**, choose day 15 with daylight and 25 seconds lef
 
 The browser renders moving grass, trees, water, chimney smoke, insects and passing birds in `nature.js`. Wildlife positions and food rewards are simulated in `game.js`. The operating system's reduced-motion preference limits ambient animation.
 
-### V51–53 late-game progression
+### V68 kingdom evolution
+
+Preview all three paths at the level 7 Keep. The winning vote changes the Keep, troops and defenses for everyone. Every class keeps its original **Z** ability and triggers a second effect within five tiles on the same cast.
+
+| Kingdom | Appearance | Extra effect on Z |
+| --- | --- | --- |
+| Military | Steel battlements and crimson capes | War Cry gives heroes and soldiers +20% damage for 5 seconds. Repeat casts refresh the timer. |
+| Merchant | Lanterns, green sashes and satchels | Emergency Works restores up to 75 HP each to the three buildings with the lowest health percentages. |
+| Arcane | Floating crystals and violet mantles | Starfall deals 40 base damage to up to five nearby enemies. Damaged targets are slowed for 3 seconds. |
+
+### V67 kingdom specializations
+
+Stand within three tiles of a level 7 Keep and click it to vote. Once decided, use the building card in the Keep or press **B**. One exclusive building may stand at a time. It can be upgraded through level 7 or rebuilt after destruction.
+
+| Path | Team effects | Exclusive building |
+| --- | --- | --- |
+| Military Empire | +25% soldier damage, +25% meal costs | War Bastion fires every 3 seconds at up to four enemies within 8 tiles. Each hit deals 50 base damage at level 1, plus 12 per upgrade. |
+| Merchant Republic | +1 gold per kill, −10% soldier damage | Royal Mint earns 3 silver per farm within 5 tiles every 20 seconds, plus 1 per upgrade. Up to four farms count and storage limits apply. |
+| Arcane Kingdom | Class cooldowns reduced by 4 seconds, −10% tower damage | Astral Spire reduces remaining Z cooldowns within 6 tiles every 8 seconds. Each pulse removes 1.5 seconds at level 1, plus 0.5 per upgrade. |
+
+Existing saves with Fortress or Nature policies retain their bonuses. Use the solo practice URL `index.html?server=1&empire=1` to try the vote without saving.
+
+### Late-game progression
 
 Inspect a level 7 Keep to vote for a kingdom specialization. A majority settles the vote early. After 30 seconds a unique leader wins, and ties require a new vote. The decision lasts for the match. Upgrade warehouses for the higher costs through Keep 15, where Royal Decree restores 40% health on a two-minute cooldown.
 

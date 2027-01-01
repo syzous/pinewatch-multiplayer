@@ -1,4 +1,4 @@
-<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 63 • 16 Defenders</title>
+<!doctype html><html lang=vi><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Pinewatch 68 • 16 Defenders</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#254344;color:#fff7dc;font:600 14px 'Trebuchet MS',sans-serif;overflow:hidden;user-select:none}
 #world{width:100vw;height:100vh;cursor:crosshair}
@@ -412,6 +412,12 @@ body.survival :is(#quest,#campaign,#trade,#council,#time,#orders){display:none!i
 .empire p{margin:0;font-size:13px}
 .empire button{white-space:normal;margin:0;padding:8px 10px;font-size:13px}
 #royalPanel button{display:flex;align-items:center;gap:10px;text-align:left}
+#panel:has(#royalPanel .pathGrid){width:min(820px,95vw)}
+#royalPanel .pathGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:620px){#royalPanel .pathGrid{grid-template-columns:1fr}}
+#royalPanel .pathGrid button{flex-direction:column;align-items:stretch;justify-content:start}
+#royalPanel .pathGrid canvas{align-self:center;width:100%;max-width:156px;height:auto}
+#royalPanel .pathGrid strong{display:block;margin-top:8px;color:#8ff3d3}
 #royalPanel canvas{width:42px;height:42px}
 .pathGrid,.lootDetail{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:7px}
 .pathGrid>div{display:flex;flex-direction:column;gap:5px}
@@ -463,6 +469,16 @@ dialog:has(#buildGroups){width:min(930px,96vw);padding:18px}
 #partyGuide{right:18px;bottom:180px;color:#bdff92;font-size:13px;z-index:4}
 #partyGuide[hidden]{display:none}
 #partyGuide.urgent{color:#ffcfac;border-color:#ff985d;background:#622e24}
+#orderModes{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#orderModes button{margin:0;color:var(--signal);font-size:13px;padding:8px}
+#orderModes button[aria-pressed=true]{background:var(--signal);color:#10292e}
+#strategy #mapTeam small{border:0;padding:0;margin:6px 0}
+#teamOrders button{display:grid;grid-template-columns:1fr auto;text-align:left;width:100%;font-size:12px;padding:8px;gap:3px}
+#teamOrders button span:first-child{grid-column:1/-1}
+#teamOrders strong{color:#ffdc8e}
+#roleLabel{display:flex;justify-content:space-between;align-items:center;margin:10px 0;color:#ffdc8e}
+#teamRole{background:#143a40;color:white;border:1px solid #789b9f;padding:7px;border-radius:7px;font:inherit}
+#shiftReport{overflow-x:auto}#shiftReport table{width:100%;text-align:center;font-size:12px}
 #mapPlayers{max-height:180px;overflow:auto;display:grid;gap:4px}
 #mapPlayers button,#callHelp{width:100%;min-height:33px;justify-content:flex-start;padding:6px 9px;font-size:12px;overflow-wrap:anywhere}
 #callHelp{margin-top:6px;color:#ffd891}
@@ -629,6 +645,8 @@ html:lang(vi) #settingsList #language:after{content:"English"}
 #life #hudTrophy[hidden]{display:none}
 #life #hudTrophy{font-size:12px}
 #life:hover,#life:focus-visible{border-color:#ffcf7b;background:#205159}
+body.heroDown #world{filter:grayscale(55%) brightness(.86)}
+body.heroDown #hint{display:block!important;background:#41464bee;color:white;border-color:#cdd3d8;bottom:29%;font-size:15px;z-index:6}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -646,4 +664,4 @@ html:lang(vi) #settingsList #language:after{content:"English"}
 </section></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=63></script><script src=i18n.js?v=1></script><script src=game.js?v=63></script><script src=art.js?v=63.1></script><script src=night.js?v=63></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=1></script><script src=client.js?v=63></script></html>
+<script src=vi.js?v=68.9></script><script src=i18n.js?v=1></script><script src=game.js?v=69.0></script><script src=art.js?v=69.0></script><script src=night.js?v=68.2></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=68></script><script src=client.js?v=69.0></script></html>

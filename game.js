@@ -2,6 +2,8 @@ const heroStarts=[
  [0,2],[-2,0],[2,0],[0,-2],[-3,2],[3,2],[-3,-2],[3,-2],
  [-5,2],[5,2],[-5,-2],[5,-2],[-2,3],[2,3],[-2,-3],[2,-3]
 ]
+const teamRoles=['Flexible','Commander','Explorer','Engineer','Quartermaster']
+const teamSignals=['Attack here','Defend here','Gather here','Build here']
 const partySize=heroStarts.length
 const playerName=value=>typeof value==='string'?Array.from(value.normalize('NFC').replace(/[\p{Cc}\p{Cf}<>]/gu,'').replace(/\s+/g,' ').trim()).slice(0,16).join(''):''
 const goods=['Wood','Gold','Silver','Water','Food']
@@ -37,6 +39,9 @@ const wildKinds=[
  ["Tide crab","Pincer ring · Stay in the center.","#55efff",4,27,21],
  ["Thorn moth","Leeching petals · Dodge to prevent healing.","#e693ff",5,28,17]
 ]
+// Indexed like wildKinds. Grove spirits use the existing heal effect.
+const wildImpacts=['iceRake','hail','fireBurst','quake','venom','leech','briars',null,'twinIce','sting','pincer','petalDrain']
+const guardianImpacts={aurora:'hail',sun:'fireBurst',tide:'tidal',bloom:'petalDrain',forge:'quake',storm:'lightning',eclipse:'voidCut',wyrm:'voidSpiral',nova:'starBurst'}
 function wildSpell(f,target,t){
  const n=f.species,[,,,reach,delay]=wildKinds[n]
  const angle=Math.atan2(target.y-f.y,target.x-f.x)
@@ -77,8 +82,13 @@ const animalFood={Rabbit:4,Deer:8,Hen:2}
 const animalRange=(p,a)=>a.kind==='Hen'?2:p.gun?6:1.5
 const peaceful=o=>o.allied||o.peace||o.roaming
 const relation=c=>c.allied?'Allied':!c.peace?'Hostile':c.trust?'Friendly':'Neutral'
-const kingdomContact=({id,faction,x,y})=>({id,faction,sector:[Math.round(x/16),Math.round(y/16)]})
-const revealed=(s,o)=>(o.peace||s.warTrial&&o.faction)&&o.kind==='Camp'?true:o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):o.enemy&&o.kind!=='Camp'?!!o.encounter||!!o.captain||o.role==='scout'||o.role==='supply'||(o.role==='artillery'||o.battery)&&!!o.rockfall||o.kind==='King'||surveyed(s.sight,o):
+// Envoys can negotiate without exposing their capital or its street plan.
+const kingdomContact=({id,faction,peace,trust,traded,offer,allied,defenders})=>peace?
+ {id,faction,peace,trust,traded,offer,allied,defenders}:{id,faction}
+const revealed=(s,o)=>o.kind==='Camp'&&s.warTrial&&o.faction?true:
+ o.animal?!(o.back>s.tick)&&surveyed(s.sight,o):
+ o.kind==='King'||o.kind==='Guardian'||o.captain?surveyed(s.sight,o):
+ o.enemy&&o.kind!=='Camp'?!!o.encounter||o.role==='scout'||o.role==='supply'||(o.role==='artillery'||o.battery)&&!!o.rockfall||surveyed(s.sight,o):
  o.kind==='Deposit'||o.k!=null||o.kind==='Camp'||o.kind==='Chest'?surveyed(s.chart,o):true
 const gatherTicks=16,regrowTicks=2000,mealTicks=600
 const trainingSeconds={Barracks:30,Lodge:35,Chapel:40}
@@ -208,13 +218,14 @@ const worldEvents={
  wolves:['Wolf migration','A fast pack approaches the east gate. Each wolf drops 3 food.'],
  fire:['Wildfire','A fire threatens one building every 15 seconds. Spend 5 water to put it out for the day.','Extinguish · 5 water'],
  bandits:['Bandit raid','Raiders take up to 30 gold. Defeat the marked thieves to recover it.'],
- fallen:['Fallen army','Fallen soldiers return as shades. Keep healers near the front.']
+ fallen:['Fallen army','Fallen soldiers return as shades. Keep healers near the front.'],
+ springs:['Twin Springs','Find A and B on M. Stay within 2 tiles of each for 5 seconds. Activate both within 30 seconds for 25 silver, 30 water and 30 food. Retry until dawn.']
 }
 const eventKeys=Object.keys(worldEvents)
 const eventApproaches=e=>{
- if(!e||e.done||e.spawned||!['legend','invasion'].includes(e.key))return []
+ if(!e||e.done||e.spawned||e.key!=='invasion')return []
  const d=raidSides[e.side]
- return (e.key==='legend'?[22]:[20,-20]).map(r=>({x:d.x*r,y:d.y*r}))
+ return [20,-20].map(r=>({x:d.x*r,y:d.y*r}))
 }
 const hasEvent=(s,key)=>s.worldEvent?.key===key&&!s.worldEvent.done
 // Court identities apply to permanent kingdoms and their troops only.
@@ -271,7 +282,17 @@ const factions={
 }
 const wildLords=['rimehart','caldera','vesper','jadeback']
 const habitats=['Frost meadow · Elk herd and arctic fox','Volcanic jungle · Gorilla troop and tamarin','Moon grove · Phoenix brood and hummingbird','Jade marsh · Tortoises and pond frog']
-const lordCorners=['Northwest','Northeast','Southwest','Southeast']
+// Shuffle locations independently of boss identity, rewards and combat rolls.
+function worldOrder(seed,salt,count){
+ let state=(seed^salt)>>>0
+ const order=Array.from({length:count},(_,i)=>i)
+ for(let i=count-1;i>0;i--){
+  state=(Math.imul(state,1664525)+1013904223)>>>0
+  const j=Math.floor(state/4294967296*(i+1))
+  ;[order[i],order[j]]=[order[j],order[i]]
+ }
+ return order
+}
 const lordMoves={
  "charge": [
   "Antler charge",
@@ -361,6 +382,151 @@ const bosses={
  nova:["Starbreaker","Alternates lightning, solar crosses and a starburst.","#ffdf79"]
 }
 const bossPatterns={"aurora":["beam","ring"],"sun":["cross","core"],"tide":["eye","rails"],"bloom":["flower","fan"],"forge":["core","rails"],"storm":["storm","beam"],"eclipse":["fan","eye"],"wyrm":["ring","flower"],"nova":["storm","cross","flower"]}
+// Each cast locks its origin and aim once. Renderers and the server sample the
+// same moving hitboxes. Nothing deals damage during the anticipation phase.
+const bossSpecials={
+ bear:['Barrel rush','Step off the rolling path.','Gấu lăn','Tránh đường lăn của gấu.'],
+ warlord:['Pike wall','Slip through the gap between the marching spears.','Đội giáo','Luồn vào khe hở giữa các mũi giáo.'],
+ spider:['Silk reel','Escape the closing pincers or get pulled in.','Kéo tơ','Thoát khỏi hai gọng kìm để tránh bị kéo lại.'],
+ lich:['Soul harvest','Dodge the returning souls to deny healing.','Gặt hồn','Né các linh hồn bay về để ngăn hồi máu.'],
+ dragon:['Furnace breath','Cross behind the sweeping flame.','Hơi thở dung nham','Vòng ra sau ngọn lửa đang quét.'],
+ titan:['Avalanche','Move between the staggered rolling rocks.','Đá lở','Luồn giữa các tảng đá lăn lệch nhịp.'],
+ shadow:['Shadow ambush','The clone strikes from behind. Move sideways.','Ảnh sát','Bóng đen đánh từ sau lưng. Né sang bên.'],
+ devourer:['Maw of night','Run out of the jaws before they snap shut.','Hàm bóng đêm','Thoát khỏi hàm răng trước khi nó khép lại.'],
+ aurora:['Frost shuttle','Dodge the ice lance on both legs of its flight.','Thoi băng','Né mũi băng cả lượt đi và lượt về.'],
+ sun:['Solar blades','Move with the rotating blades or stay inside the hub.','Lưỡi thái dương','Đi theo chiều xoay hoặc đứng sát tâm.'],
+ tide:['Breaker','Dash through the wave to avoid being swept away.','Sóng cuốn','Lướt xuyên sóng để tránh bị đẩy lùi.'],
+ bloom:['Briar snare','Two vines weave together and steal health.','Gai hút máu','Tránh hai dây gai đan chéo hút máu.'],
+ forge:['Flying anvil','Move after the hammer rises. Only the landing hurts.','Búa trời','Rời chỗ khi búa bay lên. Búa chỉ gây sát thương lúc đáp.'],
+ storm:['Thunder relay','Electricity jumps between the three storm rods.','Cột lôi','Sét lần lượt truyền giữa ba cột.'],
+ eclipse:['Dueling moons','Two crescents cross, then trade sides.','Song nguyệt','Hai trăng khuyết giao nhau rồi đổi chỗ.'],
+ wyrm:['Sand breach','Watch the fins. Sidestep the erupting jaws.','Địa long','Quan sát vây rồi tránh hàm rồng trồi lên.'],
+ nova:['Star implosion','Weave out between the collapsing stars.','Sao sụp đổ','Lách ra giữa những ngôi sao đang co lại.'],
+ rimehart:['Icebound hunt','Three spectral stags converge on the marked trail.','Bầy hươu băng','Ba bóng hươu hội tụ trên đường săn.'],
+ caldera:['Stone skip','The stone bounces twice. Move during the jumps.','Đá nảy','Đá nảy hai lần. Di chuyển khi đá ở trên không.'],
+ vesper:['Phoenix pinion','Feathers spiral outward. Follow the opening.','Vũ điệu lửa','Lông lửa xoáy ra ngoài. Đi theo khoảng trống.'],
+ jadeback:['Shell ricochet','The shell banks twice. Avoid its return path.','Mai bật ngược','Mai rùa bật hai lần. Tránh đường quay về.']
+}
+function signatureCast(f,target,spell,start,end){
+ const a=f.angle=Math.atan2(target.y-f.y,target.x-f.x)
+ return {spell,start,end,signature:f.boss,x:f.x,y:f.y,a,d:Math.max(.8,Math.min(9,dist(f,target))),
+  marks:[{x:target.x,y:target.y,radius:1,inner:0}],struck:[]}
+}
+function signatureFrame(m,t){
+ const q=Math.max(0,Math.min(1,(t-m.start)/(m.end-m.start))),p=Math.max(0,(q-.42)/.58)
+ const d=m.d,L=d+1,c=Math.cos(m.a),s=Math.sin(m.a),pi=Math.PI,parts=[]
+ function part(x,y,r,angle=0,lift=0,live=true){
+  parts.push({x:m.x+x*c-y*s,y:m.y+x*s+y*c,r,angle:m.a+angle,lift,live:q>=.42&&live})
+ }
+ function ray(a,start,end,r){
+  for(let x=start;x<=end;x+=r*1.4)part(x*Math.cos(a),x*Math.sin(a),r,a)
+ }
+ const sides=[-1,1]
+ switch(m.signature){
+  case 'bear':part(L*p,0,.98,0,.45*Math.sin(p*pi));break
+  case 'warlord':for(const i of [-2,0,1])part(L*p,i*1.3,.68);break
+  case 'spider':for(const i of sides)part(d+1.15*(1-p),i*2.6*(1-p),.68,i*pi/2);break
+  case 'lich':for(const i of [-1,0,1])part((d+1.4)*(1-p),i*1.5*Math.sin((1-p)*pi*.7),.62,pi);break
+  case 'dragon':ray(1.32*p-.66,.5,L,.49);break
+  case 'titan':for(const i of [-1,0,1])part(L*Math.max(0,p*1.45-(i+1)*.21),i*1.6,.79);break
+  case 'shadow':part(d+2.4-4.8*p,0,.68,pi);break
+  case 'devourer':for(const i of sides)for(let j=-2;j<=2;j++)part(d+j*.7,i*(.24+2.3*(1-p*p)),.56,i*pi/2);break
+  case 'aurora':part(L*Math.sin(p*pi),0,.64,p>.5?pi:0);break
+  case 'sun':for(const i of [0,pi])ray(i+(p-.5)*pi,1.2,L,.44);break
+  case 'tide':for(let j=-3;j<=3;j++)part(L*p-.12*j*j,j*.88,.59);break
+  case 'bloom':for(const i of sides)part(d*p,i*1.35*Math.sin(2*pi*p),.71);break
+  case 'forge':{
+   const rise=Math.min(1,p*2),drop=Math.max(0,(p-.66)/.34)
+   part(d*Math.sin(rise*pi/2),0,1.55,rise*2*pi,3.1*(rise-drop*drop),p>=.98)
+   break
+  }
+  case 'storm':{
+   const poles=[[d,-1.65],[d,1.65],[d+2.1,0]]
+   const j=Math.min(2,Math.floor(p*3)),[x,y]=poles[j],[X,Y]=poles[(j+1)%3]
+   for(const [px,py] of poles)part(px,py,.25,0,0,false)
+   for(let i=0;i<=6;i++)part(x+(X-x)*i/6,y+(Y-y)*i/6,.56)
+   break
+  }
+  case 'eclipse':for(const i of sides)part(d+i*2.6*Math.cos(pi*p),i*1.2*Math.sin(2*pi*p),.7,i*pi*p);break
+  case 'wyrm':part(d*Math.min(1,p*1.35),Math.sin(p*pi*2)*1.2*(1-p),p<.73?.42:1.35,0,0,p>=.73);break
+  case 'nova':for(let i=0;i<6;i++){
+   const a=i*pi/3+p*1.1,r=3.3*(1-p)
+   part(d+r*Math.cos(a),r*Math.sin(a),.56,a)
+  }break
+  case 'rimehart':for(const i of [-1,0,1])part(L*p,2*i*(1-p),.65);break
+  case 'caldera':part(d*p,0,1,0,2*Math.abs(Math.sin(2*pi*p)),p>.4&&Math.abs(Math.sin(2*pi*p))<.4);break
+  case 'vesper':for(let i=0;i<4;i++){
+   const a=i*pi/2+2*pi*(p-d/L)
+   part(L*p*Math.cos(a),L*p*Math.sin(a),.61,a)
+  }break
+  case 'jadeback':part(d*Math.sin(pi*p),1.6*Math.sin(2*pi*p),.86);break
+ }
+ return parts
+}
+const signatureStyle=key=>guardianImpacts[key]||(wildLords.includes(key)?key:
+ ({spider:'web',dragon:'fireBurst',lich:'leech',shadow:'voidCut',devourer:'voidSpiral',warlord:'pincer'})[key]||'quake')
+// Shared by live attacks and the animation gallery.
+function patternMarks(f,target,targets,spell){
+ const marks=[],{x,y}=target
+ const spot=(x,y,radius,inner=0)=>marks.push({x,y,radius,inner})
+ const a=f.angle=Math.atan2(y-f.y,x-f.x)
+ const ray=(angle,offset=0)=>{
+  for(let r=.5;r<=10;r+=.85)spot(f.x+r*Math.cos(angle)-offset*Math.sin(angle),f.y+r*Math.sin(angle)+offset*Math.cos(angle),.77)
+ }
+ switch(spell){
+  case 'antlers':ray(a);ray(a-.35);ray(a+.35);break
+  case 'fault':spot(x,y,2);spot(2*f.x-x,2*f.y-y,2);break
+  case 'plumes':
+   for(let i=-2;i<=2;i++)spot(x+2*i*Math.sin(a),y-2*i*Math.cos(a),1.24)
+   break
+  case 'shell':spot(f.x,f.y,3);spot(f.x,f.y,9,5);break
+  case 'glacier':
+   ray(a-.24);ray(a+.24);spot(x,y,1.1);break
+  case 'hooves':
+   for(let i=-3;i<=3;i++)spot(x+i*1.45*Math.cos(a),y+i*1.45*Math.sin(a),i%2?1.25:.86)
+   break
+  case 'crater':
+   spot(x,y,1.6);spot(x,y,5,3.25);break
+  case 'rift':
+   for(let i=-5;i<=5;i++){
+    const bend=.85*Math.sin(i*1.45)
+    spot(x+i*Math.sin(a)+bend*Math.cos(a),y-i*Math.cos(a)+bend*Math.sin(a),1.08)
+   }
+   break
+  case 'spiral':
+   for(let i=0;i<12;i++)spot(x+.4*i*Math.cos(a+i*.65),y+.4*i*Math.sin(a+i*.65),.98)
+   break
+  case 'wings':
+   for(let i=-4;i<=4;i++){
+    const sweep=Math.abs(i)*.68
+    spot(x+sweep*Math.cos(a)+i*Math.sin(a),y+sweep*Math.sin(a)-i*Math.cos(a),1.03)
+   }
+   break
+  case 'lotus':
+   spot(f.x,f.y,1.6)
+   for(let i=0;i<6;i++)spot(f.x+3.5*Math.cos(a+i*Math.PI/3),f.y+3.5*Math.sin(a+i*Math.PI/3),1.3)
+   break
+  case 'tide':
+   spot(f.x,f.y,3.4,1.4);spot(f.x,f.y,7.8,5.2);break
+  case 'beam':ray(a);break
+  case 'rails':for(const d of [-2,0,2])ray(a,d);break
+  case 'fan':for(const d of [-.54,0,.54])ray(a+d);break
+  case 'core':spot(x,y,2.65);break
+  case 'eye':spot(x,y,4,.95);break
+  case 'ring':spot(f.x,f.y,dist(f,target)+1.4,Math.max(0,dist(f,target)-1.4));break
+  case 'cross':
+   for(let i=-4;i<=4;i++){spot(x+i,y,.86);if(i)spot(x,y+i,.86)}
+   break
+  case 'storm':
+   spot(x,y,1.65)
+   for(const u of targets)if(u!==target&&u.hp&&dist(f,u)<9&&marks.length<7)spot(u.x,u.y,1.65)
+   break
+  case 'flower':
+   spot(x,y,1.35)
+   for(let i=0;i<6;i++)spot(x+3*Math.cos(i*Math.PI/3),y+3*Math.sin(i*Math.PI/3),1.18)
+ }
+ return marks
+}
 const shrineBosses=["aurora","sun","tide","bloom"]
 const crownGifts={rimehart:"armor",caldera:"steel",vesper:"valor",jadeback:"shelter",bear:'armor',warlord:'steel',spider:'swift',lich:'grace',dragon:'volley',titan:'shelter',shadow:'valor',devourer:'harvest',"aurora":"swift","sun":"steel","tide":"grace","bloom":"harvest","forge":"armor","storm":"volley","eclipse":"shelter","wyrm":"valor","nova":"steel"}
 const milestones={5:'bear',10:'warlord',15:'spider',20:'lich',30:'dragon',50:'titan',75:'shadow',100:'devourer',25:'forge',40:'storm',60:'eclipse',90:'wyrm',125:'nova'}
@@ -518,6 +684,9 @@ const raidSides=[
  {name:'North',x:0,y:-1},{name:'East',x:1,y:0},
  {name:'South',x:0,y:1},{name:'West',x:-1,y:0}
 ]
+const heroSupport={0:'bastion',2:'bloom',6:'grace',8:'weld'}
+const techniques={1:'longbow',3:'lightning',4:'cut',5:'knifeThrow',7:'soulBolt'}
+const finishers={1:'arrowRain',3:'thunderfall',4:'quake',5:'deathMark',7:'soulFire'}
 const heroClasses=[
  {name:'Warden',mastery:'+1 tile of protection',outfit:'Suncrest',attire:'Gilded plate, crimson cape and sun shield',skill:'Sanctuary',color:'#ffce79',desc:'Halve incoming damage to allies and buildings within 4 tiles.'},
  {name:'Ranger',mastery:'+5 damage during Quickdraw',outfit:'Greenwood',attire:'Leaf hood, leather jerkin and recurved bow',skill:'Quickdraw',color:'#8ecaff',desc:'Cut attack delays roughly in half and gain 2 tiles of ranged reach.'},
@@ -559,6 +728,13 @@ const royalStages=[
  ['Eternal Empire','Royal decree · Restore your army and fortress every 120 seconds']
 ]
 const royalEra=lv=>lv>=14?'Celestial Age':lv>=11?'Ancient Age':lv>=8?'Royal Age':'Imperial Age'
+// Indices 3 and 4 remain readable for kingdoms founded before V67.
+const landmarks=['War Bastion','Royal Mint','Astral Spire']
+const kingdomPowers=[
+ ['War Cry','Heroes and soldiers within 5 tiles deal 20% more damage for 5s.'],
+ ['Emergency Works','Repair up to 3 damaged buildings within 5 tiles for 75 HP each.'],
+ ['Starfall','Strike up to 5 enemies within 5 tiles for 40 damage and slow them for 3s.']
+]
 const policies=[
  ['Guard','Military Empire','Soldiers deal 25% more damage. Meals cost 25% more food.'],
  ['Gold','Merchant Republic','Extra gold per kill. Soldiers deal 10% less damage.'],
@@ -647,6 +823,7 @@ const heroWeapons=[
 ]
 const weaponKit=p=>heroWeapons[p.profession]||heroWeapons[0]
 const heroStyle=p=>weaponKit(p)[2+Number(!!p.gun)]
+const attackStyle=a=>a.specialty==='Mage'?'lightning':a.specialty==='Catapult'?'boulder':a.specialty==='Knight'||!a.specialty&&a.company==='Veteran Hall'?'cut':a.kind==='Hero'?heroStyle(a):a.kind==='Guard'?'thrust':a.kind==='Archer'||a.kind==='Tower'||a.faction==='elf'?'arrow':a.kind==='Ogre'||a.kind==='King'?'smash':a.kind==='Slime'?'splash':'claw'
 const unitBonus=(s,g)=>1+.1*(s.armory?.[troopKinds.indexOf(g.kind)]||0)
 function lootFor(b){
  if(b.kind==='King'||b.kind==='Guardian')return [8,8,4]
@@ -667,6 +844,16 @@ const talents=[
 ]
 const mastery=p=>p.talents[3]||0
 const abilitySeconds=(p,s)=>6+(s?.build[0]?.lv>=8?1:0)+lootStat(p,4)+(branch(p,2)>=4?2:0)+(p.empowered?2:0)+(p.talents[4]||0)
+const rescueTicks=40
+function fallenNear(s,p,radius=Infinity){
+ let target
+ for(const o of s.players){
+  if(o===p||o.hp||o.offline||!(o.back>s.tick))continue
+  const d=dist(o,p)
+  if(d<=radius&&(!target||d<radius)){target=o;radius=d}
+ }
+ return target
+}
 const partyCount=s=>Math.max(1,s.players.reduce((n,p)=>n+!p.offline,0))
 const classDelay=(s,p,job=p.profession)=>Math.min(6,2*s.players.filter(q=>q.id!==p.id&&!q.offline&&q.profession===job).length)
 const abilityCooldown=(p,s)=>Math.max(4,(p.relic===2?15:20)-(p.talents[5]||0)+(s?classDelay(s,p):0)-branch(p,2)-(s?.policy===2?4:0))
@@ -950,15 +1137,19 @@ function riverDock(s,b){
   if(index>=0)return {rows,index}
  }
 }
-const civicKinds=[...frontierKinds,'Well','Windmill','Infirmary','Refinery','Ballista']
-const civicRange={Citadel:8,Windmill:4,Infirmary:5,Ballista:9}
+const civicKinds=[...landmarks,...frontierKinds,'Well','Windmill','Infirmary','Refinery','Ballista']
+const civicRange={'War Bastion':8,'Royal Mint':5,'Astral Spire':6,Citadel:8,Windmill:4,Infirmary:5,Ballista:9}
 function serviceValue(b,s){
  const key={Infirmary:'medicine',Ballista:'bolt',Citadel:'fort',Well:'water','Trading Port':'tradeWind'}[b.kind]
  const region=b.kind==='Well'?(s.realm==='desert'?-50:s.realm==='winter'?50:0):b.kind==='Trading Port'?(s.realm==='desert'?100:s.realm==='isles'?50:0):0
+ if(landmarks.includes(b.kind))return civicValue(b)
  return boosted(civicValue(b),region+boon(s,key))
 }
-const civicValue=b=>({Stable:b.lv+1,Tavern:b.lv+1,Academy:8+2*b.lv,'Signal Beacon':13+2*b.lv,'Trading Port':16+4*b.lv,Citadel:24+8*b.lv,Well:3+b.lv,Windmill:1+b.lv,Infirmary:12+6*b.lv,Refinery:3+b.lv,Ballista:55+20*b.lv})[b.kind]
+const civicValue=b=>({'War Bastion':38+12*b.lv,'Royal Mint':2+b.lv,'Astral Spire':1+b.lv*.5,Stable:b.lv+1,Tavern:b.lv+1,Academy:8+2*b.lv,'Signal Beacon':13+2*b.lv,'Trading Port':16+4*b.lv,Citadel:24+8*b.lv,Well:3+b.lv,Windmill:1+b.lv,Infirmary:12+6*b.lv,Refinery:3+b.lv,Ballista:55+20*b.lv})[b.kind]
 const plans=new Map([
+ ['War Bastion',['War Bastion',7,[110,55,20,0,15],'Fires at up to 4 enemies within 8 tiles every 3s.']],
+ ['Royal Mint',['Royal Mint',7,[95,65,16,10],'Earn silver every 20s for each farm within 5 tiles, up to 4 farms.']],
+ ['Astral Spire',['Astral Spire',7,[80,55,30,25],'Every 8s, shorten the remaining Z cooldown of heroes within 6 tiles.']],
  ['Stable',['Stable',3,[55,22,4,0,10],'Hire cavalry. Ride 4 tiles to charge for double damage.']],
  ['Academy',['Academy',4,[55,30,8,0,6],'Research army damage or march speed. Only the strongest of each applies while standing.']],
  ['Trading Port',['Trading Port',2,[40,14,3],'Build on a riverbank. Ship wood and food for gold in 30s.']],
@@ -982,6 +1173,11 @@ const plans=new Map([
 ])
 for(const [name,[,,cost]] of plans)costs[name]=cost
 function blueprintLock(s,a){
+ const path=landmarks.indexOf(a)
+ if(path!==-1){
+  if(s.policy!==path)return 'Requires '+policies[path][1]
+  if(s.build.some(b=>b.kind===a&&b.hp))return 'Already built · One per kingdom'
+ }
  const key=plans.get(a)?.[4]
  return key&&!s.relicsWon?.includes(key)?'Defeat '+bosses[key][0]:''
 }
@@ -1188,11 +1384,17 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
   }
  }
+ function capitalStart(i){
+  // Rotate five spaced directions and vary their depth for each new map.
+  const seed=s.townSeed||0
+  const angle=(seed*.61803398875+i/5)*2*Math.PI
+  const r=Math.max(25,edge*(.50+.31*((seed*(i+13)*.41421356)%1)))
+  return capitalSite(Math.round(Math.cos(angle)*r),Math.round(Math.sin(angle)*r))
+ }
  function expedition(){
   dirty.add('nodes')
-  const reach=Math.max(25,Math.round(edge*.56))
-  for(const [dx,dy] of [[-.35,1],[-1,.1],[.78,-.78]]){
-   const pos=capitalSite(Math.round(dx*reach),Math.round(dy*reach))
+  for(let i=0;i<3;i++){
+   const pos=capitalStart(i)
    if(!pos)continue
    s.nodes=s.nodes.filter(n=>dist(n,pos)>2.3)
    let camp={...make('Camp',pos.x,pos.y,150+30*threatLevel(s.day)),enemy:true,next:s.tick+1200,dispatchDay:s.day,defenders:0}
@@ -1551,7 +1753,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  // Give the first expeditions a predictable introduction. Later encounters
  // draw without replacement from the eligible events in this match.
  function chooseEvent(){
-  const intro={2:'merchant',3:'quake',4:'refugees',6:'invasion',9:'legend'}
+  const intro={2:'merchant',3:'quake',4:'refugees',6:'invasion',7:'springs',9:'legend'}
   const allowed=k=>k!==s.lastEvent&&
    (k!=='invasion'||s.rules?.waves!==0&&!beaconActive(s))&&
    (k!=='legend'||s.rules?.boss!==0&&!beaconActive(s)&&!milestones[s.day]&&s.day%5!==0&&!s.units.some(u=>u.kind==='King'&&u.hp))
@@ -1564,6 +1766,24 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  function prepareEvent(e){
   const side=Math.floor(random()*4)
   e.side=side
+  if(e.key==='springs'){
+   const taken=new Set([...s.nodes,...s.mines,...s.camps,...s.build].map(o=>cell(o.x,o.y)))
+   e.springs=[]
+   for(const radius of [18,13,9]){
+    for(const offset of [0,2,1,3]){
+     const d=raidSides[(side+offset)%4]
+     const spot=freeSpot(d.x*radius,d.y*radius,taken)
+     if(!spot||e.springs.some(o=>dist(o,spot)<10))continue
+     if(!pathTo({...spot,kind:'Hero'},home,null,2).length)continue
+     e.springs.push({...spot,charge:0})
+     if(e.springs.length===2)return
+    }
+   }
+   // A sealed fortress must never produce an impossible objective.
+   delete e.springs
+   e.key=s.lastEvent='meteor'
+   return
+  }
   if(e.key==='merchant'||e.key==='refugees'){
    for(let i=0;i<4;i++){
     const d=raidSides[(side+i)%4],pos=freeSpot(d.x*19,d.y*19,new Set())
@@ -1589,6 +1809,25 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  function advanceEvent(t){
   const e=s.worldEvent
   if(!e||e.done)return
+  if(e.springs){
+   if(e.deadline&&t>e.deadline){
+    for(const site of e.springs)site.charge=0
+    delete e.deadline
+    announce('Springs faded · Try again')
+   }
+   for(const site of e.springs){
+    if(site.charge===100)continue
+    const near=s.players.some(p=>p.hp>0&&!p.offline&&dist(p,site)<=2)
+    site.charge=near?site.charge+1:0
+    if(site.charge===100&&!e.deadline)e.deadline=t+600
+   }
+   if(e.springs.every(site=>site.charge===100)){
+    e.done=true
+    transact(2,25);transact(3,30);transact(4,30)
+    announce('Springs restored · +25 silver · +30 water · +30 food')
+   }
+   return
+  }
   const w=e.wagon
   if(w&&!w.arrived){
    if(dist(w,home)<=2){w.arrived=true;w.route=[];return}
@@ -1687,7 +1926,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    announce('Council vote · Press K to choose a blessing')
   }
   if(!skipEvent&&s.realm==='lava'&&s.day%4===0)beginEvent('quake')
-  else if(!skipEvent&&(s.day===2||s.day===4||s.day%3===0))beginEvent(chooseEvent())
+  else if(!skipEvent&&(s.day===2||s.day===4||s.day===7||s.day%3===0))beginEvent(chooseEvent())
  }
  function beginEvent(key){
   s.lastEvent=key
@@ -1702,7 +1941,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     s.units.push({...u,enemy:true,wolf:key==='wolves',bandit:key==='bandits',loot:Math.floor(loot/count)+(i<loot%count?1:0)})
    }
   }
-  announce(worldEvents[key][0]+' · Press K for details')
+  announce(worldEvents[s.worldEvent.key][0]+' · Press K for details')
  }
  function finishIfReady(){
   if(!s.ballot)return
@@ -1779,7 +2018,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    const sites=s.build.filter(b=>b.hp&&dist(b,f)<=8).sort((a,b)=>dist(a,f)-dist(b,f))
    const targets=skill==='spider'?[...s.players,...guards].filter(u=>u.hp&&dist(u,f)<=9):sites
    f.marks=targets.slice(0,skill==='titan'?4:3).map(({x,y})=>({x,y}))
-   if(f.marks.length){f.rockfall=t+40;f.spell=skill}
+   if(f.marks.length){
+    f.rockfall=t+40;f.spell=skill
+    f.angle=Math.atan2(f.marks[0].y-f.y,f.marks[0].x-f.x)
+   }
   }
  }
  function announce(msg){s.event=msg;s.until=s.tick+72}
@@ -1803,6 +2045,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   delete state.ruins
   delete state.players[0].depth
   Object.assign(s,state);seq=data.seq;home=s.build[0]
+  for(const hero of s.players)delete hero.rescue
+  delete s.teamOrders // A restored match needs fresh live assignments.
   flooded=closedWater(s)
   if(data.version<27){
    if(data.version<26&&s.chart){
@@ -2071,8 +2315,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   s.kingdoms=true
   const capitals=s.camps.filter(c=>c.vault==null)
   const occupied=new Set([...s.nodes,...s.mines,...s.camps,...s.treasures,...s.chests].map(o=>cell(o.x,o.y)))
-  for(const side of [-1,1]){
-   const pos=capitalSite(side*Math.round(edge*.52),side*Math.round(edge*.61))
+  for(let i=3;i<5;i++){
+   const pos=capitalStart(i)
    if(!pos)continue
    s.nodes=s.nodes.filter(n=>dist(n,pos)>2.3)
    foundCity(pos)
@@ -2207,7 +2451,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   for(const b of s.build)if(b.kind==='Mine'&&b.hp)dispatch(b)
  }
- // Contact with distant rulers reveals their capital, not the surrounding terrain.
+ // Distant rulers can offer trade before their territory is explored.
  if(!s.diplomacy){
   s.diplomacy=true
   const capitals=s.camps.filter(c=>c.faction&&!peaceful(c)&&!c.trust&&c.defenders)
@@ -2410,7 +2654,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    site.post=b.id
    return announce('Village founded · +6 food each dawn')
   }
-  const c=s.camps.find(o=>o.id===id&&o.faction&&o.hp&&o.defenders&&revealed(s,o))
+  const c=s.camps.find(o=>o.id===id&&o.faction&&o.hp&&o.defenders&&(o.peace||revealed(s,o)))
   if(!c)return
   const invited=a==='AcceptOffer'
   if(invited){
@@ -2707,13 +2951,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   const roll=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed*n/4294967296)}
   const occupied=new Set(s.nodes.map(o=>cell(o.x,o.y)))
   const landmarks=[...s.camps,...s.mines,...s.treasures]
-  for(const [index,d] of raidSides.entries()){
+  for(const [index,side] of worldOrder(seed,0xa45c,4).entries()){
+   const d=raidSides[side]
    for(let attempt=0;attempt<100;attempt++){
     const r=24+roll(Math.min(edge-3,43)-24),l=roll(35)-17
     const x=d.x*r+d.y*l,y=d.y*r+d.x*l
     if(!pass(x,y)||blocks.has(cell(x,y))||occupied.has(cell(x,y))||nearest({x,y},landmarks,4))continue
     if(!pathTo({x,y},home).length)continue
-    s.shrines.push({index,x,y,boss:shrineBosses[index]})
+    s.shrines.push({index,side,x,y,boss:shrineBosses[index]})
     break
    }
   }
@@ -2745,10 +2990,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    return score
   }
+  const corners=worldOrder(seed,0xc5db,4)
   wildLords.forEach((boss,index)=>{
+   const corner=corners[index]
    let best,score=Infinity
    for(let attempt=0;attempt<180;attempt++){
-    const x=far()*(index%2?1:-1),y=far()*(index<2?-1:1)
+    const x=far()*(corner%2?1:-1),y=far()*(corner<2?-1:1)
     if(!pass(x,y)||occupied.has(cell(x,y))||nearest({x,y},landmarks,5))continue
     const penalty=clearanceScore(x,y)
     if(penalty>=score||!pathTo({x,y},home).length)continue
@@ -2798,6 +3045,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   view.nodes=previous&&!dirty.has('nodes')?previous.nodes:s.nodes.filter(o=>revealed(s,o))
   if(network&&arguments.length)dirty.clear()
   for(const key of ['mines','camps','units','chests','treasures','wildlife'])view[key]=s[key].filter(o=>revealed(s,o))
+  if(s.worldEvent?.key==='legend'){
+   const {side,...event}=s.worldEvent
+   view.worldEvent=event
+  }
   view.contacts=s.camps.filter(c=>c.faction&&!revealed(s,c)).map(kingdomContact)
   view.units=view.units.map(u=>{if(!u.trail)return u;const {trail,...visible}=u;return visible})
   // Shared fog: use the nearest living teammate, never a single camera.
@@ -2894,11 +3145,70 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(partyCount(s)<2&&s.raid.ambush&&!s.raid.ambush.sent)delete s.raid.ambush
   for(const u of s.units)if(u.boss&&u.base){scaleBoss(u);updateWard(u)}
  }
+ function dropOrder(id){
+  if(!s.teamOrders)return
+  s.teamOrders=s.teamOrders.filter(o=>o.id!==id)
+  for(const o of s.teamOrders)o.responders=o.responders.filter(n=>n!==id)
+ }
+ function coordinate(p,data){
+  if(data.a==='TeamRole'){
+   if(teamRoles.includes(data.role))p.teamRole=data.role
+   return
+  }
+  if(data.a==='TeamOrder'){
+   const {x1:x,y1:y,signal}=data
+   if(!p.hp||!teamSignals.includes(signal)||!Number.isInteger(x)||!Number.isInteger(y)||Math.max(Math.abs(x),Math.abs(y))>edge)return
+   s.teamOrders=(s.teamOrders||[]).filter(o=>o.id!==p.id)
+   s.orderSerial=(s.orderSerial||0)+1
+   s.teamOrders.push({id:p.id,serial:s.orderSerial,signal,x,y,end:s.tick+900,responders:[]})
+   return
+  }
+  const order=s.teamOrders?.find(o=>o.serial===data.serial&&o.end>s.tick)
+  if(!order)return
+  if(data.a==='CancelOrder'){
+   if(order.id===p.id)s.teamOrders=s.teamOrders.filter(o=>o!==order)
+   return
+  }
+  if(order.id===p.id||typeof data.join!=='boolean')return
+  for(const o of s.teamOrders)if(data.join||o===order)o.responders=o.responders.filter(n=>n!==p.id)
+  if(data.join)order.responders.push(p.id)
+ }
+ function creditHero(p,key,amount){
+  if(!amount||s.players.length<2)return
+  p.contribution??={kills:0,resources:0,repairs:0}
+  p.contribution[key]=(p.contribution[key]||0)+amount
+ }
+ function clearRescues(id){
+  for(const hero of s.players)if(hero.id===id||hero.rescue?.id===id)delete hero.rescue
+ }
+ function reviveHero(p,o,hp){
+  o.hp=hp
+  delete o.back
+  clearRescues(o.id)
+  o.protectedUntil=s.tick+30
+  creditHero(p,'rescues',1)
+  note(o,'Rescued · Protected for 1.5s')
+ }
+ function progressRescues(t){
+  for(const p of s.players){
+   const i=p.input
+   const target=p.hp&&!p.offline&&i.r&&!i.x&&!i.y&&!i.fire&&!i.e&&
+    !(p.dash?.end>=t||p.glide?.end>t||p.hurt>=t-1)&&fallenNear(s,p,2)
+   if(!target){delete p.rescue;continue}
+   if(p.rescue?.id!==target.id)p.rescue={id:target.id,ticks:0}
+   if(++p.rescue.ticks<rescueTicks)continue
+   reviveHero(p,target,Math.ceil(target.max/2))
+   s.fx.push({x:p.x,y:p.y,X:target.x,Y:target.y,t:10,heal:true})
+   note(p,'Rescue complete')
+  }
+ }
  function connection(id,online){
   const p=s.players.find(p=>p.id===id)
   if(!p||online===!p.offline)return
   if(online)delete p.offline
   else{
+   clearRescues(id)
+   dropOrder(id)
    delete p.approach;p.offline=true;p.input={};p.harvest=null;p.gather=null;p.repair=null;p.skillEnd=0
   }
   finishIfReady()
@@ -2937,6 +3247,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   survey()
  }
  function leave(id){
+  clearRescues(id)
+  dropOrder(id)
   s.players=s.players.filter(p=>p.id!=id)
   if(s.ballot){
    delete s.ballot.votes[id]
@@ -2977,19 +3289,19 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  }
  function choosePolicy(){
   if(s.policy!=null||!s.policyEnd)return
-  const votes=policies.map((_,i)=>policyVotes(s,i)),best=Math.max(...votes)
+  const votes=landmarks.map((_,i)=>policyVotes(s,i)),best=Math.max(...votes)
   if(best<=partyCount(s)/2&&s.policyEnd>s.tick)return
   delete s.policyEnd
   if(best&&votes.filter(v=>v===best).length===1){
    s.policy=votes.indexOf(best)
-   announce(policies[s.policy][1])
+   announce(policies[s.policy][1]+' · '+landmarks[s.policy]+' · B')
   }else announce('Tied vote · Vote again at the Keep')
   for(const hero of s.players)delete hero.policyVote
  }
  function royalCommand(p,a,d){
   if(dist(p,home)>3)return note(p,'Return to keep')
   if(a==='Policy'){
-   if(home.lv<7||s.policy!=null||!Number.isInteger(d.index)||!policies[d.index])return
+   if(home.lv<7||s.policy!=null||!Number.isInteger(d.index)||!landmarks[d.index])return
    s.policyEnd??=s.tick+600
    p.policyVote=d.index
    choosePolicy()
@@ -3005,6 +3317,32 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    p.paths??=[0,0,0];p.paths[d.index]++
   }
  }
+ function kingdomCast(p){
+  if(!kingdomPowers[s.policy])return
+  const inRange=o=>o.hp>0&&!o.offline&&dist(p,o)<=5
+  if(s.policy===0){
+   // Refresh the rally instead of stacking damage across simultaneous casts.
+   for(const u of s.players)if(inRange(u))u.rallyUntil=s.tick+100
+   for(const u of s.units)if(isSoldier(u)&&inRange(u))u.rallyUntil=s.tick+100
+  }else if(s.policy===1){
+   const damaged=s.build.filter(b=>inRange(b)&&b.hp<b.max)
+   damaged.sort((a,b)=>a.hp/a.max-b.hp/b.max)
+   for(const b of damaged.slice(0,3)){
+    creditHero(p,'repairs',mend(b,s.tick,false,75))
+    s.fx.push({x:p.x,y:p.y,X:b.x,Y:b.y,t:10,heal:true})
+   }
+  }else{
+   const targets=s.units.filter(u=>u.enemy&&!peaceful(u)&&inRange(u)&&!(u.dash?.end>=s.tick))
+   targets.sort((a,b)=>dist(p,a)-dist(p,b))
+   for(const u of targets.slice(0,5)){
+    const before=u.hp
+    hit(p,u,40,0,false)
+    if(u.hp<before)u.slow=Math.max(u.slow||0,s.tick+60)
+    s.fx.push({x:u.x,y:u.y-2,X:u.x,Y:u.y,t:8,style:'lightning'})
+   }
+  }
+  p.kingdomCastAt=s.tick
+ }
  function special(p,ultimate){
   const level=heroRank(p,s),key=ultimate?'ultimateAt':'techniqueAt'
   if(level<(ultimate?25:15)||p[key]>s.tick)return
@@ -3015,10 +3353,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(job===0||job===8)allies.push(...s.build)
    for(const u of allies){
     if(dist(p,u)>radius||u.offline)continue
-    if(!u.hp&&(job===2||job===6)&&ultimate&&u.kind==='Hero'){u.hp=1;delete u.back}
+    if(!u.hp&&(job===2||job===6)&&ultimate&&u.kind==='Hero')reviveHero(p,u,1)
     if(!u.hp)continue
     u.hp=Math.min(u.max,u.hp+Math.round((ultimate?125:40)*power))
-    s.fx.push({x:p.x,y:p.y,X:u.x,Y:u.y,t:9,heal:true})
+    s.fx.push({x:p.x,y:p.y,X:u.x,Y:u.y,t:9,heal:true,style:heroSupport[job]})
    }
   }else{
    const targets=s.units.filter(u=>u.enemy&&u.hp&&!peaceful(u)&&dist(p,u)<=(job===1||job===7?8:radius))
@@ -3027,9 +3365,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    for(const u of targets){
     if(job===3||job===5)u.slow=s.tick+(ultimate?100:50)
     hit(p,u,Math.round(heroPower(p,s)*power*(ultimate?2.5:1)),0,false)
-    s.fx.push({x:p.x,y:p.y,X:u.x,Y:u.y,t:7,style:weaponKit(p)[3]})
+    s.fx.push({x:p.x,y:p.y,X:u.x,Y:u.y,t:7,style:(ultimate?finishers:techniques)[job]})
    }
   }
+  p.castAt=s.tick;p.castTier=ultimate?2:1
   p[key]=s.tick+20*(specialtyBonus(p,2) ? .8 : 1)*(ultimate?(home.lv>=14?45:60):15)
   note(p,paths[job][ultimate?3:2])
  }
@@ -3225,6 +3564,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  function input(id,data){
   let p=s.players.find(p=>p.id==id)
   if(!p||p.offline||!data||typeof data!='object'||s.over)return
+  if(['TeamRole','TeamOrder','CancelOrder','AnswerOrder'].includes(data.a))return coordinate(p,data)
   if(data.a==='Vote'||data.a==='Event'){councilAction(p,data);return}
   if(data.a==='Dev'){if(allowDev&&id===s.devHost)configure(p,data.changes);return}
   if(data.a==='Rename'){
@@ -3340,10 +3680,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   if(a==='Skill'){
    if(p.skillAt>s.tick)return
+   p.castAt=s.tick;p.castTier=0
    p.skillEnd=s.tick+20*abilitySeconds(p,s)
    p.skillAt=s.tick+20*abilityCooldown(p,s)
    if(p.profession===1)p.cd=0
-   note(p,heroClasses[p.profession].skill+' · '+abilitySeconds(p,s)+'s')
+   kingdomCast(p)
+   const power=kingdomPowers[s.policy]
+   note(p,heroClasses[p.profession].skill+' · '+abilitySeconds(p,s)+'s'+(power?' · '+power[0]:''))
    return
   }
   if(a==='RestoreVillage'){
@@ -3594,7 +3937,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     let b=build(a,x,y,a==='Citadel'?1450:a=='Gate'?720:a=='Outpost'?600:400)
     b.builder=id;b.placedAt=s.tick
     if(plan)b.plan=plan
-    if(civicKinds.includes(a))b.serviceAt=s.tick+(a==='Well'?400:1)
+    if(civicKinds.includes(a))b.serviceAt=s.tick+(['Well','Royal Mint'].includes(a)?400:a==='Astral Spire'?160:1)
     if(a==='Workshop')b.serviceAt=s.tick+workshopDelay(b)
     if(a==='Gate')coverResource(b)
     if(a==='Outpost')b.gatherAt=s.tick+postInterval(b.lv)
@@ -3854,7 +4197,26 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
  }
  // Snares occupy a construction tile but do not obstruct a path.
  // Keep routes and live combat references out of snapshots and save files.
- const orderRoutes=new WeakMap(),threats=new WeakMap()
+ // Remember only the most recent hero hit per target, outside the wire snapshot.
+ const defenseHits=new WeakMap()
+ const orderRoutes=new WeakMap(),threats=new WeakMap(),lastAlarm=new WeakMap()
+ // One shell can hit several buildings. Dispatch a local detail once per attacker.
+ function defendBuilding(attacker,site){
+  if(lastAlarm.get(attacker)>s.tick||!attacker.hp)return
+  lastAlarm.set(attacker,s.tick+40)
+  const radius=site===home?12:8
+  const nearby=s.units.filter(g=>{
+   if(!isSoldier(g)||!g.hp||g.hold||g.marching||g.follow||g.convoy||g.assault||g.depart>s.tick)return false
+   if(g.kind==='Healer'&&g.specialty!=='Mage')return false
+   if(g.specialty==='Catapult'&&(attacker.kind==='Flare'||attacker.faction==='wing'||attacker.boss==='dragon'))return false
+   const alert=threats.get(g)
+   if(alert?.until>s.tick&&alert.attacker.hp&&alert.attacker!==attacker)return false
+   return dist(g,site)<=radius&&dist(g.post||g,attacker)<=13
+  })
+  nearby.sort((a,b)=>dist(a,attacker)-dist(b,attacker))
+  for(const g of nearby.slice(0,site===home?8:4))
+   threats.set(g,{attacker,until:s.tick+160})
+ }
  function approach(p,target,repair){
   p.gather=null;p.repair=null
   p.approach={x:target.x,y:target.y,repair:repair?target.id:null}
@@ -4093,6 +4455,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(b===home&&a.enemy&&(a.battery||a.role==='artillery')&&
      (dist(a,home)>keepSiegeRange||coverBetween(a,home)))return
   if(b.practiceTarget&&!network&&a.kind!=='Hero')return
+  if(b.protectedUntil>s.tick)return
   if(b.offline||peaceful(b)&&!a.enemy||peaceful(a)&&!b.enemy||(direct&&a.cd>0)||!b.hp||b.defenders>0||b.dash?.end>=s.tick)return
   if(direct&&a.kind==='Hero'&&b.enemy&&a.runes?.[+!!a.gun]&&worn(a,+!!a.gun)){
    if(a.gun)b.slow=Math.max(b.slow||0,s.tick+30)
@@ -4162,6 +4525,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     if(home.lv>=6&&dist(a,home)<=7)damage=boosted(damage,10)
     if(s.policy===0||s.policy===1)damage=boosted(damage,s.policy===0?25:-10)
    }
+   if(a.rallyUntil>s.tick&&(a.kind==='Hero'||isSoldier(a)))damage=boosted(damage,20)
    if(a.kind==='Tower'&&(s.policy===2||s.policy===4))damage=boosted(damage,-10)
    if(b.mod==='Armored'&&a.pathType!=='Cannon'&&a.specialty!=='Crossbowman')damage=boosted(damage,-15)
    if(a.kind==='Hero'||isSoldier(a)||a.kind==='Tower')damage=boosted(damage,boon(s,a.kind==='Hero'?'valor':a.kind==='Tower'?'volley':'steel'))
@@ -4205,6 +4569,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(b.battery&&!a.enemy&&a.kind!=='Hero'&&damage>0&&!(isSoldier(a)&&a.post&&dist(a.post,b)<=6)&&!s.players.some(p=>p.hp&&!p.offline&&dist(p,b)<=6))
    damage=absorbVolley(b,damage,.05)
   b.hp=Math.max(s.guidedDefense&&b.kind==='Gate'?1:0,b.hp-damage)
+  if(s.night&&s.defenseDay!==s.day&&s.players.length>1&&a.kind==='Hero'&&a.hp&&!a.offline&&
+     b.enemy&&!b.practiceTarget&&damage>0&&dist(b,home)<=10){
+   const last=defenseHits.get(b)
+   if(last&&last.day===s.day&&last.id!==a.id&&s.tick-last.tick<=80){
+    s.defenseDay=s.day
+    announce('Joint defense · +10 silver at dawn')
+   }else defenseHits.set(b,{id:a.id,tick:s.tick,day:s.day})
+  }
+  if(a.enemy&&damage>0&&b.lv&&s.build.includes(b))defendBuilding(a,b)
   if(a.enemy&&damage>0&&b.hp&&isSoldier(b)&&!b.hold&&!b.marching&&!b.assault){
    const old=threats.get(b)
    if(!old||old.until<=s.tick||!old.attacker.hp||old.attacker===a||dist(b,a)<dist(b,old.attacker))
@@ -4213,7 +4586,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(direct){
    if(a.kind==='Hero'&&damage>0)a.hp=Math.min(a.max,a.hp+(a.relic===3?5:0)+lootStat(a,2)+(branch(a,1)>=4?6:0))
    a.cd=cd;a.attack=s.tick;a.angle=Math.atan2(b.y-a.y,b.x-a.x)
-   const style=a.specialty==='Mage'?'lightning':a.specialty==='Catapult'?'boulder':a.specialty==='Knight'||!a.specialty&&a.company==='Veteran Hall'?'cut':a.kind==='Hero'?heroStyle(a):a.kind==='Guard'?'thrust':a.kind==='Archer'||a.kind==='Tower'?'arrow':a.kind==='Ogre'||a.kind==='King'?'smash':a.kind==='Slime'?'splash':'claw'
+   const style=attackStyle(a)
    s.fx.push({x:a.x,y:a.y,X:b.x,Y:b.y,t:7,style,red:a.enemy})
   }
   if(!b.hp&&b.lord&&b.boss==='vesper'&&!b.reborn&&!b.eggUntil){
@@ -4292,6 +4665,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      if(rankOf(g)>before)adjustTroop(g)
     }
     const lootMultiplier=hasEvent(s,'moon')?2:1
+    if(a.kind==='Hero')creditHero(a,'kills',1)
     s.kills++;transact(1,lootMultiplier+(s.policy===1?1:0)+(b.loot||0))
     if(b.wolf)transact(4,3)
     s.materials??=[0,0,0]
@@ -4444,6 +4818,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(!f.cast.repeat&&(counter||f.siegeTier>=3&&landed)){
     if(counter)f.lastCounter=counter.tactic
     f.cast={...f.cast,...counter,repeat:true,start:t,end:t+32}
+    f.angle=Math.atan2(f.cast.marks[0].y-f.y,f.cast.marks[0].x-f.x)
     return true
    }
    delete f.cast
@@ -4474,6 +4849,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(!counter&&!marks.length)return false
   f.lastCounter=counter?counter.tactic:'formation'
   f.cast={spell:'barrage',start:t,end:t+(counter?30:40),marks,...counter}
+  f.angle=Math.atan2(f.cast.marks[0].y-f.y,f.cast.marks[0].x-f.x)
   return true
  }
  // All trajectories run on the server clock. Clients only draw the current pose.
@@ -4666,6 +5042,37 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   f.cast={spell:lordFinish[f.boss],step,start:t,end:t+(enraged?16:19),marks}
   return true
  }
+ // Resolve moving attacks once per victim even on the return leg. Sampling
+ // between ticks keeps fast blades from skipping a stationary hero.
+ function signatureStep(f,t,targets,anchored){
+  const m=f.cast
+  if(t<m.start+.42*(m.end-m.start))return
+  const parts=[]
+  for(const offset of [.75,.5,.25,0])for(const part of signatureFrame(m,t-offset))if(part.live)parts.push(part)
+  if(!parts.length)return
+  for(const u of targets){
+   if(!u.hp||u.offline||u.dash?.end>=t||dist(m,u)>13)continue
+   if(!parts.some(part=>dist(part,u)<part.r))continue
+   const id=(u.kind==='Hero'?'h':'u')+u.id
+   if(m.struck.includes(id))continue
+   const before=u.hp,pressure=Math.min(3,f.siegeTier||0)
+   const base=f.lord?58:anchored?27:34+Math.min(24,Math.floor(s.day/5))
+   const bonus=isSoldier(u)?Math.min(base,Math.round(u.max*.12*pressure)):0
+   hit(f,u,base+bonus,0,false)
+   if(u.hp>=before)continue
+   m.struck.push(id)
+   const key=m.signature,mobile=isSoldier(u)||u.kind==='Hero'
+   if(mobile&&['aurora','rimehart','spider'].includes(key))u.chilled=t+45
+   if(mobile&&['bear','tide','spider','caldera'].includes(key)){
+    const dir=key==='spider'?-1:1
+    for(let j=0;j<5;j++)move(u,dir*Math.cos(m.a),dir*Math.sin(m.a),.22)
+   }
+   if(mobile&&(key==='lich'||key==='bloom'))f.hp=Math.min(f.max,f.hp+Math.min(30,before-u.hp))
+   if(!mobile&&key==='dragon')u.burning=t+80
+   if(key==='forge'||key==='storm')u.cd=Math.max(u.cd||0,18)
+   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:signatureStyle(key),red:true})
+  }
+ }
  function patternAttack(f,t,guards){
   const anchored=f.shrine!=null||!!f.journeyId
   if(f.exposedUntil>t)return true
@@ -4695,70 +5102,15 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    const cycle=lordSpells[f.boss]||bossPatterns[f.boss],spell=cycle[(f.turn||0)%cycle.length]
    f.turn=(f.turn||0)+1
-   const marks=[],{x,y}=target
-   const spot=(x,y,radius,inner=0)=>marks.push({x,y,radius,inner})
-   const a=f.angle=Math.atan2(y-f.y,x-f.x)
-   const ray=(angle,offset=0)=>{
-    for(let r=.5;r<=10;r+=.85)spot(f.x+r*Math.cos(angle)-offset*Math.sin(angle),f.y+r*Math.sin(angle)+offset*Math.cos(angle),.77)
-   }
-   switch(spell){
-    case 'antlers':ray(a);ray(a-.35);ray(a+.35);break
-    case 'fault':spot(x,y,2);spot(2*f.x-x,2*f.y-y,2);break
-    case 'plumes':
-     for(let i=-2;i<=2;i++)spot(x+2*i*Math.sin(a),y-2*i*Math.cos(a),1.24)
-     break
-    case 'shell':spot(f.x,f.y,3);spot(f.x,f.y,9,5);break
-    case 'glacier':
-     ray(a-.24);ray(a+.24);spot(x,y,1.1);break
-    case 'hooves':
-     for(let i=-3;i<=3;i++)spot(x+i*1.45*Math.cos(a),y+i*1.45*Math.sin(a),i%2?1.25:.86)
-     break
-    case 'crater':
-     spot(x,y,1.6);spot(x,y,5,3.25);break
-    case 'rift':
-     for(let i=-5;i<=5;i++){
-      const bend=.85*Math.sin(i*1.45)
-      spot(x+i*Math.sin(a)+bend*Math.cos(a),y-i*Math.cos(a)+bend*Math.sin(a),1.08)
-     }
-     break
-    case 'spiral':
-     for(let i=0;i<12;i++)spot(x+.4*i*Math.cos(a+i*.65),y+.4*i*Math.sin(a+i*.65),.98)
-     break
-    case 'wings':
-     for(let i=-4;i<=4;i++){
-      const sweep=Math.abs(i)*.68
-      spot(x+sweep*Math.cos(a)+i*Math.sin(a),y+sweep*Math.sin(a)-i*Math.cos(a),1.03)
-     }
-     break
-    case 'lotus':
-     spot(f.x,f.y,1.6)
-     for(let i=0;i<6;i++)spot(f.x+3.5*Math.cos(a+i*Math.PI/3),f.y+3.5*Math.sin(a+i*Math.PI/3),1.3)
-     break
-    case 'tide':
-     spot(f.x,f.y,3.4,1.4);spot(f.x,f.y,7.8,5.2);break
-    case 'beam':ray(a);break
-    case 'rails':for(const d of [-2,0,2])ray(a,d);break
-    case 'fan':for(const d of [-.54,0,.54])ray(a+d);break
-    case 'core':spot(x,y,2.65);break
-    case 'eye':spot(x,y,4,.95);break
-    case 'ring':spot(f.x,f.y,dist(f,target)+1.4,Math.max(0,dist(f,target)-1.4));break
-    case 'cross':
-     for(let i=-4;i<=4;i++){spot(x+i,y,.86);if(i)spot(x,y+i,.86)}
-     break
-    case 'storm':
-     spot(x,y,1.65)
-     for(const u of targets)if(u!==target&&u.hp&&dist(f,u)<9&&marks.length<7)spot(u.x,u.y,1.65)
-     break
-    case 'flower':
-     spot(x,y,1.35)
-     for(let i=0;i<6;i++)spot(x+3*Math.cos(i*Math.PI/3),y+3*Math.sin(i*Math.PI/3),1.18)
-   }
    const windup=f.lord?(f.hp<=f.max/2||f.reborn?23:28):(f.hp<f.max/2?29:38)
-   f.cast={spell,start:t,end:t+windup,marks}
+   const special=spell===cycle[f.lord?1:0]
+   f.cast=special?signatureCast(f,target,spell,t,t+windup):
+    {spell,start:t,end:t+windup,marks:patternMarks(f,target,targets,spell)}
   }
+  if(f.cast.signature)signatureStep(f,t,targets,anchored)
   if(t<f.cast.end)return true
-  if(!f.lord)f.spellImpact=t
-  for(const u of targets){
+  if(!f.lord||f.cast.signature)f.spellImpact=t
+  if(!f.cast.signature)for(const u of targets){
    if(!u.hp||u.dash?.end>=t||!f.cast.marks.some(m=>dist(m,u)>=m.inner&&dist(m,u)<m.radius))continue
    const before=u.hp
    const power=f.boss==='caldera'&&f.hp<f.max/2?90:58
@@ -4774,7 +5126,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    if(f.cast.spell==='drain'&&u.kind==='Hero')f.hp=Math.min(f.max,f.hp+2*(before-u.hp))
    if(f.boss==='bloom'||f.cast.spell==='flower')f.hp=Math.min(f.max,f.hp+12)
-   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:f.lord?f.boss:'lightning',red:true})
+   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:8,style:f.lord?f.boss:guardianImpacts[f.boss]||'lightning',red:true})
   }
   if(f.lord&&lordFollowup(f,t,targets))return true
   if(f.lord)f.physical=true
@@ -4798,20 +5150,21 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(n===7){
    for(const u of s.units)if(u!==f&&u.enemy&&!peaceful(u)&&u.hp&&!u.bastion&&dist(f,u)<reach&&u.hp<u.max){
     u.hp=Math.min(u.max,u.hp+Math.round(20*(1+(f.invasionTier||0)*.5)))
-    s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:10,heal:true})
+    s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:10,heal:true,style:'bloom'})
    }
   }else for(const u of [...s.players,...guards]){
-   if(!u.hp||u.dash?.end>=t||!cast.marks.some(m=>{
+   if(!u.hp||u.offline||u.dash?.end>=t||!cast.marks.some(m=>{
     const r=dist(m,u)
     return r>=m.inner&&r<m.radius
    }))continue
    const before=u.hp
    hit(f,u,damage,0,false)
+   if(u.hp>=before)continue
    if((n===1||n===8)&&u.hp)u.chilled=t+48
    if(n===5||n===11)f.hp=Math.min(f.max,f.hp+before-u.hp)
-   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:7,style:['freeze','freeze','smash','smash','splash','lightning','arrow'][n],red:true})
+   s.fx.push({x:f.x,y:f.y,X:u.x,Y:u.y,t:7,style:wildImpacts[n],red:true})
   }
-  f.attack=t
+  f.spellImpact=f.attack=t
   if((n===4||n===9)&&(cast.pulse||0)<(n===4?2:1)){
    cast.pulse=(cast.pulse||0)+1;cast.start=t;cast.end=t+14
   }else{
@@ -5112,12 +5465,13 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   }
   note(p,'Recalled · '+(group.length-1)+' troops returned')
  }
- function mend(site,t,paid=false){
+ function mend(site,t,paid=false,power=repairPower(s)){
   if(paid)transact(0,-1)
-  const amount=Math.min(site.max-site.hp,repairPower(s))
+  const amount=Math.min(site.max-site.hp,power)
   site.hp+=amount
   site.healed=amount+(site.repaired===t?site.healed:0)
   site.repaired=t
+  return amount
  }
  function finishRepair(u){
   delete u.fix
@@ -5462,7 +5816,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     const omen=site.index+(site.lord?4:0)
     if(p.omen!==omen){
      p.omen=omen
-     note(p,(site.lord?'Animal tracks nearby':'A hidden shrine hums nearby')+' · '+(Math.abs(site.x-p.x)>Math.abs(site.y-p.y)?site.x>p.x?'East':'West':site.y>p.y?'South':'North'))
+     note(p,site.lord?'Animal tracks nearby':'A hidden shrine hums nearby')
     }
    }
   }
@@ -5503,6 +5857,17 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(!phase&&s.studies.includes(1)){
    for(const b of s.build)if(b.kind==='Wall'||b.kind==='Gate')b.hp=Math.min(b.max,b.hp+60)
   }
+  if(s.teamOrders?.length)s.teamOrders=s.teamOrders.filter(o=>o.end>t)
+  if(!phase&&(s.players.length>1||s.defenseDay===day-1)){
+   const defenseSilver=s.defenseDay===day-1?10:0
+   if(defenseSilver){
+    transact(2,defenseSilver)
+    delete s.defenseDay
+    announce('Joint defense · +10 silver')
+   }
+   s.lastShift={day:day-1,defenseSilver,rows:s.players.map(u=>({id:u.id,...u.contribution}))}
+   for(const u of s.players)delete u.contribution
+  }
   s.pings=s.pings.filter(o=>o.end>t)
   if(day%4===0&&phase===daylight-600&&s.rules?.waves!==0&&s.camps.some(c=>c.faction&&!peaceful(c)&&c.defenders))announce('Kingdom siege at nightfall')
   if(!phase&&!s.camps.some(c=>c.vault==null)&&!s.chests.some(c=>!c.relicCache)){expedition();announce('New camps have appeared')}
@@ -5522,7 +5887,8 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(s.realm==='dragon'&&day%4===0&&phase===daylight&&s.rules?.boss!==0){
    if(s.bag[1]>=15){transact(1,-15);announce('Dragon tribute · −15 Gold')}
    else{
-    spawnBoss('King',edge,0,430+threatLevel(day)*80,{boss:'dragon',roar:t+100,powerAt:t+100})
+    const approach=pick(raidSides)
+    spawnBoss('King',approach.x*edge,approach.y*edge,430+threatLevel(day)*80,{boss:'dragon',roar:t+100,powerAt:t+100})
     announce('Dragon incoming')
    }
   }
@@ -5545,10 +5911,10 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
   if(beaconActive(s)&&t-s.beacon.start>=surgeTimes[s.beacon.wave])beaconWave()
   const boss=s.worldEvent?.key==='legend'?null:bossFor(s.day,s)
   if(s.rules?.boss!==0&&phase===daylight+360&&boss&&!s.units.some(u=>u.kind==='King'&&u.hp)){
-   const side=s.day%4===1?1:-1
+   const side=pick(raidSides)
    const mod=s.day>100&&s.day%5===0?pick(bossMods):undefined
-   spawnBoss('King',0,side*edge,430+threatLevel(s.day)*80,{boss,mod,roar:t+100,powerAt:t+100})
-   announce(bosses[boss][0]+' approaching from the '+(side>0?'south':'north'))
+   spawnBoss('King',side.x*edge,side.y*edge,430+threatLevel(s.day)*80,{boss,mod,roar:t+100,powerAt:t+100})
+   announce(bosses[boss][0])
   }
   for(let camp of s.camps){
    if(camp.vault!=null){
@@ -5780,7 +6146,27 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     transact(2,15);delete b.bounty;announce('+15 Silver')
    }
    if(!(b.serviceAt<=t))continue
-   if(b.kind==='Citadel'){
+   if(b.kind==='War Bastion'){
+    const targets=foes.filter(u=>u.hp&&u.kind!=='Camp'&&dist(b,u)<=8)
+     .sort((a,c)=>dist(b,a)-dist(b,c)).slice(0,4)
+    b.serviceAt=t+(targets.length?60:5)
+    for(const u of targets){
+     hit(b,u,civicValue(b),0,false)
+     s.fx.push({x:b.x,y:b.y,X:u.x,Y:u.y,t:8,style:'arrow'})
+    }
+   }else if(b.kind==='Royal Mint'){
+    b.serviceAt=t+400
+    const farms=s.build.filter(o=>o.hp&&o.kind==='Farm'&&dist(o,b)<=5).length
+    const income=Math.min(4,farms)*civicValue(b)
+    const amount=Math.min(income,storageLimit(s,2,levels)-s.bag[2])
+    if(amount>0){transact(2,amount);b.pulse=t}
+   }else if(b.kind==='Astral Spire'){
+    b.serviceAt=t+160
+    for(const u of s.players)if(u.hp&&!u.offline&&u.skillAt>t&&dist(b,u)<=6){
+     u.skillAt=Math.max(t,u.skillAt-civicValue(b)*20)
+     s.fx.push({x:b.x,y:b.y,X:u.x,Y:u.y,t:10,style:'lightning'})
+    }
+   }else if(b.kind==='Citadel'){
     const target=nearest(b,foes.filter(u=>u.hp),8)
     b.serviceAt=t+(target?40:5)
     if(target){
@@ -5822,7 +6208,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     if(spot)Object.assign(p,spot)
    }
    if(p.recalling)recall(p,t)
-   if(!p.hp){delete p.approach;p.repair=null;p.harvest=null;p.gather=null;if(t>=p.back)Object.assign(p,{hp:p.max,x:0,y:2});continue}
+   if(!p.hp){delete p.approach;p.repair=null;p.harvest=null;p.gather=null;if(t>=p.back){Object.assign(p,{hp:p.max,x:0,y:2});delete p.back}continue}
    let orderedTarget
    let i=p.input;p.cd--;p.work=''
    const walkSpeed=.116*(p.chilled>t?.55:1)*(1+.08*p.talents[0]+(p.relic===0 ? .12 : 0))*trailSpeed(p)
@@ -5848,7 +6234,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      group.sort((a,b)=>a.hp/a.max-b.hp/b.max)
      for(const o of group.slice(0,role===8?3+evolved:1+evolved)){
       o.hp=Math.min(o.max,o.hp+(role===8?25+6*rank:35+8*rank))
-      s.fx.push({x:p.x,y:p.y,X:o.x,Y:o.y,t:9,heal:true})
+      s.fx.push({x:p.x,y:p.y,X:o.x,Y:o.y,t:9,heal:true,style:heroSupport[role]})
      }
     }
    }
@@ -5868,7 +6254,7 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
     for(const ally of [...s.players,...guards]){
      if(!ally.hp||ally.hp>=ally.max||dist(p,ally)>4)continue
      ally.hp=Math.min(ally.max,ally.hp+8+3*mastery(p)+(heroRank(p,s)>=10?4:0))
-     s.fx.push({x:p.x,y:p.y,X:ally.x,Y:ally.y,t:6,heal:true})
+     s.fx.push({x:p.x,y:p.y,X:ally.x,Y:ally.y,t:6,heal:true,style:heroSupport[2]})
     }
    }
    if(i.x||i.y||i.fire||i.e)p.repair=null
@@ -5944,14 +6330,18 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      if(p.gather.ticks>=gatherTime(s)){
       p.harvest=null
       const amount=harvestNode(n,levels)
+      creditHero(p,'resources',amount)
       collect(p,goods.map((_,k)=>k===n.k?amount:0))
       p.gather=null;p.work=''
      }
     }
+   }else if(i.r&&fallenNear(s,p,2)){
+    p.repair=null
+    p.work='Rescuing'
    }else if(i.r||p.repair){
     let b=i.r&&s.cart?.hp&&s.cart.hp<s.cart.max&&dist(p,s.cart)<=2?s.cart:nearest(p,s.build.filter(b=>b.hp<b.max&&(!p.repair||b.id==p.repair)),2.01)
     if(!b)p.repair=null
-    if(b){p.work='Repairing';if(t%8==0&&t-(p.hurt||-20)>10)mend(b,t)}
+    if(b){p.work='Repairing';if(t%8==0&&t-(p.hurt||-20)>10)creditHero(p,'repairs',mend(b,t))}
     else note(p,'No damage nearby')
    }else if(orderedTarget||i.fire||p.auto&&!p.approach?.attack||p.swing){
     const quick=(p.profession===1||p.profession===5)&&skillActive(p,t)
@@ -6264,11 +6654,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      if(t>=mark.end){
       for(const o of [...s.players,...guards,...s.build]){
        if(!o.hp||dist(o,mark)>=mark.radius||o.dash?.end>=t)continue
+       const before=o.hp
        hit({...f,cd:0},o,ram?(s.build.includes(o)?52:22):ice?8:13,1,false)
-       if(ice&&!s.build.includes(o))o.chilled=t+50
+       if(ice&&o.hp>0&&o.hp<before&&!s.build.includes(o))o.chilled=t+50
       }
-      f.attack=t;f.cd=ram?32:44
-      s.fx.push({x:mark.x,y:mark.y,X:mark.x,Y:mark.y,t:7,style:ram?'smash':ice?'freeze':'splash'})
+      f.spellImpact=f.attack=t;f.cd=ram?32:44
+      s.fx.push({x:mark.x,y:mark.y,X:mark.x,Y:mark.y,t:7,style:ram?'quake':ice?'hail':'venom'})
       delete f.cast
      }
      continue
@@ -6292,6 +6683,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    }
    if(f.kind=='King'&&!bossPatterns[f.boss]){
     if(f.exposedUntil>t)continue
+    if(f.cast?.signature){
+     signatureStep(f,t,f.boss==='dragon'?[...s.players,...guards,...s.build.filter(b=>b.kind!=='Keep')]:[...s.players,...guards],false)
+     if(t>=f.cast.end){
+      delete f.cast
+      f.spellImpact=t;f.exposedUntil=t+26;f.roar=t+100
+     }
+     continue
+    }
     if(!f.rockfall&&!f.wind)bossPower(f,t,guards)
     if(f.rockfall){
      if(t>=f.rockfall){
@@ -6299,10 +6698,14 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
       // One hit per target, even when several heroes stand together.
       for(const o of [...s.players,...guards,...s.build]){
        if(f.marks.some(m=>dist(m,o)<1.6)&&!(o.dash?.end>=t)){
+        const before=o.hp
+        const damage=f.spell==='titan'&&s.build.includes(o)?95:f.spell==='spider'?10:o.kind==='Hero'?32:24
+        hit({...f,cd:0},o,damage,1,false)
+        if(!(o.hp<before))continue
         if(f.spell==='spider'&&!s.build.includes(o))o.chilled=t+70
         if(f.spell==='dragon'&&s.build.includes(o))o.burning=t+80
-        const damage=f.spell==='titan'&&s.build.includes(o)?95:f.spell==='spider'?10:o.kind==='Hero'?32:24
-        hit({...f,cd:0},o,damage,1)
+        const style=f.spell==='spider'?'web':f.spell==='dragon'?'fireBurst':'quake'
+        s.fx.push({x:o.x,y:o.y,X:o.x,Y:o.y,t:7,style,red:true})
        }
       }
       delete f.spell
@@ -6327,11 +6730,11 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
      f.rocksAt=t
      announce(bosses[f.boss||'bear'][0]+' enraged · Move out of the red circles')
     }
-    if(t>=f.rocksAt){
-     const heroes=s.players.filter(p=>p.hp&&dist(p,f)<=10)
-     if(heroes.length){
-      f.marks=heroes.map(({x,y})=>({x,y}))
-      f.rockfall=t+40
+    if(f.rocksAt==null)f.rocksAt=t+62
+    if(t>=f.rocksAt&&bossSpecials[f.boss]){
+     const prey=nearest(f,s.players,9)||nearest(f,guards,9)
+     if(prey){
+      f.cast=signatureCast(f,prey,'signature',t,t+(f.enraged?36:46))
       f.rocksAt=t+200
       continue
      }
@@ -6422,11 +6825,12 @@ function match(random=Math.random,checkpoint=null,allowDev=false,size=87,routePh
    if(f.hunt&&!quarry)delete f.hunt
    let goal=nearest(f,[...s.players,...guards],wagon?1.4:3.5)||wagon||quarry||nearest(f,s.build.filter(b=>['Mine','Watchtower','Workshop','Blacksmith','Tower','Outpost','Barracks','Lodge','Farm','Sawmill','Warehouse','Market','Chapel','Frost'].includes(b.kind)),4)
    if(!goal||acrossWater(f,goal))goal=riverStep(f)
-   let dx=goal.x-f.x,dy=goal.y-f.y,len=Math.hypot(dx,dy)||1
-   let obstacle=obstacleAt(cell(f.x+.55*dx/len,f.y+.55*dy/len))
+   const dx=goal.x-f.x,dy=goal.y-f.y,len=Math.hypot(dx,dy)
+   const obstacle=len&&obstacleAt(cell(f.x+.55*dx/len,f.y+.55*dy/len))
    if(obstacle||goal.hp&&len<1)hit(f,obstacle||goal,(f.kind=='King'?35:f.kind=='Ogre'?21:9)+attackBonus,20)
    else move(f,dx,dy,speed*(wagon&&f.intercept ? .14 : f.kind=='Imp'?.061:f.kind=='King'?.057:.041))
   }
+  if(s.players.length>1)progressRescues(t)
   wrecks(t)
   if(s.cart&&!s.cart.hp)advanceCaravan()
   s.camps=s.camps.filter(o=>o.hp)

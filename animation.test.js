@@ -261,7 +261,7 @@ test('construction groups cover every blueprint once and respect tutorial and un
  const menu=catalogSections('All',1,all,none)
  const cards=[...menu.values()].flat()
  assert.deepEqual(cards.sort(),Object.keys(costs).filter(k=>!['Reinforce','Blade','Vitality'].includes(k)).sort())
- assert.deepEqual([...menu.keys()].slice(-4),['Keep Lv 2','Keep Lv 3','Keep Lv 4','Keep Lv 5'])
+ assert.deepEqual([...menu.keys()].slice(-5),['Keep Lv 2','Keep Lv 3','Keep Lv 4','Keep Lv 5','Keep Lv 7'])
  assert.deepEqual([...catalogSections('All',1,k=>k==='Wall',none).values()].flat(),['Wall'])
  const defense=catalogSections('Defense',7,all,k=>k==='Ember Tower')
  assert.deepEqual([...defense.get('Boss rewards')],['Ember Tower'])
@@ -391,7 +391,7 @@ test('service sprites draw from their own crop without canvas pixel readback',()
  })})}
  const {serviceFrames,civicArt}=vm.runInNewContext(
   art.slice(art.indexOf('const civicFallback='),art.indexOf('function merchantShip('))+';({serviceFrames,civicArt})',
-  {Image:class {naturalWidth=1536},document})
+  {Image:class {naturalWidth=1536;complete=true},document})
  const ctx={drawImage:(...args)=>draws.push(args)}
  for(const [kind,[,,w,h]] of Object.entries(serviceFrames)){
   for(const lv of [1,2,7]){
@@ -403,4 +403,236 @@ test('service sprites draw from their own crop without canvas pixel readback',()
   assert.equal(draws.at(-1)[0],draws.at(-3)[0])
  }
  assert.equal(new Set(draws.map(d=>d[0])).size,6)
+})
+
+test('each kingdom draws distinct architecture, uniforms and cast effects',()=>{
+ const {evolvedStructure,evolvedUniform,kingdomBurst}=vm.runInNewContext(
+  art.slice(art.indexOf('const regalia='))+';({evolvedStructure,evolvedUniform,kingdomBurst})',
+  {oval:(c,x,y,w,h)=>c.ellipse(x,y,w,h),reduceNature:{matches:false}})
+ const structures=['Keep','Tower','Gate','Wall','Watchtower','Frost','Citadel','Ballista']
+ for(const kind of [...structures,'Guard','Catapult','burst']){
+  const shapes=[0,1,2].map(path=>{
+   const calls=[]
+   const c=new Proxy({},{get:(_,key)=>(...args)=>{
+    assert.ok(args.every(Number.isFinite),kind+' '+key)
+    calls.push([key,...args])
+   }})
+   if(kind==='burst')kingdomBurst(c,path,10,20,48,.4)
+   else if(structures.includes(kind))evolvedStructure(c,path,kind,100,120,0,150)
+   else evolvedUniform(c,path,kind,.5)
+   assert.equal(calls.filter(([k])=>k==='save').length,calls.filter(([k])=>k==='restore').length)
+   assert.ok(calls.some(([k])=>k==='lineTo'||k==='ellipse'))
+   return JSON.stringify(calls)
+  })
+  assert.equal(new Set(shapes).size,3,kind)
+ }
+})
+
+test('hero strides settle, ignore network drift and keep facing for vertical attacks',()=>{
+ const env={room:true,online:true,id:1,ahead:null,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)}
+ const pose=vm.runInNewContext(client.slice(client.indexOf('const poses=new Map()'),client.indexOf('// One small, smoothed mask'))+';pose',env)
+ const hero={kind:'Hero',id:2,x:0,y:0}
+ const v=pose(hero,0)
+ hero.x=-.2;pose(hero,33)
+ assert.equal(v.face,-1)
+ assert.equal(v.stride,1)
+ hero.angle=Math.PI/2;hero.attack=1
+ pose(hero,123)
+ assert.equal(v.face,-1)
+ assert.equal(v.gait,.5)
+ pose(hero,165)
+ for(let i=1;i<=30;i++){
+  hero.x+=.002
+  pose(hero,165+i*16)
+  assert.equal(v.stride,0)
+  assert.equal(v.gait,0)
+ }
+})
+test('rapid and normal hero strikes reach contact and recover before the next attack',()=>{
+ const [age,pulse,stances]=vm.runInNewContext(art.slice(art.indexOf('function strikePose('),art.indexOf('function drawItem('))+';[heroAttackAge,strikePose,heroStances]')
+ assert.equal(new Set(stances.map(row=>JSON.stringify(row))).size,9)
+ for(const cd of [3,5,6,9]){
+  const samples=[]
+  for(let i=0;i<cd;i++)for(let j=0;j<20;j++)
+   samples.push(pulse(age(100+i,j/20,{attack:100,cd:cd-i}))||0)
+  assert.ok(Math.min(...samples)<-.3)
+  assert.ok(Math.max(...samples)>.99)
+  assert.ok(samples.at(-1)<.001)
+ }
+})
+test('persistent auras reuse one gradient per class at different zooms',()=>{
+ let gradients=0,draws=0
+ const c={save(){},restore(){},globalAlpha:1,fillRect(){},drawImage(){draws++},
+  createRadialGradient(){gradients++;return {addColorStop(){}}}}
+ const spell=vm.runInNewContext(art.slice(art.indexOf('const heroAuras='),art.indexOf('function lordGlyph('))+';spellGround',
+  {oval(){},document:{createElement:()=>({getContext:()=>c})}})
+ for(let frame=0;frame<60;frame++)for(let i=0;i<16;i++)
+  spell(c,frame,i,160+frame,i%2?'#ffeebb':'#aaccff',.5,0,true)
+ assert.equal(draws,960)
+ assert.equal(gradients,2)
+ spell(c,1,1,100,'#ffeebb',.5,30)
+ assert.equal(gradients,3)
+})
+
+test('practice warehouses start fully visible while player builds still animate',()=>{
+ const startup=client.slice(0,client.indexOf('function saveSolo'))
+ for(const mode of ['village','empire']){
+  const game=vm.runInNewContext(startup+'\nopenMatch()',{
+   match:require('./game'),URLSearchParams,location:{search:'?server=1&'+mode+'=1'},
+   room:null,tutorialMode:false,survivalMode:false,nightStart:false,siegeStart:false
+  })
+  const {s}=game
+  assert.equal(s.started,false)
+  assert.ok(s.build.some(b=>b.kind==='Warehouse'&&b.lv===(mode==='village'?1:7)))
+  assert.ok(s.build.every(b=>b.placedAt===undefined))
+  const n=s.build.length
+  game.input(1,{a:'Warehouse',x1:2,y1:1})
+  assert.equal(s.build.length,n+1)
+  assert.equal(s.build.at(-1).placedAt,s.tick)
+ }
+})
+
+test('warehouse never caches an empty crop while the PNG is still downloading',()=>{
+ const draws=[]
+ const {serviceSheet,civicArt,serviceTiles,nightTints}=vm.runInNewContext(
+  art.slice(art.indexOf('const civicFallback='),art.indexOf('function merchantShip('))+';({serviceSheet,civicArt,serviceTiles,nightTints})',{
+   Image:class {naturalWidth=1536;complete=false},extra:[],atlas:{naturalWidth:1024},moonlight:1,
+   sprite:(_,kind)=>draws.push(kind),
+   document:{createElement:()=>({getContext:()=>({drawImage(){},fillRect(){}})})}
+  })
+ const ctx={drawImage:img=>draws.push(img),save(){},restore(){},globalAlpha:1}
+ const draw=()=>civicArt(ctx,'Warehouse',0,0,108,108,{kind:'Warehouse',lv:7})
+ draw()
+ assert.deepEqual(draws,['Lodge'])
+ assert.equal(serviceTiles.size+nightTints.size,0)
+ serviceSheet.complete=true
+ draw()
+ assert.ok(serviceTiles.has('Warehouse'))
+ assert.equal(draws[1],serviceTiles.get('Warehouse'))
+ assert.equal(draws[2],nightTints.get(draws[1]))
+})
+
+test('creature casts follow locked marks, preserve safe centers and interpolate between ticks',()=>{
+ const game=fs.readFileSync(require.resolve('./game.js'),'utf8')
+ const marks=[],commands=[]
+ let depth=0
+ const c=new Proxy({save(){depth++},restore(){depth--}},{get:(obj,key)=>obj[key]||((...args)=>{
+  assert.ok(args.every(Number.isFinite),key)
+  commands.push([key,...args])
+ })})
+ const env={reduceNature:{matches:false},spellGround:(_,x,y,r,color,p,inner)=>marks.push([x,y,r,p,inner])}
+ const api=vm.runInNewContext(game+'\n'+art.slice(art.indexOf('function oval('),art.indexOf('function paintRegions('))+
+  art.slice(art.indexOf('function castProgress('),art.indexOf('function drawItem('))+
+  art.slice(art.indexOf('function creatureCue('),art.indexOf('function wildernessArt('))+
+  art.slice(art.indexOf('const enemyTints='),art.indexOf('function combatEffect('))+
+  ';({castEffect,creaturePose,wildSpell,enemyImpact,enemyTints,guardianImpacts,wildImpacts})',env)
+ for(let i=0;i<15;i++){
+  const u={x:0,y:0,angle:0}
+  if(i<12){u.species=i;api.wildSpell(u,{x:2,y:0},10)}
+  else {u.beast=['Ram','Spitter','Frost Moth'][i-12];u.cast={x:1,y:0,radius:1,start:10,end:30}}
+  const m=u.cast
+  for(const tick of [10,17.5,m.end-.25]){
+   marks.length=0
+   api.creaturePose(c,u,tick)
+   api.castEffect(c,u,400,400,40,tick,800,800)
+   const expected=m.marks||[m]
+   assert.equal(marks.length,expected.length)
+   expected.forEach((v,j)=>assert.deepEqual(marks[j],[400+v.x*40,400+v.y*40,v.radius*40,(tick-10)/(m.end-10),(v.inner||0)*40]))
+   assert.equal(depth,0)
+  }
+  marks.length=0
+  api.castEffect(c,u,2000,2000,40,17,800,800)
+  assert.equal(marks.length,0)
+ }
+ for(const style of [...api.wildImpacts,...Object.values(api.guardianImpacts)])
+  if(style&&style!=='lightning')assert.ok(api.enemyTints[style],style)
+ for(const style of Object.keys(api.enemyTints)){
+  commands.length=0
+  api.enemyImpact(c,style,3,.45)
+  assert.ok(commands.length>1,style)
+ }
+})
+
+test('enemy cadence follows distance across frame rates and settles without turning on drift',()=>{
+ const pose=vm.runInNewContext(client.slice(client.indexOf('const poses=new Map()'),client.indexOf('// One small, smoothed mask'))+';pose',{
+  room:true,online:true,id:1,ahead:null,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+ })
+ for(const [kind,length] of [['Imp',.75],['Ogre',1.03],['King',1.36],['Slime',.55]]){
+  for(const fps of [30,60,120]){
+   const u={kind,id:fps,enemy:true,x:0,y:0}
+   const v=pose(u,0)
+   for(let i=1;i<=fps;i++){
+    u.x=-3*i/fps
+    pose(u,i*1000/fps)
+   }
+   assert.ok(Math.abs(v.stride-12/length)<1e-6)
+   assert.equal(v.face,-1)
+   for(let i=1;i<=12;i++){
+    u.x+=.001
+    pose(u,1000+i*16)
+   }
+   assert.equal(v.face,-1)
+   assert.equal(v.stride,0)
+   assert.equal(v.gait,0)
+  }
+ }
+})
+test('runner frames stay on the sheet, plant both feet equally and restore the missing blade',()=>{
+ const src=art.slice(art.indexOf('const monsterFrames='),art.indexOf('function walk('))
+ let blade=0,frame
+ const run=vm.runInNewContext(src+';monsterRun',{monsters:{complete:true,naturalWidth:1254},stroke(){blade++}})
+ const c={save(){},restore(){},translate(){},rotate(){},drawImage(_,sx,sy,w,h,x,y,dw,dh){
+  assert.ok(sx>=0&&sy>=0&&sx+w<=1254&&sy+h<=1254)
+  frame={base:y+dh,x,dw}
+ }}
+ for(const k of ['Imp','King','Ogre']){
+  for(let i=0;i<4;i++){
+   assert.ok(run(c,k,i,1,1))
+   assert.ok(Math.abs(frame.base-(i%2?.12:.078))<1e-6)
+   assert.ok(frame.x<0&&frame.x+frame.dw>0)
+   if(k==='Imp'&&i===2)assert.equal(blade,3)
+  }
+ }
+})
+
+test('hero and boss casts draw distinct silhouettes, valid coordinates and balanced transforms',()=>{
+ const game=fs.readFileSync(require.resolve('./game.js'),'utf8')
+ const reduced={matches:false}
+ const api=vm.runInNewContext(game+'\n'+art.slice(art.indexOf('function oval('),art.indexOf('function paintRegions('))+
+  art.slice(art.indexOf('function castProgress('),art.indexOf('function creaturePose('))+
+  art.slice(art.indexOf('function lordGlyph('),art.indexOf('function creatureCue('))+
+  art.slice(art.indexOf('function guardianCue('),art.indexOf('function castEffect('))+
+  art.slice(art.indexOf('function heroRitual('))+
+  ';({heroRitual,bossRitual,heroClasses,bosses,bossPatterns,wildLords,guardianCue,skillHit})',{reduceNature:reduced})
+ let depth=0
+ const ops=[],c=new Proxy({save(){depth++},restore(){depth--}},{get:(obj,k)=>obj[k]||((...args)=>{
+  assert.ok(args.every(Number.isFinite),k)
+  if(k==='ellipse'||k==='arc')assert.ok(args[2]>=0)
+  ops.push([k,...args])
+ })})
+ for(const still of [false,true]){
+  reduced.matches=still
+  const silhouettes=new Set()
+  for(const [profession] of api.heroClasses.entries()){
+   ops.length=0
+   for(const t of [0,5,11,22])api.heroRitual(c,{profession,castAt:0,skillEnd:120,hp:100},t)
+   assert.ok(ops.length);silhouettes.add(JSON.stringify(ops));assert.equal(depth,0)
+  }
+  assert.equal(silhouettes.size,api.heroClasses.length)
+  for(const boss of Object.keys(api.bosses)){
+   ops.length=0
+   const unit={boss,lord:api.wildLords.includes(boss),cast:{start:0,end:30}}
+   for(const tick of [0,12,29])api.bossRitual(c,unit,tick)
+   assert.ok(ops.length,boss)
+   for(const spell of api.bossPatterns[boss]||[]){
+    unit.cast.spell=spell
+    api.guardianCue(c,unit,100,100,52,spell==='eye'?12:0,40,.8,'#abcdef')
+   }
+   api.bossRitual(c,{boss,spellImpact:30},33)
+   assert.equal(depth,0,boss)
+  }
+  for(const style of ['bastion','bloom','weld','grace','deathMark','arrowRain','thunderfall']){
+   ops.length=0;api.skillHit(c,style,100,100,50,.5);assert.ok(ops.length>2,style)
+  }
+ }
 })

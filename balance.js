@@ -1,7 +1,7 @@
 // Run the real simulation with repeatable late-game loadouts. Setup materials
 // stand in for earlier days. No resources or units are granted during the run.
 const match=require('./game')
-function runDefense(players,upgrades,day,seed=730,nights=1,fortified=false){
+function runDefense(players,upgrades,day,seed=730,nights=1,fortified=false,guardFlanks=false){
  const game=match(()=>((seed=seed*16807%2147483647)/2147483647))
  const {s}=game,keep=s.build[0]
  for(let id=1;id<=players;id++)game.join(id)
@@ -13,6 +13,16 @@ function runDefense(players,upgrades,day,seed=730,nights=1,fortified=false){
   s.studies=upgrades>=3||nights>1?[0,1,2,3]:[0,2]
   s.bag=[5000,5000,1000,500,500]
   if(fortified){
+   // Compare the original two batteries with six additional flank towers.
+   if(guardFlanks){
+    const {x,y}=hero
+    for(let dy=-1;dy<=1;dy++)for(const dx of [-6,6]){
+     hero.x=dx;hero.y=dy
+     game.input(1,{a:'Tower',x1:dx,y1:dy})
+    }
+    Object.assign(hero,{x,y})
+    s.bag=[5000,5000,1000,500,500]
+   }
    for(let x=-5;x<=5;x++)for(const y of [-3,3])game.input(1,{a:'Tower',x1:x,y1:y})
   }
   for(const b of s.build){

@@ -4,6 +4,22 @@ Pinewatch starts in Vietnamese. Use **EN** in the top right for English or **VI*
 
 Pinewatch is a cooperative fortress survival game for desktop browsers. Gather supplies by day, build defenses and keep the central house alive at night. Play solo or share a fortress with up to 16 players.
 
+## Late-game defense and the Crown vault
+
+From Day 20, additional hordes can arrive two seconds after dusk and every eleven seconds until the last thirteen seconds. The raid alert shows the next fronts. Capturing the banner removes up to twelve attackers from each later wave. From Day 30, horde breakers push past troops to smash towers and open breaches. Intercept them with Legion spears before they reach the walls. Level 3 towers scatter packed hordes, and level 4 towers gain three tiles of range from Day 30. Legion spears slow breakers and Hawkeyes deal double damage to winged troops.
+
+At Keep level 8, select the Keep and start a Crown vault hunt. Search the indicated side of the map, approach to trigger each chamber, destroy the exposed entrance and hold **E** at the chest. Each connected hero receives an heirloom or shards if their pack is full. The remaining hordes that day each lose up to ten attackers. The team can claim one vault per day.
+
+Press **H** for your hero profile. Overview compares both weapon attacks and shows live skill values. Each personal level adds 1 attack. Every five levels improves a class attribute and grants a skill point. Team levels grant 8 HP. The **Skill tree** lets you invest in Offense, Resolve and Focus at the Keep. At rank 2 choose one of two bonuses in that branch. Bonus choices can be changed at the Keep, while purchased ranks last for the match. At level 20 choose one additional specialization. Techniques unlock at level 15 and ultimates at 25.
+
+Use **H → Equipment** for weapons, armor and heirlooms. Open **H → Upgrades** for training. Attack and health training each cap at eight purchases. After the first purchase, the next requires seven more hero levels and two more Keep levels per rank. **F** switches between melee and ranged attacks.
+
+Stables and taverns automatically train a unit every twenty seconds when there is room and the team can pay. Pause training on the building. Group selection skips miners. Click an individual miner to change their assignment. Replacement villagers inherit manual jobs. Ordinary resource nodes reappear when a covering building is removed.
+
+Run `node horde-bench.js --preview` to measure the browser siege presets with no player inputs, or append specific nights and optional seeds, e.g. `node horde-bench.js --preview 37 37:42 37:93`.
+
+Run `node horde-bench.js` for a seeded 257-tile simulation with 144 soldiers and a walled Keep. Each night starts from the same layout, with and without a ring of towers. This measures unattended defense in simulated time.
+
 ## Fallen Heroes (V66)
 
 A red cross marks a fallen teammate on the battlefield and map. Follow the compass and hold **R** or the Rescue button within two tiles for two uninterrupted seconds. Moving, taking damage or releasing R resets progress. Multiple rescuers cannot stack progress. The teammate gets half health and 1.5 seconds of protection. Without a rescue, the usual eight-second respawn at the keep still applies.
@@ -244,7 +260,7 @@ Press **H** within three tiles of the keep to change class once your ability is 
 
 Lightning starts within five tiles and jumps up to three tiles per link. It leaves normal attacks and trophy charges available.
 
-Each player earns a point at team levels 2, 5 and 8 and for each captured banner, up to 12 points. Open **H → Hero talents** to spend points. Each talent has three ranks. Endurance adds one second of active time per rank. Focus reduces cooldown by one second per rank and stacks with Moonstone. Mastery adapts to the selected class. Refund all points for free at the keep when your skill is ready.
+Each player earns a point at team levels 2, 5 and 8 and for each captured banner, up to 12 points. Open **H → Skill tree → Hero talents** to spend points. Each talent has three ranks. Endurance adds one second of active time per rank. Focus reduces cooldown by one second per rank and stacks with Moonstone. Mastery adapts to the selected class. Refund all points for free at the keep when your skill is ready.
 
 ## Project layout
 

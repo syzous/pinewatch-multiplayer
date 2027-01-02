@@ -636,3 +636,23 @@ test('hero and boss casts draw distinct silhouettes, valid coordinates and balan
   }
  }
 })
+
+test('advanced training plans have distinct normal and upgraded sprites in daylight and at night',()=>{
+ const ctx={Image:class {complete=true;naturalWidth=1536},
+  document:{createElement:()=>({getContext:()=>({drawImage(){},fillRect(){}})})}}
+ const draw=vm.runInNewContext(art.slice(art.indexOf('const nightTints='),art.indexOf('function artHeight('))+';hallArt',ctx)
+ const frames=new Set()
+ for(const plan of ['Veteran Hall','Hawkeye Lodge','Legion Hall'])for(const lv of [1,2]){
+  const calls=[]
+  const c={drawImage(...args){calls.push(args)},save(){},restore(){},globalAlpha:1}
+  assert.ok(draw(c,plan,lv,1.68,1.7,.22,1))
+  assert.equal(calls.length,2)
+  assert.deepEqual(calls[0].slice(1),calls[1].slice(1))
+  const [,x,y,w,h,dx,dy,dw,dh]=calls[0]
+  assert.ok(x+w<=1536&&y+h<=1024)
+  assert.ok(Math.abs(dx+dw/2)<1e-6&&Math.abs(dy+dh-.22)<1e-6)
+  frames.add([x,y].join())
+ }
+ assert.equal(frames.size,6)
+ assert.equal(draw({},'Barracks'),false)
+})

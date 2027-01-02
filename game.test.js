@@ -143,7 +143,8 @@ test('night 101 overwhelms passive light defenses but a fortified garrison can s
  assert.equal(runDefense(1,0,101).survived,false)
  for(const n of [1,4]){
   assert.equal(runDefense(n,4,101).survived,false)
-  const outcome=runDefense(n,4,101,730,1,true)
+  assert.equal(runDefense(n,4,101,730,1,true).survived,false)
+  const outcome=runDefense(n,4,101,730,1,true,true)
   assert.ok(outcome.survived)
   assert.ok(outcome.lost>0)
  }

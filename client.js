@@ -10,7 +10,8 @@ function openMatch(){
  const caravan=params.get('caravan')==='1'&&!room&&!practice
  const invasion=params.get('invasion')==='1'&&!room
  const village=params.get('village')==='1'&&!room
- const explore=params.get('explore')==='1'&&!room
+ const trialSite=!room&&Number(params.get('ruin'))
+ const explore=(params.get('explore')==='1'||!!trialSite)&&!room
  const heroPractice=params.get('hero')==='1'&&!room
  const empireTrial=params.get('empire')==='1'&&!room
  const smithTrial=params.get('smith')==='1'&&!room
@@ -35,7 +36,7 @@ function openMatch(){
    saveEnabled=false
   }
  }
- const fresh=survivalMode?survivalMatch():match(Math.random,null,false,params.get('size'),0,null,saveEnabled||adventureTrial||warTrial,saveEnabled||!!room)
+ const fresh=survivalMode?survivalMatch():match(Math.random,null,false,params.get('size')??(siegeStart&&siegeDay>=37?257:87),0,null,saveEnabled||adventureTrial||warTrial,saveEnabled||!!room)
  fresh.join(1)
  if(tutorialMode)return fresh
  if(warTrial){
@@ -48,6 +49,7 @@ function openMatch(){
   if(params.has('capital')){
    const city=fresh.s.camps.find(c=>c.faction===params.get('capital'))||fresh.s.camps.find(c=>c.peace&&c.town)
    if(city){
+    if(!params.has('growth'))fresh.stageCapital(city)
     const entry={x:city.x,y:city.y+1}
     Object.assign(fresh.s.players[0],{x:entry.x,y:entry.y})
     fresh.survey()
@@ -74,6 +76,7 @@ function openMatch(){
   }
   fresh.configure(hero,{level:10,day:12,night:0,patrols:0})
   hero.rankLevel=50;hero.shards=80
+  if(heroPractice)fresh.configure(hero,{Sword:3,Bow:2,Shield:2,Armor:3,points:6})
   hero.hoard=[0,1,2].map((slot,i)=>({slot,id:-500-i,house:i%2,grade:i+3,plus:0,revision:0,rolls:[[0,4],[1,3],[2,1],[3,6],[4,1]].slice(0,i+4)}))
   state.started=false
   const habitat=state.lairs[Number(params.get('habitat'))-1]
@@ -151,6 +154,13 @@ function openMatch(){
   state.started=false
   state.players[0].msg='South gate drill · Move to start';state.players[0].until=80
   fresh.survey()
+ }else if(trialSite&&fresh.s.sanctuaries.length){
+  const o=fresh.s.sanctuaries.find(o=>o.type===trialSite-1)||fresh.s.sanctuaries[0]
+  fresh.configure(fresh.s.players[0],{waves:0,patrols:0,boss:0})
+  fresh.s.started=false
+  o.found=true
+  Object.assign(fresh.s.players[0],{x:o.x,y:o.y+1.2})
+  fresh.survey()
  }else if(explore){
   const target=fresh.s.treasures[0]
   Object.assign(fresh.s.players[0],{x:target.x,y:target.y+3})
@@ -184,50 +194,84 @@ function openMatch(){
   fresh.s.started=false
  }else if(siegeStart&&Number.isInteger(siegeDay)&&siegeDay>=1&&siegeDay<=9999){
   const state=fresh.s,hero=state.players[0]
-  state.studies=[0,1,2,3];state.bag=[5000,5000,1000,500,500]
-  for(const b of state.build){
-   if(b.kind==='Keep'||b.kind==='Tower'){
-    for(let i=0;i<3;i++)fresh.input(1,{a:'Upgrade',target:b.id})
-   }else if(b.kind==='Gate'||b.kind==='Wall')fresh.input(1,{a:'Reinforce',target:b.id})
-  }
-  fresh.configure(hero,{level:10,blade:4,Bow:3,Armor:3,Shield:3,troops:2,count:6,Archers:3,Guards:3})
-  // Stage four detachments inside the gates. Never change a campaign or room.
-  const ranks=Math.min(7,Math.max(0,Math.floor((siegeDay-10)/2)))
-  if(ranks){
-   const {x,y}=hero
-   for(const [dx,dy] of [[0,-3],[3,0],[0,3],[-3,0]]){
-    hero.x=dx;hero.y=dy
-    fresh.configure(hero,{troops:1,count:ranks})
-    fresh.configure(hero,{troops:2,count:Math.ceil(ranks/3)})
-    fresh.configure(hero,{troops:3,count:1})
-   }
-   Object.assign(hero,{x,y})
-  }
-  if(siegeDay>=20){
+  const veteranTrial=siegeDay>=37
+  state.studies=veteranTrial?[0,1,2,3,4,5]:[0,1,2,3]
+  state.bag=[5000,5000,1000,500,500]
+  if(veteranTrial){
+   state.policy=0
    state.relicsWon=['warlord']
-   const {x,y}=hero
-   hero.x=hero.y=0
-   const sites=[]
-   for(const dy of [-2,2,-3,3,-1,1])for(const dx of [-2,2,-3,3,-1,1])sites.push([dx,dy])
-   for(const [kind,a] of [['Guard','Veteran Hall'],['Archer','Hawkeye Lodge'],['Healer','Chapel']]){
-    const troops=state.units.filter(u=>u.owner===1&&u.kind===kind)
-    while(troops.length&&sites.length){
-     const [x1,y1]=sites.shift(),before=state.build.length
-     fresh.input(1,{a,x1,y1})
-     if(state.build.length===before)continue
-     const hall=state.build.at(-1)
-     for(const u of troops.splice(0,4)){
-      u.source=hall.id;u.lv=hall.lv
-      if(hall.plan){u.company=hall.plan;u.veteran=true}
-     }
-     for(let i=0;i<2;i++)fresh.input(1,{a:'Upgrade',target:hall.id})
+   const upgradeTo=(b,level)=>{
+    for(let i=b.lv;i<level;i++){
+     state.bag=[5000,5000,1000,500,500]
+     fresh.input(1,{a:'Upgrade',target:b.id})
     }
    }
-   Object.assign(hero,{x,y})
+   for(const b of state.build){
+    upgradeTo(b,b.kind==='Keep'?10:4)
+    if(b.kind==='Gate'||b.kind==='Wall')fresh.input(1,{a:'Reinforce',target:b.id})
+   }
+   const {x,y}=hero
+   hero.x=hero.y=0
+   const halls=['Chapel',...Array(4).fill('Legion Hall'),...Array(12).fill('Hawkeye Lodge')]
+   for(const dy of [-2,2,-3,3,-1,1])for(const dx of [-2,2,-3,3,-1,1]){
+    if(!halls.length)break
+    const before=state.build.length
+    fresh.input(1,{a:halls[0],x1:dx,y1:dy})
+    if(state.build.length===before)continue
+    halls.shift()
+    upgradeTo(state.build.at(-1),7)
+   }
+   Object.assign(hero,{x,y,rankLevel:50})
+   fresh.configure(hero,{level:10,blade:6,Bow:3,Armor:3,Shield:3,Archers:4,Guards:4,Healers:4})
+   fresh.stageGarrison()
+   hero.until=0
+   state.bag=[3520,2157,351,1440,129]
+  }else{
+   for(const b of state.build){
+    if(b.kind==='Keep'||b.kind==='Tower'){
+     for(let i=0;i<3;i++)fresh.input(1,{a:'Upgrade',target:b.id})
+    }else if(b.kind==='Gate'||b.kind==='Wall')fresh.input(1,{a:'Reinforce',target:b.id})
+   }
+   fresh.configure(hero,{level:10,blade:4,Bow:3,Armor:3,Shield:3,troops:2,count:6,Archers:3,Guards:3})
+   // Stage four detachments inside the gates. Never change a campaign or room.
+   const ranks=Math.min(7,Math.max(0,Math.floor((siegeDay-10)/2)))
+   if(ranks){
+    const {x,y}=hero
+    for(const [dx,dy] of [[0,-3],[3,0],[0,3],[-3,0]]){
+     hero.x=dx;hero.y=dy
+     fresh.configure(hero,{troops:1,count:ranks})
+     fresh.configure(hero,{troops:2,count:Math.ceil(ranks/3)})
+     fresh.configure(hero,{troops:3,count:1})
+    }
+    Object.assign(hero,{x,y})
+   }
+   if(siegeDay>=20){
+    state.relicsWon=['warlord']
+    const {x,y}=hero
+    hero.x=hero.y=0
+    const sites=[]
+    for(const dy of [-2,2,-3,3,-1,1])for(const dx of [-2,2,-3,3,-1,1])sites.push([dx,dy])
+    for(const [kind,a] of [['Guard','Veteran Hall'],['Archer','Hawkeye Lodge'],['Healer','Chapel']]){
+     const troops=state.units.filter(u=>u.owner===1&&u.kind===kind)
+     while(troops.length&&sites.length){
+      const [x1,y1]=sites.shift(),before=state.build.length
+      fresh.input(1,{a,x1,y1})
+      if(state.build.length===before)continue
+      const hall=state.build.at(-1)
+      for(const u of troops.splice(0,4)){
+       u.source=hall.id;u.lv=hall.lv
+       if(hall.plan){u.company=hall.plan;u.veteran=true}
+      }
+      for(let i=0;i<2;i++)fresh.input(1,{a:'Upgrade',target:hall.id})
+     }
+    }
+    Object.assign(hero,{x,y})
+   }
+   state.bag=[100,40,12,20,ranks?100:40]
   }
-  state.bag=[100,40,12,20,ranks?100:40]
   fresh.configure(hero,{day:siegeDay,night:1})
   state.started=false;state.siegeTrial=true
+  if(veteranTrial)state.trialArmy=state.units.filter(u=>u.owner===1&&!u.enemy&&!u.period).length
  }else if(nightStart||siegeStart){
   Object.assign(fresh.s,nightStart?{tick:1799,night:true,left:60}:{tick:1200,left:30})
   for(const camp of fresh.s.camps)camp.next=fresh.s.tick+1200
@@ -491,7 +535,7 @@ function jobStatus(b){
  return s.bag[k]>=storageLimit(s,k)?'Storage full':'+'+output(b,s)+' '+goods[k]+' in '+seconds+'s'
 }
 function selectVillagers(){
- selected=new Set(villagers(s).map(u=>u.id))
+ selected=new Set(villagers(s).filter(u=>!miningWorker(s,u)).map(u=>u.id))
 }
 function villagerStatus(u){
  if(u.job){
@@ -857,7 +901,7 @@ function setupCampaign(){
    if(document.hidden)saveSolo()
   })
  }
- if(s.empireTrial&&!s.habitatTrial)inspect(s.build[0])
+ if(s.empireTrial&&!s.habitatTrial&&params.get('hero')!=='1')inspect(s.build[0])
  else if(s.smithTrial)inventoryView()
  else if(s.weatherPractice!=null)weatherView()
  else if(s.trial||params.get('hero')==='1'&&!room)heroView()
@@ -1398,7 +1442,7 @@ function constructionMenu(){
     btn.dataset.kind=kind;btn.dataset.required=required
     const label=document.createElement('div')
     label.innerHTML='<b>'+kind+'</b><small>'+desc+'</small><span class="cost"></span><em></em>'
-    btn.append(icon(base),label)
+    btn.append(icon(base,1,null,kind),label)
     btn.onclick=()=>{panel.close();cancel();place=kind}
     grid.append(btn)
    }
@@ -1645,36 +1689,67 @@ function classWarning(job){
  return delay?' · Duplicate class · +'+delay+'s cooldown':''
 }
 function classDescription(i,rank){
- if(i>=4)return heroClasses[i].desc
- if(i===0)return 'Halve damage to allies and buildings within '+(4+rank+(heroRank(p,s)>=10?1:0))+' tiles.'
- if(i===1)return heroClasses[i].desc+(rank?' +'+5*rank+' damage.':'')
- if(i===2)return 'Restore '+(8+rank*3+(heroRank(p,s)>=10?4:0))+' HP each second to heroes, troops and villagers within 4 tiles.'
- return uiText('Every second, lightning hits up to')+' '+(heroRank(p,s)>=10?4:3)+' foes for '+(18+rank*4)+' damage each. First target within 5 tiles, jumps within 3.'
+ const node=p.profession===i&&activeNode(p,s,0)
+ return baseDescription(i,rank)+(node?' · '+nodeLabel(node):'')
 }
-function heroView(){
+function baseDescription(i,rank){
+ const e=heroRank(p,s)>=10?1:0,v=heroCopy,g=pulseGrowth({profession:i,rankLevel:p.rankLevel},s)
+ const radius=n=>n+' '+v('tiles','ô')
+ const pulse=(amount,n,count)=>amount+' / '+v('second','giây')+' · '+radius(n)+(count?' · '+v('up to ','tối đa ')+count+' '+v('targets','mục tiêu'):'')
+ switch(i){
+  case 0:return v('Protect allies and buildings','Bảo vệ đồng minh và công trình')+' · −50% '+v('damage taken','sát thương nhận')+' · '+radius(4+rank+e)
+  case 1:return heroClasses[i].desc+(rank?' +'+5*rank+' damage.':'')
+  case 2:return v('Heal heroes, troops and villagers','Hồi máu anh hùng, lính và dân làng')+' · '+pulse(8+rank*3+e*4+g+' HP',4)
+  case 3:return v('Chain lightning','Sét lan')+' · '+pulse(18+rank*4+g,5,3+e)+' · '+v('jump','lan')+' '+radius(3)
+  case 4:return v('Cleave','Chém lan')+' · '+pulse(20+rank*5+e*8,3,8)
+  case 5:return activeNode(p,s,0)==='finish'&&i===p.profession?v('Faster attacks, bonus damage','Đánh nhanh, thêm sát thương')+' +'+(18+6*rank+10*e):v('Faster attacks. Bonus below 50% enemy HP','Đánh nhanh. Thêm sát thương khi địch dưới 50% máu')+' · +'+(18+6*rank+10*e)
+  case 6:return v('Heal the most wounded','Hồi máu mục tiêu yếu nhất')+' · '+pulse(35+8*rank+g+' HP',6,1+e)
+  case 7:return v('Spirit strikes','Linh thú tấn công')+' · '+pulse(24+rank*4+g,7,2+e)
+  case 8:return v('Repair structures','Sửa công trình')+' · '+pulse(25+6*rank+g+' HP',5,3+e)
+ }
+}
+function heroView(initial='profile'){
  if(!s.heroLevel)return
+ const v=heroCopy
  options('Hero · H',`<div id=heroSheet>
-  <div id=heroSummary></div><progress id=heroXP></progress>
-  <div id=heroRule></div><aside id=unlockHelp data-context=hero hidden></aside><button id=openForge>Inventory · I</button>
-  <nav id=heroTabs><button>Class</button><button>Skill points</button><button>Upgrades</button><button>Relics</button><button>Hunt trophies</button></nav>
-  <article class=empire id=career></article><div class=heroLabel>Class <span id=classTiming></span></div><div id=classes></div>
+  <div id=heroIdentity><div id=heroFace></div><div><div id=heroSummary></div><progress id=heroXP></progress><div id=heroRule></div></div></div>
+  <nav id=heroTabs></nav>
+  <article class=empire id=profile></article>
+  <article class=empire id=career></article>
+  <div id=equipment><div class=heroLabel>Hero equipment <button id=openForge>Inventory · I</button></div><div id=loadout></div>
+  <div class=heroLabel>Heirlooms</div><div id=wornLoot></div></div>
+  <div class=heroLabel>Class <span id=classTiming></span></div><div id=classes></div>
   <div class=heroLabel>Hunt trophies <span>Every fifth hit · 3 bursts charge Y · 5 tile radius</span></div><div id=trophies></div>
   <div class=heroLabel>Relics <span>Equip one at a time</span></div><div id=relics></div>
+  <aside id=unlockHelp data-context=hero hidden></aside>
   <div class=heroLabel>Upgrades <span>Resource costs use team supplies</span></div>
- </div>`,[['TalentPoint','Hero talents',p.points+' unspent · '+s.banners+' captured',talentView],['',heroPower(p,s)+' → '+(heroPower(p,s)+8)+' Base damage',price('Blade'),()=>send('Blade'),true],['',p.max+' → '+(p.max+40)+' Max HP',price('Vitality'),()=>send('Vitality'),true],...(ageOf(s)>=2?[['','Ability duration +2s','15 Silver',()=>send('Empower'),true]]:[])])
- $('openForge').onclick=inventoryView
- const tabs=$('heroTabs'),sections=['classes','career','actions','relics','trophies']
- const selectTab=selected=>{
-  sections.forEach((key,i)=>{
-   const node=$(key),visible=tutorialMode||selected===i
+ </div>`,[['TalentPoint','Hero talents',p.points+' unspent · '+s.banners+' captured',talentView],['',heroPower(p,s)+' → '+(heroPower(p,s)+8)+' Base damage',price(heroTraining(s,p,'Blade').cost),()=>send('Blade'),true],['',p.max+' → '+(p.max+40)+' Max HP',price(heroTraining(s,p,'Vitality').cost),()=>send('Vitality'),true],...(ageOf(s)>=2?[['','Ability duration +2s','15 Silver',()=>send('Empower'),true]]:[])])
+ const returnToGear=()=>{
+  const back=document.createElement('button')
+  back.textContent='← '+v('Equipment','Trang bị')
+  back.onclick=()=>heroView('equipment')
+  panel.querySelector('h2').after(back)
+ }
+ $('openForge').onclick=$('loadout').onclick=()=>{inventoryView();returnToGear()}
+ $('wornLoot').onclick=e=>{if(e.target.closest('button')){vaultView();returnToGear()}}
+ const tabs=$('heroTabs'),sections=[
+  ['profile',v('Overview','Tổng quan')],['classes','Class'],['career',v('Skill tree','Cây kỹ năng')],
+  ['equipment',v('Equipment','Trang bị')],['actions','Upgrades'],['relics','Relics'],['trophies','Hunt trophies']]
+ function selectTab(selected){
+  sections.forEach(([key],i)=>{
+   const node=$(key),visible=tutorialMode||selected===key
    node.style.display=visible?'':'none'
-   if(key!=='career')(key==='actions'?$('heroSheet').lastElementChild:node.previousElementSibling).style.display=visible?'':'none'
-   tabs.children[i].setAttribute('aria-pressed',String(selected===i))
+   if(['classes','relics','trophies','actions'].includes(key))(key==='actions'?$('heroSheet').lastElementChild:node.previousElementSibling).style.display=visible?'':'none'
+   tabs.children[i].setAttribute('aria-pressed',String(selected===key))
   })
+  panel.scrollTop=0
  }
  tabs.style.display=tutorialMode?'none':'grid'
- Array.from(tabs.children).forEach((btn,i)=>btn.onclick=()=>selectTab(i))
- selectTab(0)
+ for(const [key,label] of sections){
+  const btn=document.createElement('button')
+  btn.textContent=label;btn.onclick=()=>selectTab(key);tabs.append(btn)
+ }
+ selectTab(typeof initial==='string'?initial:'profile')
  trophies.forEach((item,index)=>{
   const button=document.createElement('button'),art=document.createElement('canvas')
   art.width=100;art.height=78
@@ -1742,6 +1817,25 @@ function updateHero(){
  }
  if(!panel.open||!$('heroSheet'))return
  updateCareer()
+ updateProfile()
+ const treeTab=$('heroTabs').children[2],free=pathPoints(p,s)
+ const treeLabel=heroCopy('Skill tree','Cây kỹ năng')+(free>0?' · '+free:'')
+ if(treeTab.textContent!==treeLabel)treeTab.textContent=treeLabel
+ const face=$('heroFace')
+ if(face.dataset.job!==String(p.profession)){
+  face.dataset.job=p.profession
+  face.replaceChildren(heroPortrait(p.profession))
+  face.style.setProperty('--tint',job.color)
+ }
+ const slots=$('wornLoot'),slotKey=JSON.stringify([lootSlots(p,s),p.wearing,p.hoard])
+ if(slots.dataset.key!==slotKey){
+  slots.dataset.key=slotKey
+  slots.innerHTML=heirloomSlots.map((name,i)=>{
+   const item=p.hoard?.find(o=>o.slot===i&&equippedLoot(p,o))
+   return '<button '+(i>=lootSlots(p,s)?'disabled':'')+'><b>'+name+'</b><small>'+
+    (item?housesOfOld[item.house]+' · '+lootGrades[item.grade]+' +'+item.plus:i>=lootSlots(p,s)?'🔒 Lv 30':heroCopy('Empty · Equip','Trống · Trang bị'))+'</small></button>'
+  }).join('')
+ }
  const close=p.hp&&dist(p,s.build[0])<=3
  trophies.forEach((item,i)=>{
   const btn=$('trophies').children[i],owned=s.trophies?.includes(i),active=p.trophy===i
@@ -1750,7 +1844,18 @@ function updateHero(){
   btn.querySelector('strong').textContent=active?'✓ Equipped':!owned?'Defeat '+item.beast+' · Night '+(2*i+2):close?'Equip':'Return to Keep'
  })
  $('classTiming').textContent='Z · '+abilitySeconds(p,s)+'s active · Mastery '+mastery(p)+'/3'+classWarning(p.profession)+(kingdomSkill?' · '+kingdomSkill.join(' · '):'')
- $('heroSummary').textContent='Team level '+s.heroLevel+' · '+heroTitle(p,s)+' '+level+' · '+xp+' XP   /   '+p.max+' HP · '+boosted(heroPower(p,s),boon(s,'valor'))+' damage · '+cd+'s cooldown'
+ $('heroSummary').textContent='Team level '+s.heroLevel+' · '+heroTitle(p,s)+' '+level+' · '+xp+' XP · '+p.hp+'/'+p.max+' HP · '+boosted(heroPower(p,s),boon(s,'valor'))+' damage · '+cd+'s cooldown'
+ const loadout=$('loadout'),kit=weaponKit(p)
+ const loadKey=[p.profession,+!!p.gun,...(p.equipped||[])].join('/')
+ if(loadout&&loadout.dataset.key!==loadKey){
+  loadout.dataset.key=loadKey
+  loadout.innerHTML=[0,1,2,3].map(i=>{
+   const rank=worn(p,i),name=i<2?kit[i]:gearNames[i]
+   return '<button class="'+(i===+!!p.gun?'equipped':'')+'">'+svg(i<2?kit[6+i]:name)+
+    '<strong>'+name+'</strong><small style="color:'+gradeColors[rank]+'">'+grades[rank]+'</small>'+
+    '<small>'+(rank?gearBonus(i,rank):'No bonus')+'</small></button>'
+  }).join('')
+ }
  const actions=$('actions')?.children
  if(actions?.length>=3){
   const damage=heroPower(p,s)
@@ -1764,14 +1869,21 @@ function updateHero(){
    actions[3].disabled=!p.hp||s.bag[2]<15||!!p.empowered
    if(p.empowered)actions[3].querySelector('small').textContent=uiText('✓ Complete')
   }
-  for(const [i,k] of ['Blade','Vitality'].entries())actions[i+1].disabled=!p.hp||costs[k].some((n,j)=>n>s.bag[j])
+  for(const [i,k] of ['Blade','Vitality'].entries()){
+   const {rank,limit,cost}=heroTraining(s,p,k),btn=actions[i+1]
+   btn.disabled=!p.hp||rank>=limit||cost.some((n,j)=>n>s.bag[j])
+   const reason=rank>=8?'MAX':rank>=limit?'Hero Lv '+rank*7+' · Keep Lv '+rank*2:price(cost)
+   const hint=uiText(rank+'/8 · '+reason)
+   if(btn.querySelector('small').textContent!==hint)btn.querySelector('small').textContent=hint
+   if(rank>=8)preview(btn,(i?p.max+' Max HP':damage+' Base damage')+' · MAX')
+  }
  }
  $('heroXP').max=rankGoal(level);$('heroXP').value=level===50?rankGoal(level):p.rankXP||0
- $('heroRule').textContent=!close?'Move within 3 tiles of the keep to change class or relic.':wait?'Change class or relic when your ability recharges in '+wait+'s.':'Earn shared XP from kills, camp caches and deliveries. Each level gives +8 HP and +1 damage.'
+ $('heroRule').textContent=!close?'Move within 3 tiles of the keep to change class or relic.':wait?'Change class or relic when your ability recharges in '+wait+'s.':heroCopy('Earn XP from kills, caches and deliveries.','Nhận kinh nghiệm khi hạ địch, mở rương và giao hàng.')
  for(const [container,items,chosen] of [['classes',heroClasses,p.profession],['relics',relics,p.relic]]){
   items.forEach((item,i)=>{
    const bossLocked=item.boss&&!s.relicsWon?.includes(item.boss)
-   if(container==='classes')$(container).children[i].querySelector('small').textContent=classDescription(i,mastery(p))+classWarning(i)
+   if(container==='classes')$(container).children[i].querySelector('small').textContent=classDescription(i,mastery(p))+' · '+heroCopy('Per 5 levels','Mỗi 5 cấp')+' '+growthText(i,1)+classWarning(i)
    const btn=$(container).children[i],keepLocked=item.keep>s.build[0].lv
    const locked=keepLocked||bossLocked||item.level>(container==='classes'?level:s.heroLevel)
    btn.style.order=chosen===i?-1:locked?100+(item.keep||item.level||0):0
@@ -1796,7 +1908,7 @@ function talentView(){
   button.onclick=()=>{send('Talent',{talent:i});updateTalents()}
   $('actions').append(button)
  }
- $('returnHero').onclick=()=>{panel.close();heroView()}
+ $('returnHero').onclick=()=>{panel.close();heroView('career')}
  $('refund').onclick=()=>{send('ResetTalents');updateTalents()}
  updateTalents()
 }
@@ -1897,7 +2009,9 @@ function counterHint(s){
  return uiText(counterHints[c.plan])+(s.night||!r.orders?'':' '+uiText('Stop the marked wagon before dusk.'))
 }
 function updateRaid(){
- const active=raidVisible(s),r=s.raid
+ const wave=nextHorde(s)
+ const waveHint=wave&&wave.seconds<=10?uiText('Horde')+' · '+wave.seconds+'s · '+wave.sides.map(i=>uiText(raidSides[i].name)).join(' + '):''
+ const active=raidVisible(s)||!!waveHint,r=s.raid
  const scout=r.scout&&s.units.find(u=>u.id===r.scout&&u.hp)
  const scoutWarning=scout?'Enemy scout · '+raidSides[r.scoutSide].name+' · '+(scout.reportAt?Math.max(0,Math.ceil((scout.reportAt-s.tick)/20))+'s':'Intercept before the report'):''
  const leader=s.units.find(u=>u.captain&&revealed(s,u))
@@ -1951,14 +2065,15 @@ function updateRaid(){
    $('raidInfo').textContent=plan.map(uiText).join('\n')+'\n'+$('raidInfo').textContent
   }
   if(active&&backup)$('raidInfo').textContent+='\nReinforcements · '+backup+(r.cleared?' · Force halved':' · Defeat the captain first to halve them.')
+  if(waveHint)$('raidInfo').textContent=waveHint+'\n'+$('raidInfo').textContent
   if(siegeAlert)$('raidInfo').textContent=siegeAlert+'\n'+uiText('Eliminate artillery first. Spread out before impact.')+'\n'+$('raidInfo').textContent
   $('rally').textContent=siegeAlert?uiText('Defend siege fronts')+' · G':'Rally '+side+' · G'
   $('flank').textContent='Rally '+flank+' flank'
  }
  if(scout&&!active)$('raid').lastChild.textContent=scoutWarning
  if(!active)return
- if(siegeAlert){
-  $('raid').lastChild.textContent=siegeAlert+' · G'
+ if(siegeAlert||waveHint){
+  $('raid').lastChild.textContent=siegeAlert?siegeAlert+' · G':waveHint
   return
  }
  const status=r.cleared?captured:leader?(leaderType?.[0]||'Captain')+' · '+bearing(leader):r.leader?name:name+' · '+seconds+'s'
@@ -2072,6 +2187,7 @@ function inspect(b){
  const order=(a,extra={})=>send(a,{target:b.id,level,...extra})
  if(hireRoles[b.kind]){
   const count=s.units.filter(o=>o.source===b.id).length
+  choices.push([b.kind,b.paused?'Resume training':'Pause training','Auto · 20s · '+price(frontierCost[b.kind]),()=>order('Maintenance',{paused:!b.paused})])
   if(count<civicValue(b))choices.unshift([b.kind,'Hire · '+hireRoles[b.kind],price(frontierCost[b.kind]),()=>order('HireTroop')])
  }
  if(b.kind==='Tavern'&&!s.build.some(o=>o.bounty))choices.push(['Tavern','Camp bounty','Clear one enemy camp for 15 silver',()=>order('Bounty')])
@@ -2119,7 +2235,7 @@ function stats(b){
  if(b.pathType)text+='<br>'+b.pathType+' · '+towerPaths[b.pathType]
  else if(b.kind==='Tower'&&b.lv>=5)text+='<br>Permanent specialization · Choose below'
  if(b.kind==='Blacksmith')text+='<br>Craft through '+grades[b.lv]+(b.lv<4?' · Next tier '+grades[b.lv+1]:'')
- if(hireRoles[b.kind])text+='<br>'+hireRoles[b.kind]+' · '+s.units.filter(o=>o.source===b.id).length+' / '+civicValue(b)
+ if(hireRoles[b.kind])text+='<br>'+(b.paused?'Paused':'Auto · '+Math.max(0,Math.ceil(((b.recruitAt??s.tick+400)-s.tick)/20))+'s')+' · '+hireRoles[b.kind]+' · '+s.units.filter(o=>o.source===b.id).length+' / '+civicValue(b)
  if(b.bounty)text+='<br>'+(s.cleared>=b.bounty?'Make room for 15 silver':'Clear one enemy camp for 15 silver')
  if(b.arrival)text+='<br>+'+b.cargo+' Gold · '+(b.arrival>s.tick?Math.ceil((b.arrival-s.tick)/20)+'s':'Gold storage full')
  if(b.Force)text+='<br>Army damage +'+civicValue(b)+'%'
@@ -2146,6 +2262,7 @@ function stats(b){
   text+='<br>'+nodes.filter(n=>n.ready<=s.tick&&harvestAmount(s,n)>0).length+' of '+nodes.length+' resources ready'
  }
  if(b.reinforced)text+='<br>Reinforced · 25% less incoming damage'
+ if(b.kind==='Tower')text+='<br>Triple damage against siege and winged troops. Lv 3 volleys break hordes. Lv 4 gains 3 range from day 30.'
  if(b.kind==='Tower')text+='<br>'+towerDamage(b)+' damage per shot<br>Range · '+towerRange(s,b)+' tiles'+(s.build.some(o=>o.kind==='Watchtower'&&o.hp&&dist(o,b)<=4)?' · Watchtower bonus':'')
  if(b.kind==='Watchtower')text+='<br>Reveals '+watchSight(b)+' tiles · Towers within 4 tiles gain +2 range'
  if(b.kind==='Workshop'){
@@ -2474,6 +2591,8 @@ function updateCouncil(){
   (event?'<article><b>'+event[0]+(e.done?' · Resolved':' · Day '+s.day)+'</b><div id=eventStatus>'+status+'</div><div>'+event[1]+'</div>'+eventDetails(e)+(price&&!e.done?'<button id=resolveEvent '+(available?'':'disabled')+'>'+event[2]+'</button>':'')+'</article>':'<article>No active event</article>')+worldBrief()
  $('councilScout').innerHTML=
   '<article><b>Night '+s.day+' · Scout report</b><div>'+(faction?'<strong style="color:'+faction[2]+'">'+faction[0]+'</strong> · '+faction[1]:s.rules?.waves===0?'Raids disabled.':'Watch the map in the last 30 seconds of daylight.')+'</div>'+
+  (nextHorde(s)?'<div><strong>Horde</strong> · Multiple fronts every 11s. Use level 3 towers against packed ranks.</div>'+
+    (s.day>=30?'<div>Breakers rush towers and walls. Slow them with Legion spears.</div>':''):'')+
   (s.raid?.counter?'<div><strong>'+counterHint(s)+'</strong></div>':'')+
   (boss?'<div><strong style="color:'+bosses[boss][2]+'">'+(king?.mod?king.mod+' ':'')+bosses[boss][0]+'</strong> · '+bosses[boss][1]+'</div><small>First defeat unlocks '+blessings[crownGifts[boss]][0]+' (+5%). '+(prize[boss]||'')+'</small>':'')+'</article>'+war
  $('councilRealms').innerHTML=territory
@@ -2634,7 +2753,11 @@ onkeydown=e=>{
  if(panel.open||e.repeat||e.ctrlKey||e.metaKey)return
  let k=e.key.toLowerCase()
  if(k==='5'&&room)requestHelp()
- else if(k==='enter'&&!place)send('Challenge')
+ else if(k==='enter'&&!place){
+  const o=s.sanctuaries?.find(o=>o.found&&!o.cleared&&dist(p,o)<2.1)
+  if(o)send('Unseal',{index:o.type})
+  else send('Challenge')
+ }
  else if(k=='Escape'){place='';selected.clear();cancel()}
  else if(k=='x'&&!$('recall').hidden&&!$('recall').disabled)send('Recall')
  else if(k=='y')send('Surge')
@@ -2719,7 +2842,7 @@ world.onpointerup=e=>{
  let a=drag;cancel()
  if(Math.hypot(tx-a.x,ty-a.y)>6){
   if(!e.shiftKey)selected.clear()
-  for(let {x,y,o} of targets)if((isSoldier(o)||isVillager(o))&&(x-tx)*(x-a.x)<=0&&(y-.2*T-ty)*(y-.2*T-a.y)<=0)selected.add(o.id)
+  for(let {x,y,o} of targets)if((isSoldier(o)||isVillager(o)&&!miningWorker(s,o))&&(x-tx)*(x-a.x)<=0&&(y-.2*T-ty)*(y-.2*T-a.y)<=0)selected.add(o.id)
  }else if(hover?.animal)send('Forage',{target:hover.id})
  else if(hover?.kind==='Deposit')mineMenu(hover)
  else if(hover?.kind==='Freight')cartMenu(hover)
@@ -2942,6 +3065,7 @@ function draw(ms){
  targets=[]
  for(let o of [...(s.mines||[]),...s.nodes,...s.build,...s.camps,...s.chests,...visibleLoot(true),...(s.wildlife||[]),...s.units,...s.players]){
   if(o.offline||o.ready>s.tick||o.hp===0||!revealed(s,o))continue
+  if(o.k!=null&&s.sanctuaries?.some(site=>site.run&&dist(o,site)<4))continue
   let v=o===p?center:o.animal||o.kind=='Hero'||o.aid||o.enemy||(o.owner&&!o.period||isVillager(o))?pose(o,ms):o
   let x=camX+v.x*T,y=camY+v.y*T
   if(x< -2*T||x>w+2*T||y< -T||y>h+3*T)continue
@@ -2986,6 +3110,7 @@ function draw(ms){
   if(x>-9*T&&x<w+9*T&&y>-9*T&&y<h+9*T)
    kingdomStreets(c,city,x,y,T,s.tick+subTick,s.night,p)
  }
+ for(const o of s.sanctuaries||[])if(o.found&&dist(o,p)<24)drawRuin(c,o,camX,camY,T,s.tick+subTick)
  for(const site of s.shrines||[])if(site.found)shrineArt(c,camX+site.x*T,camY+site.y*T,T,site,ms)
  for(const u of s.units){
   if(u.lord&&(u.motion||u.ice)&&revealed(s,u))lordActionArt(c,u,camX,camY,T)
@@ -3273,7 +3398,7 @@ function draw(ms){
     c.strokeText(text,px,py);c.fillText(text,px,py);c.restore()
    }
   }else if(o.hold||o.kind=='Camp'){
-   const label=uiText(o.hold?'HOLD':o.vault!=null?'Vault '+o.room+'/3 · '+(o.defenders?o.defenders+' left':o.room===3?'Exposed':'Approach'):(peaceful(o)?relation(o)+' · ':'')+(o.faction?factions[o.faction][0]+' · ':'')+settlementName(o)+' · '+(o.defenders?o.defenders+' defenders':'Exposed'))
+   const label=uiText(o.hold?'HOLD':o.vault!=null?(o.crownRank?'♛ Crown vault ':'Vault ')+o.room+'/3 · '+(o.defenders?o.defenders+' left':o.room===3?'Exposed':'Approach'):(peaceful(o)?relation(o)+' · ':'')+(o.faction?factions[o.faction][0]+' · ':'')+settlementName(o)+' · '+(o.defenders?o.defenders+' defenders':'Exposed'))
    c.save();c.font='bold 12px sans-serif';c.textAlign='center'
    const top=y-T*v.h-8,width=c.measureText(label).width+14
    c.fillStyle=o.hold||peaceful(o)?'#16373c':'#572e42';c.beginPath();c.roundRect(x-width/2,top-12,width,19,7);c.fill()
@@ -3470,7 +3595,7 @@ function draw(ms){
     const span=bridgeSite(s,tile.x,tile.y)
     if(span)drawBridge(c,span,camX,camY,T)
    }else if(place==='Road')oval(c,x,y,T*.43,T*.37,'#dbab69')
-   else drawItem(c,{kind:plans.get(place)?.[0]||place,lv:1},x,y,T,ms,false,{},place==='Wall'&&wallCells.has(cell(tile.x,tile.y-1)))
+   else drawItem(c,{kind:plans.get(place)?.[0]||place,plan:place,lv:1},x,y,T,ms,false,{},place==='Wall'&&wallCells.has(cell(tile.x,tile.y-1)))
    c.globalAlpha=1;c.strokeStyle=error?'#ff7868':'#aaff84';c.lineWidth=2
    c.strokeRect(x-T/2,y-T/2,T,T)
    if(tile.error&&tiles.length>1){
@@ -3540,7 +3665,12 @@ function hud(buildHint){
  $('Auto').classList.toggle('on',!!p.auto)
  updateForge()
  const mode=Number(!!p.gun),kit=weaponKit(p),weapon=kit[mode]
- if($('Sword').querySelector('span').textContent!=uiText(weapon))$('Sword').innerHTML=svg(kit[6+mode])+'<span>'+uiText(weapon)+'</span><kbd>F</kbd>'
+ const sword=$('Sword'),style=mode?'Ranged':'Melee'
+ if(sword.dataset.weapon!==weapon||sword.querySelector('span').textContent!==uiText(weapon)){
+  sword.dataset.weapon=weapon;sword.dataset.style=style
+  sword.innerHTML=svg(kit[6+mode])+'<span>'+uiText(weapon)+'</span><kbd>F · '+uiText(style)+'</kbd>'
+  sword.title=uiText(style+' · '+weapon+' → '+kit[1-mode])
+ }
  $('hint').textContent=p.approach?p.work:buildHint?buildHint:place?'Place '+place+(landmarks.includes(place)?'':' · Shift for multiple')+' · Esc to cancel':p.gather?p.work:p.until>s.tick&&p.msg!='Protect the keep'?p.msg:selected.size?selected.size+' selected · Right-click to move · Q for orders':!s.started?'WASD to move · Drag to select troops · Click a building to manage':p.until>s.tick?p.msg:p.work|| (s.night?'Defend the keep!':s.nodes.some(n=>n.ready<=s.tick&&dist(n,p)<1.5&&harvestAmount(s,n)>0)?'Hold E to gather':'Click to attack · F to switch · B to build')
  $('Dash').querySelector('kbd').textContent=p.cool>s.tick?Math.ceil((p.cool-s.tick)/20)+'s':'C'
  $('Dash').disabled=p.cool>s.tick
@@ -3555,7 +3685,7 @@ function hud(buildHint){
  if(room&&!s.started&&realms[s.realm])$('hint').textContent=realms[s.realm].join(' · ')+' · K'
  if(!place&&s.cart&&!s.started)$('hint').textContent='Move to begin · M to find the wagon · Follow the gold route'
  if(!place&&hover?.animal&&p.hp&&!(p.until>s.tick&&p.msg!=='Protect the keep'))$('hint').textContent=hover.kind==='Hen'?'Click nearby hens for eggs · 2 food':'Click to hunt · '+animalFood[hover.kind]+' food · Range '+animalRange(p,hover)
- if(s.siegeTrial&&!s.started)$('hint').textContent=uiText('Night {day} practice · Move to start · G during siege warnings').replace('{day}',s.day)
+ if(s.siegeTrial&&!s.started)$('hint').textContent=(s.trialArmy?s.trialArmy+' × '+uiText('Lv 7')+' · ':'')+uiText('Night {day} practice · Move to start · G during siege warnings').replace('{day}',s.day)
  if(!place&&nightStart&&!s.started)$('hint').textContent='Night preview · Move to start the first wave'
  const boss=s.units.find(o=>o.kind==='Guardian'&&!o.roaming&&revealed(s,o)&&dist(p,o)<12)||s.units.find(o=>o.kind=='King'&&revealed(s,o))
  if(s.keepTrial&&!place&&s.tick<180)$('hint').textContent='Click the Keep to upgrade · B for building groups · Watch the south gate'
@@ -3592,6 +3722,11 @@ function hud(buildHint){
   if(s.nodes.includes(hover))$('hint').textContent=dist(p,hover)<1.5?'Right-click to gather · E':'Right-click to move and gather'
   else if(s.build.includes(hover)&&hover.hp<hover.max)$('hint').textContent=dist(p,hover)<=2?'Right-click to repair · R':'Right-click to move and repair'
  }
+ if(!tutorialMode&&!place&&p.hp){
+  const clue=ruinHint()
+  $('hint').classList.toggle('trialHint',!!clue)
+  if(clue)$('hint').textContent=clue
+ }
  const fallen=p.hp&&fallenNear(s,p,2)
  const repairLabel=$('Repair').querySelector('span')
  const repairAction=uiText(fallen?'Rescue':'Repair')
@@ -3615,6 +3750,44 @@ function hud(buildHint){
   if($('expedition'))$('expedition').textContent=s.journey?'◆ '+journeys[s.journey.index][1]+' · '+journeyProgress(s.journey):charted+'% charted · '+(s.treasures||[]).filter(o=>o.looted).length+'/4 treasures · '+s.vaults+'/4 vaults beyond 30 tiles'
   $('score').textContent=s.banners+' banners · '+s.build.filter(b=>b.kind==='Outpost').length+' outposts · '+s.cleared+' camps cleared · '+s.kills+' kills · '+s.crowns+' kings defeated'
  }
+}
+function ruinName(i){
+ return heroCopy(['The silent orrery','The drowned bell','The ember crown'][i],['Thiên cầu câm lặng','Chuông dưới đáy hồ','Vương miện tro tàn'][i])
+}
+function ruinPrize(i){
+ return heroCopy(['+12 silver','Repair every building by 5%','+3 shards per hero'][i],['+12 bạc','Sửa 5% máu mọi công trình','+3 mảnh mỗi anh hùng'][i])+' · '+heroCopy('each dawn','mỗi bình minh')
+}
+function ruinClue(r){
+ return ruinName(r.type)+' · '+uiText(raidSides[r.side].name)+' · ~'+r.range+' '+heroCopy('tiles from Keep','ô từ thành chính')
+}
+function ruinJournal(){
+ const v=heroCopy
+ const rows=(s.sanctuaries||[]).filter(o=>o.found).map(o=>'<b>'+ruinName(o.type)+'</b><small>'+(o.cleared?'✓ '+ruinPrize(o.type):uiText(bearing(o)))+'</small>')
+ for(const r of s.rumors||[])if(!s.sanctuaries.some(o=>o.found&&o.type===r.type))rows.push('<small>◇ '+ruinClue(r)+'</small>')
+ return '<b>'+v('Lost sanctuaries','Thánh địa thất lạc')+' · '+(s.sanctuaries||[]).filter(o=>o.cleared).length+'/3</b>'+
+  '<small>'+v('Regional treasure holds clues. Follow whispers into the mist. Enter at the altar to risk a trial. Leave the boundary to retreat.','Rương vùng đất chứa manh mối. Lần theo tiếng vọng. Nhấn Enter tại tế đàn để thử thách. Ra khỏi vòng để rút lui.')+'</small>'+
+  rows.join('')+'<small>'+v('Each victory grants 90 XP to the team. Survivors inside receive a mythical item and 12 shards, or 36 shards if full.','Mỗi chiến thắng cho đội 90 KN. Người sống trong vòng nhận 1 gia bảo thần thoại và 12 mảnh, hoặc 36 mảnh nếu đầy túi.')+'</small>'
+}
+function ruinHint(){
+ const v=heroCopy,o=s.sanctuaries?.find(o=>o.found&&dist(p,o)<7.1&&(!o.cleared||o.won>s.tick))
+ if(!o){
+  if(p.clueUntil>s.tick&&s.rumors?.length)return ruinClue(s.rumors.at(-1))+' · M'
+  if(p.whisper!=null)return v('A whisper in the mist','Tiếng vọng trong sương')+'  '+['→','↘','↓','↙','←','↖','↑','↗'][p.whisper]
+  return ''
+ }
+ const r=o.run
+ if(o.cleared)return '✓ '+ruinName(o.type)+' · '+ruinPrize(o.type)
+ if(o.failed>s.tick)return v('Trial failed · Retry in ','Thất bại · Thử lại sau ')+Math.ceil((o.failed-s.tick)/20)+'s'
+ if(!r){
+  if(dist(p,o)>=2.1)return ruinName(o.type)+' · '+v('Approach the altar','Đến gần tế đàn')+' · '+uiText(bearing(o))
+  return ruinName(o.type)+' · '+ruinPrize(o.type)+' · '+v('Enter · Lethal trial','Enter · Có thể tử trận')
+ }
+ const goal=[
+  v('Step on symbols','Giẫm lên ký hiệu')+' '+r.order.map((i,n)=>n<r.step?'✓':['☀','☾','✦','◆'][i]).join(' → '),
+  v('Everyone shelter on green','Cả đội vào ô xanh')+' · '+(Math.max(0,r.next-s.tick)/20).toFixed(1)+'s',
+  v('Touch green · Evade red echoes','Chạm ô xanh · Né bóng đỏ')
+ ][o.type]
+ return goal+' · '+r.step+'/4 · '+Math.ceil((r.end-s.tick)/20)+'s'
 }
 function bearing(o){
  let d=Math.round(dist(o,p))
@@ -3948,6 +4121,12 @@ function paintMap(el,big=false){
   if(big&&o.kind==='Freight')wagonArt(c,x,y+6,13,{color:'#228d84'})
   else if(big)sprite(c,'Chest',x-9,y-9,18,18)
  }
+ for(const o of s.sanctuaries||[])if(o.found){
+  const x=pos(o.x),y=pos(o.y),r=big?10:5
+  oval(c,x,y,r,r,'#191934')
+  c.fillStyle=o.cleared?'#99efb7':'#ffdf84';c.textAlign='center';c.font='bold '+r*1.5+'px Georgia'
+  c.fillText(o.cleared?'✓':'◆',x,y+r*.5)
+ }
  for(const site of s.lairs||[])if(site.found&&!site.cleared)shrineArt(c,pos(site.x),pos(site.y),big?16:6,site,0)
  for(const site of s.shrines||[])if(site.found&&!site.cleared)shrineArt(c,pos(site.x),pos(site.y),big?12:5,site,0)
  const encounter=s.worldEvent?.done?null:s.worldEvent,visitor=encounter?.wagon
@@ -4033,6 +4212,7 @@ function mapView(){
    <div id=battle><b id=raidTitle></b><button id=rally hidden></button><button id=flank hidden></button><button id=third hidden></button><button id=ambush hidden></button><b id=mapEvent hidden></b><div id=raidInfo></div>
   ${partyCount(s)>1?'<small>Night 3 onward · Split up to defend exposed gates. Watch for a six-second flank warning.</small>':''}
    </div><div id=guide hidden>
+  ${ruinJournal()}
   ${s.rules?.boss===0?'':'<small>Explore to discover ancient shrines.</small>'}
   <details id=lordGuide><summary>Wild Lords</summary></details>
   <details id=wildGuide><summary>Regional enemies</summary></details>

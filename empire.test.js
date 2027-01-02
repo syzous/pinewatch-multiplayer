@@ -191,3 +191,73 @@ test('Starfall targets five hostiles and preserves each class skill and cooldown
   assert.equal(s.units[1].slow,60)
  }
 })
+
+test('hero forks require two ranks and a nearby Keep, persist per player and can be swapped',()=>{
+ const {p,m,send,s}=setup(2)
+ p.rankLevel=25
+ send('Fork',{index:2,choice:0})
+ assert.equal(p.forks,undefined)
+ for(const rank of [0,1])send('Branch',{index:2,rank})
+ send('Fork',{index:2,choice:2})
+ assert.equal(p.forks,undefined)
+ send('Fork',{index:2,choice:0})
+ p.hp=1
+ send('Technique')
+ assert.equal(p.hp,1+Math.round(40*1.2*1.2))
+ p.x=10
+ send('Fork',{index:2,choice:1})
+ assert.equal(p.forks[2],0)
+ p.x=0
+ send('Fork',{index:2,choice:1})
+ send('Skill')
+ assert.equal(p.skillEnd-s.tick,8*20)
+ assert.equal(s.players[1].forks,undefined)
+ const saved=match(Math.random,m.save(),false,87,0,{}).s.players[0]
+ assert.deepEqual(saved.forks,[null,null,1])
+ assert.deepEqual(saved.paths,[0,0,2])
+})
+
+test('personal level and weapon choices affect actual hero strikes',()=>{
+ function strike(level,profession,gun,choice){
+  const {s,m,p,send}=setup()
+  p.rankLevel=level
+  p.profession=profession
+  p.gun=gun
+  for(const rank of [0,1])send('Branch',{index:0,rank})
+  send('Fork',{index:0,choice})
+  const target={kind:'Imp',id:-55,x:p.x+.6,y:p.y,hp:1000,max:1000,enemy:true,cd:100}
+  s.units=[target]
+  m.input(1,{x:0,y:0,fire:true,x1:target.x,y1:target.y})
+  m.step()
+  return 1000-target.hp
+ }
+ assert.equal(strike(11,0,false,0)-strike(10,0,false,0),1)
+ assert.equal(strike(10,0,false,0)-strike(10,0,false,1),8)
+ assert.equal(strike(10,1,true,1)-strike(10,0,true,1),4)
+ assert.equal(strike(10,4,false,0)-strike(10,0,false,0),4)
+})
+
+test('class paths require level, proximity and prior choices, persist independently and alter casts',()=>{
+ const {p,m,s,send}=setup(2)
+ const choose=(index,choice)=>send('Discipline',{profession:p.profession,index,choice})
+ choose(0,0)
+ assert.equal(p.disciplines,undefined)
+ p.rankLevel=25
+ choose(1,0);choose(0,2)
+ assert.equal(p.disciplines,undefined)
+ choose(0,1);choose(1,0);choose(2,0)
+ p.hp=1
+ send('Technique')
+ assert.equal(p.hp,61)
+ send('Skill')
+ assert.equal(p.protectedUntil,s.tick+30)
+ choose(0,0)
+ assert.equal(p.disciplines[0][0],1)
+ p.skillEnd=0
+ p.x=10;choose(0,0)
+ p.x=0;p.profession=1
+ choose(0,0);choose(1,1);choose(2,0)
+ assert.equal(s.players[1].disciplines,undefined)
+ const saved=match(Math.random,m.save(),false,87,0,{}).s.players[0]
+ assert.deepEqual(saved.disciplines,{0:[1,0,0],1:[0,1,0]})
+})

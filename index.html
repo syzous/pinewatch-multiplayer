@@ -431,6 +431,12 @@ body.survival :is(#quest,#campaign,#trade,#council,#time,#orders){display:none!i
 #openVault{color:#fbdf9d;margin-bottom:8px}
 
 dialog:has(#heroSheet){width:min(890px,96vw)}
+#Sword[data-style=Ranged]{color:#92e6ff;box-shadow:inset 0 -3px #63c9fb}
+#Sword[data-style=Melee]{color:#ffdf95;box-shadow:inset 0 -3px #e9a852}
+#loadout{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:6px;margin-top:10px}
+#heroSheet #loadout button{font-size:13px;padding:7px 4px}
+#loadout svg{width:24px;color:#ffda89}
+#loadout small{font-size:11px;line-height:1.3}
 #heroTabs{grid-template-columns:repeat(5,1fr);gap:5px;margin:12px 0}
 #heroTabs button{padding:9px 4px;font-size:13px}
 #heroTabs button[aria-pressed=true]{background:#ffd583;color:#15363c}
@@ -450,11 +456,14 @@ dialog:has(#buildGroups){width:min(930px,96vw);padding:18px}
 #buildGroups button:not([data-group])[aria-pressed=true]{background:#98efd2;color:#12343b}
 #actions.catalog{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 #actions.catalog h3{margin:12px 0 1px}
-#actions.catalog button{display:flex;align-items:center;gap:10px;text-align:left;padding:11px;margin:0;background:#20474d;border:1px solid #81b7ac55;border-radius:12px}
+#actions.catalog button{display:grid;grid-template-columns:54px minmax(0,1fr);align-items:start;gap:10px;text-align:left;padding:11px;margin:0;background:#20474d;border:1px solid #81b7ac55;border-radius:12px}
 #actions.catalog button:hover:enabled{background:#2c5a5a;border-color:#ffcc70}
 #actions.catalog button:disabled{opacity:.82;background:#15353d}
 #actions.catalog button[hidden]{display:none}
-#actions.catalog canvas{width:54px;flex:none;margin:0}
+#actions.catalog canvas{width:54px;height:54px;margin:0}
+#actions.catalog button>div{display:flex;flex-direction:column;align-self:stretch;min-width:0}
+#actions.catalog .cost{margin-top:auto}
+#actions.catalog em:empty{display:none}
 #actions.catalog b{font-size:15px;color:#ffe0a1}
 #actions.catalog small{display:block;color:#d0e4df;font-size:12px;margin:3px 0}
 #actions.catalog .cost{display:block;color:#a5efda;font-size:12px;line-height:1.45}
@@ -647,6 +656,101 @@ html:lang(vi) #settingsList #language:after{content:"English"}
 #life:hover,#life:focus-visible{border-color:#ffcf7b;background:#205159}
 body.heroDown #world{filter:grayscale(55%) brightness(.86)}
 body.heroDown #hint{display:block!important;background:#41464bee;color:white;border-color:#cdd3d8;bottom:29%;font-size:15px;z-index:6}
+/* Keep card content aligned even when translated descriptions wrap. */
+#panel :is(#actions,#classes,#hall,#relics,#trophies,#ballot,#buildGroups) button{min-width:0;overflow-wrap:anywhere}
+#buildGroups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#buildGroups button{white-space:normal}
+@media(min-width:960px){#buildGroups{grid-template-columns:repeat(8,minmax(0,1fr))}#buildGroups button{padding:5px 3px}}
+#actions:not(.catalog):not(.talents):not(.squadActions)>button:not([hidden]){
+ display:flex;flex-direction:column;justify-content:flex-start;gap:5px}
+#actions:not(.catalog) button canvas{margin:0}
+#actions:is(.talents,.squadActions) button{align-items:flex-start}
+#actions.squadActions button>div:only-child{margin-left:47px}
+#actions.squadActions .formationDiagram{box-sizing:border-box;width:38px;justify-content:center;flex:none}
+#actions.talents button>div{align-self:stretch;display:flex;flex-direction:column}
+#actions.talents button small{flex:1}
+#journeyBoard button,#returnHeroes button,#royalPanel button{justify-content:flex-start}
+#journeyBoard canvas,#returnHeroes canvas{flex:none}
+#heroSheet :is(#relics,#trophies) button,#ballot button,#hall button{justify-content:flex-start}
+#heroSheet #classes button{grid-template-columns:72px minmax(0,1fr);align-items:start;grid-template-rows:auto auto auto 1fr auto}
+#classes canvas{align-self:start}
+@supports(grid-template-rows:subgrid){
+ #actions.catalog button{grid-row:span 4;grid-template-rows:subgrid;row-gap:0}
+ #actions.catalog canvas{grid-row:1/-1}
+ #actions.catalog button>div{display:grid;grid-row:1/-1;grid-template-rows:subgrid;row-gap:0}
+ #actions.catalog .cost{margin:0}
+ #heroSheet #classes button{grid-row:span 5;grid-template-rows:subgrid}
+ #heroSheet :is(#relics,#trophies) button,#hall article,#hall button,#ballot button{display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);min-width:0}
+ #heroSheet :is(#relics,#trophies) button,#hall button,#ballot button{justify-items:center;align-items:start}
+ #heroSheet #relics button{grid-row:span 4}
+ #heroSheet #trophies button{grid-row:span 6}
+ #hall article{grid-row:span 11}
+ #hall button{grid-row:span 5}
+ #ballot button{grid-row:span 6}
+ #ballot strong{grid-row:6}
+}
+#heroIdentity{display:grid;grid-template-columns:74px 1fr;gap:12px;align-items:center}
+#heroFace{background:radial-gradient(closest-side,color-mix(in srgb,var(--tint) 30%,transparent),transparent)}
+#heroFace canvas{display:block;width:100%}
+#heroTabs{grid-template-columns:repeat(7,minmax(0,1fr))}
+#heroTabs button{line-height:1.2;min-width:0}
+#heroSheet #heroTabs button[aria-pressed=true]{background:#ffd583;color:#15363c}
+.heroStats,#wornLoot,.focusRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.heroStats>div,.skillLine{background:#08232ca8;padding:9px 12px;border-radius:10px}
+.heroStats .current{box-shadow:inset 0 0 0 1px #75e8bf;background:#194b48}
+.heroStats .current b{color:#91f6cf}
+.heroStats small{margin-bottom:3px}
+.skillLine{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center}
+.skillLine kbd{border-radius:9px;background:#ffce7f;color:#193d40;text-align:center;padding:7px 0;font:bold 16px Georgia}
+.skillLine.future kbd{background:#405961;color:#d8e7e5}
+.skillLine small{margin-top:4px}
+#career .pathGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#career .pathGrid>div>button{justify-content:flex-start;gap:6px;border-top:3px solid var(--path);padding:12px 8px}
+#career .pathGrid>div{--path:#ffac85}
+#career .pathGrid>div:nth-child(2){--path:#84e2b1}
+#career .pathGrid>div:nth-child(3){--path:#80cdff}
+#career .pathGrid span{letter-spacing:4px;color:var(--path)}
+#career .pathGrid strong{margin-top:auto}
+.forkRow{display:grid;grid-template-columns:1fr 1fr;gap:5px;position:relative;margin-top:14px}
+.forkRow:before,.forkRow:after{content:"";position:absolute;bottom:100%;height:9px;left:25%;width:50%;border:solid var(--path);border-width:2px 2px 0}
+.forkRow:after{left:50%;width:0;border-width:0 0 0 2px;bottom:calc(100% + 10px)}
+#career button[aria-pressed=true]{background:#205948;opacity:1;border-color:#94f9ce;color:#adffdc}
+#heroSheet .forkRow button{min-height:52px;font-size:12px;padding:6px 3px}
+#heroSheet #openForge{padding:5px 14px;font:700 13px sans-serif}
+#heroSheet #loadout{grid-template-columns:repeat(4,minmax(0,1fr))}
+#heroSheet #loadout button{justify-content:start}
+#heroSheet #loadout small{flex:0}
+#heroSheet #loadout small:last-child{margin-top:auto}
+@media(max-width:760px){#heroTabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:600px){
+ #career .pathGrid,.focusRow,#wornLoot{grid-template-columns:1fr}
+ .heroStats,#heroSheet #loadout,dialog:has(#heroSheet) #actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #heroIdentity{grid-template-columns:48px 1fr}
+ #heroTabs button{font-size:12px}
+}
+.treeSwitch{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#career #sharedTree{padding:0;border:none;background:none;margin:0}
+#classTree header{justify-content:center;gap:12px;text-align:left}
+#classTree header canvas{background:radial-gradient(#44756b,#122931);border-radius:50%;border:1px solid #d6b774}
+.treeTier{position:relative;display:grid;grid-template-columns:2fr 1fr 2fr;align-items:stretch;margin-top:22px}
+.treeTier:first-of-type{margin-top:10px}
+.treeTier>svg{position:absolute;width:100%;height:22px;top:-22px;pointer-events:none}
+.tierSkill{grid-area:1/2;text-align:center;display:grid;justify-items:center;align-content:center;gap:3px;color:#ffe3a7;font-size:12px;padding:4px}
+.tierSkill kbd{border:1px solid #d9b97a;border-radius:7px;background:#11272b;padding:3px 9px;font:bold 14px Georgia}
+#career .treeTier button{--accent:#7ce1c2;border:1px solid var(--accent);border-radius:12px;background:linear-gradient(140deg,color-mix(in srgb,var(--accent) 13%,#102e35),#102e35);padding:9px 5px;min-width:0}
+#career .treeTier button+button{--accent:#b6acff}
+#career .treeTier .nodeMark{width:24px;height:24px;stroke:var(--accent);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:650px){
+ #career .treeTier button{display:grid;grid-template-columns:32px 1fr;align-content:center;align-items:center;text-align:left;padding:9px 12px}
+ #career .treeTier .nodeMark{grid-row:1/3}
+}
+#career .treeTier b{font-size:16px;color:var(--accent)}
+#career .treeTier small{flex:0}
+#career .treeTier button[aria-pressed=true]{box-shadow:inset 0 0 0 1px #ffd778;border-color:#ffd778;background:#304b3e}
+#career .treeTier button[aria-pressed=true] b{color:#ffd778}
+#career .treeTier button:enabled:hover{background:#28555b}
+@media(max-width:520px){#career .treeTier b{font-size:13px}.treeTier{grid-template-columns:1fr 72px 1fr}#classTree header div{flex:1}}
+body.playHud #hint.trialHint{display:block;width:max-content;max-width:75vw;white-space:normal;text-align:center;background:#201930f5;border-color:#ffcf81;color:#ffe8ba}
 </style>
 <canvas id=world></canvas><div class=float id=loot aria-live=polite></div><div id=selection></div><div id=tip></div>
 <button id=time class="box float"><span id=clockFace></span><small id=weather></small></button><div id=bag class="box float"></div>
@@ -664,4 +768,4 @@ body.heroDown #hint{display:block!important;background:#41464bee;color:white;bor
 </section></div><div id=hint class=float></div><div id=bar class="float box"></div>
 <button id=quest class=float></button><div id=notice class="float box"></div><div id=map class="float box"><canvas id=mini width=112 height=112></canvas><kbd>WORLD MAP · M</kbd></div>
 <dialog id=panel><button id=close>✕</button><section></section></dialog>
-<script src=vi.js?v=68.9></script><script src=i18n.js?v=1></script><script src=game.js?v=69.0></script><script src=art.js?v=69.0></script><script src=night.js?v=68.2></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=68></script><script src=client.js?v=69.0></script></html>
+<script src=vi.js?v=70.3></script><script src=i18n.js?v=1></script><script src=game.js?v=73.0></script><script src=art.js?v=73.0></script><script src=night.js?v=68.2></script><script src=sync.js?v=40></script><script src=nature.js?v=32.1></script><script src=guidance.js?v=2></script><script src=tutorial.js?v=48></script><script src=survival.js?v=1></script><script src=field-guide.js?v=47></script><script src=empire.js?v=72.0></script><script src=client.js?v=73.0></script></html>

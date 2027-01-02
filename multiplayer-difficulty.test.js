@@ -376,20 +376,30 @@ test('tower disruption waits for impact and disables firing for four seconds',()
 test('siege preview links open the requested night and spawn its boss',()=>{
  const client=require('node:fs').readFileSync(require.resolve('./client'),'utf8')
  const startup=client.slice(0,client.indexOf('function saveSolo'))
- for(const [day,boss] of [[10,'warlord'],[20,'lich'],[50,'titan']]){
+ for(const [day,boss] of [[10,'warlord'],[20,'lich'],[37,null],[50,'titan'],[100,null],[1000,null]]){
   const game=require('node:vm').runInNewContext(startup+'\nopenMatch()',{
    match,URLSearchParams,location:{search:'?server=1&siege=1&day='+day},
    room:null,tutorialMode:false,survivalMode:false,nightStart:false,siegeStart:true
   })
   assert.equal(game.s.day,day)
   const army=game.s.units.filter(u=>u.owner&&!u.enemy&&!u.period)
-  assert.equal(army.length,day===10?8:day===20?40:52)
-  if(day>=20)assert.equal(army.filter(u=>u.kind==='Healer').length,4)
+  assert.equal(army.length,day===10?8:day===20?40:144)
+  if(day>=37){
+   assert.equal(game.s.width,257)
+   assert.equal(game.s.build[0].max,2580)
+   const halls=new Set(game.s.build.filter(b=>b.period&&b.lv===7).map(b=>b.id))
+   assert.equal(halls.size,17)
+   assert.ok(army.every(u=>u.lv===7&&halls.has(u.source)&&u.hp===u.max))
+   assert.equal(new Set(army.map(u=>u.x+','+u.y)).size,144)
+   assert.equal(army.filter(u=>u.kind==='Archer').length,96)
+  }
   if(day===20){
+   assert.equal(army.filter(u=>u.kind==='Healer').length,4)
    assert.equal(game.s.build.filter(b=>b.period).length,11)
    assert.ok(army.every(u=>u.source&&u.lv===3))
   }
   assert.ok(game.s.night&&game.s.siegeTrial&&!game.s.started)
+  if(!boss)continue
   game.input(1,{x:1})
   for(let i=0;i<361;i++)game.step()
   assert.equal(game.s.units.find(u=>u.kind==='King')?.boss,boss)
